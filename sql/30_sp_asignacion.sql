@@ -3,7 +3,7 @@ GO
 /* =====================================================================
    Banbaj · 30 Asignación 486
    ---------------------------------------------------------------------
-   ops.sp_asig_unir_layout    une las bases maestras recibidas en stg.LAYOUT_486 (riesgo repetido entre segmentos: detiene)
+   ops.sp_asig_unir_layout    une las bases maestras recibidas en stg.LAYOUT_486 (riesgo vacío o repetido, dentro o entre bases: detiene)
    ops.sp_asig_avisos_llave   avisos: mismo riesgo con otro RFC, cambio de segmento (20/11)
    ops.sp_asig_devolucion     cuentas del DAT que no vinieron en la base de su segmento
    ops.sp_asig_existentes     actualiza en DAT las cuentas que ya existen
@@ -19,7 +19,8 @@ CREATE OR ALTER PROCEDURE ops.sp_asig_unir_layout
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @sql NVARCHAR(MAX), @src SYSNAME, @codigo VARCHAR(50), @cols NVARCHAR(MAX), @sel NVARCHAR(MAX), @n INT, @total INT = 0;
+    DECLARE @sql NVARCHAR(MAX), @src SYSNAME, @codigo VARCHAR(50), @cols NVARCHAR(MAX), @sel NVARCHAR(MAX), @n INT, @v INT,
+            @total INT = 0, @vacios INT = 0;
 
     /* El layout tiene la misma estructura que el DAT + columnas de control */
     DROP TABLE IF EXISTS stg.LAYOUT_486;
@@ -61,43 +62,41 @@ BEGIN
                  + N'SELECT ID_CORRIDA, @codigo, ' + @sel + N' FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
                  + N' WHERE ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(CUENTA)), '''') IS NOT NULL; SET @n = @@ROWCOUNT; '
-                 /* Sin llave (riesgo vacío): a rechazos (la carga ya rechaza el riesgo vacío; esto es por si acaso) */
-                 + N'INSERT INTO ops.RECHAZO (ID_CORRIDA, ORIGEN, MOTIVO, DATOS) SELECT @id_corrida, ''LAYOUT_486'', N''Sin riesgo (llave única) en el layout'', '
-                 + N'(SELECT @codigo AS ORIGEN, s.FILA FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) FROM '
+                 /* Riesgo vacío: no pasa al layout; se cuenta y detiene la asignación (más abajo) */
+                 + N'SELECT @v = COUNT(*) FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
                  + N' s WHERE s.ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(s.CUENTA)), '''') IS NULL;';
-        EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @n INT OUTPUT',
-             @id_corrida = @id_corrida, @codigo = @codigo, @n = @n OUTPUT;
-        SET @total += @n;
+        EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @n INT OUTPUT, @v INT OUTPUT',
+             @id_corrida = @id_corrida, @codigo = @codigo, @n = @n OUTPUT, @v = @v OUTPUT;
+        SET @total += @n; SET @vacios += @v;
         FETCH NEXT FROM cur INTO @src, @codigo;
     END;
     CLOSE cur; DEALLOCATE cur;
 
-    /* 20/11: la llave (riesgo) repetida en la asignación detiene la corrida y avisa al equipo, igual que la validación
-       de la entrada. Dentro de una base ya la detiene la regla LLAVE_UNICA; aquí queda el mismo riesgo en dos segmentos. */
-    IF EXISTS (SELECT 1 FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(DISTINCT ORIGEN) > 1)
+    /* Llave única (riesgo): no puede venir vacía ni repetida, dentro de una base o entre bases. Sin tolerancia:
+       detiene la asignación y avisa al equipo (VALIDACION_ENTRADA_486). No se mandan a rechazos. */
+    DECLARE @rep INT = 0, @ej NVARCHAR(1000), @msg NVARCHAR(2048);
+    SELECT @rep = COUNT(*) FROM (SELECT CUENTA FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(*) > 1) x;
+    IF @vacios > 0 OR @rep > 0
     BEGIN
-        DECLARE @rep INT, @ej NVARCHAR(1000), @msg NVARCHAR(2048);
-        SELECT @rep = COUNT(*) FROM (SELECT CUENTA FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(DISTINCT ORIGEN) > 1) x;
-        SELECT @ej = STRING_AGG(CAST(CONCAT(cfg.fn_enmascarar(CUENTA), N' (', O, N')') AS NVARCHAR(MAX)), N'; ')
-        FROM (SELECT TOP (5) CUENTA, STRING_AGG(CAST(ORIGEN AS NVARCHAR(100)), N' y ') AS O FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(DISTINCT ORIGEN) > 1 ORDER BY CUENTA) e;
-        INSERT INTO ops.VALIDACION_ENTRADA (ID_CORRIDA, CODIGO, TIPO, CAMPO, ESPERADO, REVISADOS, ANOMALOS, PCT, PCT_MAX, EJEMPLOS, DETIENE)
-        VALUES (@id_corrida, 'LAYOUT_486', 'LLAVE_UNICA', N'RIESGO', N'Cada riesgo en un solo segmento', @total, @rep,
-                CAST(@rep * 100.0 / NULLIF(@total, 0) AS DECIMAL(7,2)), 0, LEFT(@ej, 1000), 1);
-        EXEC ops.sp_log @id_corrida, 'ASIG UNIR LAYOUT', 'ERROR', @rep, N'Riesgos repetidos entre segmentos: la asignación se detiene.';
+        IF @vacios > 0
+            INSERT INTO ops.VALIDACION_ENTRADA (ID_CORRIDA, CODIGO, TIPO, CAMPO, ESPERADO, REVISADOS, ANOMALOS, PCT, PCT_MAX, EJEMPLOS, DETIENE)
+            VALUES (@id_corrida, 'LAYOUT_486', 'NO_VACIO', N'RIESGO', N'Riesgo con valor en todas las filas', @total + @vacios, @vacios,
+                    CAST(@vacios * 100.0 / NULLIF(@total + @vacios, 0) AS DECIMAL(7,2)), 0,
+                    CONCAT(N'Filas sin riesgo en las bases de la asignación: ', @vacios), 1);
+        IF @rep > 0
+        BEGIN
+            SELECT @ej = STRING_AGG(CAST(CONCAT(cfg.fn_enmascarar(CUENTA), N' (', O, N')') AS NVARCHAR(MAX)), N'; ')
+            FROM (SELECT TOP (5) CUENTA, STRING_AGG(CAST(ORIGEN AS NVARCHAR(100)), N' y ') AS O
+                  FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(*) > 1 ORDER BY CUENTA) e;
+            INSERT INTO ops.VALIDACION_ENTRADA (ID_CORRIDA, CODIGO, TIPO, CAMPO, ESPERADO, REVISADOS, ANOMALOS, PCT, PCT_MAX, EJEMPLOS, DETIENE)
+            VALUES (@id_corrida, 'LAYOUT_486', 'LLAVE_UNICA', N'RIESGO', N'Cada riesgo una sola vez en la asignación', @total, @rep,
+                    CAST(@rep * 100.0 / NULLIF(@total, 0) AS DECIMAL(7,2)), 0, LEFT(@ej, 1000), 1);
+        END;
+        EXEC ops.sp_log @id_corrida, 'ASIG UNIR LAYOUT', 'ERROR', @vacios + @rep, N'Riesgo vacío o repetido en las bases: la asignación se detiene.';
         EXEC ops.sp_validacion_entrada_avisar @id_corrida, @msg OUTPUT;
         THROW 50025, @msg, 1;
     END;
-
-    /* Repetido dentro de la misma base: lo detiene la regla LLAVE_UNICA de la validación de la entrada. Si el equipo le
-       subió la tolerancia, se conserva el primero y los demás van a rechazos */
-    ;WITH d AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY CUENTA ORDER BY ORIGEN) AS RN FROM stg.LAYOUT_486)
-    INSERT INTO ops.RECHAZO (ID_CORRIDA, ORIGEN, MOTIVO, DATOS)
-    SELECT @id_corrida, 'LAYOUT_486', N'CUENTA duplicada en el layout (riesgo repetido en la base)',
-           (SELECT d.ORIGEN, d.DES_PROD FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
-    FROM d WHERE RN > 1;
-    ;WITH d AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY CUENTA ORDER BY ORIGEN) AS RN FROM stg.LAYOUT_486)
-    DELETE FROM d WHERE RN > 1;
 
     EXEC ops.sp_log @id_corrida, 'ASIG UNIR LAYOUT', 'OK', @total;
     EXEC ops.sp_asig_avisos_llave @id_corrida;

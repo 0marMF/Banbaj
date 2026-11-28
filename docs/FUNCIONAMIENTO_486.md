@@ -183,7 +183,7 @@ Se trabaja siempre con la **base maestra completa** de cada segmento que llegó.
 | 2 | `sp_respaldo` | Foto del DAT |
 | 3 | `sp_cargar_proceso` | Carga las bases maestras (CSV) y guarda una copia completa de cada una |
 | 4 | `sp_validar 'POST_CARGA'` | Números cortados por Excel (notación científica): cancela. Consumo con saldo menor o igual a cero: avisa |
-| 5 | `sp_asig_unir_layout` | Une las bases en un solo layout con la estructura del DAT. Las cuentas repetidas van a rechazos |
+| 5 | `sp_asig_unir_layout` | Une las bases en un solo layout con la estructura del DAT. Riesgo vacío o repetido (dentro de una base o entre segmentos) detiene la asignación y avisa |
 | 6 | `sp_homologar` | Reglas de homologación: cuenta TDC, NAME2 vacío → NAME1, direcciones malas, etc. |
 | 7 | `sp_asig_devolucion` | Cuentas del DAT del segmento que **no** vienen en la base de hoy → `ops.DEVOLUCION`. Solo para los segmentos cuya base llegó |
 | 8 | `sp_asig_existentes` | Cuentas que ya están en el DAT: se actualizan los campos configurados |

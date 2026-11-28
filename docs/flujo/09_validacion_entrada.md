@@ -55,7 +55,7 @@ Reglas en `cfg.VALIDACION_DATO` (una por archivo, campo y tipo), revisadas sobre
 - `PCT_MAX` es el % de anomalías tolerado sobre los valores revisados. Si una regla lo supera, detiene; si tiene anomalías dentro de la tolerancia, solo aparece como aviso en la bitácora y en el correo.
 - En la actualización un saldo negativo o cero no se valida aquí: es criterio de retiro (`cfg.REGLA RETIRO_*`). Los pagos negativos se siguen excluyendo y avisando (`PAGOS_NEGATIVOS_486`).
 - El equipo ajusta `VALOR`, `PCT_MAX` y `ACTIVO`; la semilla solo agrega las reglas que falten.
-- **Riesgo repetido entre segmentos:** si el mismo riesgo llega en la base de TDC y en la de Consumo de la misma asignación, `ops.sp_asig_unir_layout` detiene la corrida y avisa igual (`VALIDACION_ENTRADA_486`, archivo `LAYOUT_486`). Repetido dentro de una base lo decide `LLAVE_UNICA`.
+- **Riesgo vacío o repetido en la asignación:** `ops.sp_asig_unir_layout` revisa el riesgo de todas las bases juntas, sin tolerancia. Si hay un riesgo vacío, o el mismo riesgo repetido dentro de una base o entre bases (TDC y Consumo), detiene la corrida y avisa (`VALIDACION_ENTRADA_486`, archivo `LAYOUT_486`, tipos `NO_VACIO` y `LLAVE_UNICA`). No se mandan a rechazos.
 - **Avisos que no detienen:** mismo riesgo con otro RFC que el del DAT y cuentas que cambian de segmento (`ops.sp_asig_avisos_llave`); pagos repetidos en el archivo (mismo crédito, importe y fecha). Llegan en el correo de hallazgos con los valores enmascarados.
 - `PRIME4DIG` no es llave: su regla de repetidos queda apagada.
 
