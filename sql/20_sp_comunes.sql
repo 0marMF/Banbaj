@@ -38,13 +38,38 @@ CREATE OR ALTER PROCEDURE ops.sp_corrida_iniciar
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF EXISTS (SELECT 1 FROM ops.CORRIDA
-               WHERE CLIENTE = @cliente AND PROCESO = @proceso AND ESTATUS = 'EN_PROCESO')
-        THROW 50010, 'Ya hay una corrida en proceso para este cliente y proceso. Ciérrala con ops.sp_corrida_finalizar antes de iniciar otra.', 1;
+    /* Candado sobre el DAT: los procesos que lo modifican (asignación, actualización, retiro por solicitud y
+       etiquetado) no corren al mismo tiempo. Si uno fallara, su retroceso regresa el DAT completo y borraría lo
+       que hizo el otro. El candado de aplicación evita que dos sesiones pasen la revisión a la vez. */
+    DECLARE @recurso NVARCHAR(255) = CONCAT(N'BANBAJ_DAT_', @cliente), @r INT, @otra NVARCHAR(200);
+    EXEC @r = sp_getapplock @Resource = @recurso, @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 30000;
+    IF @r < 0
+        THROW 50011, 'No se pudo tomar el candado del DAT (otra sesión está abriendo una corrida). Vuelve a intentar.', 1;
+    BEGIN TRY
+        IF EXISTS (SELECT 1 FROM ops.CORRIDA
+                   WHERE CLIENTE = @cliente AND PROCESO = @proceso AND ESTATUS = 'EN_PROCESO')
+            THROW 50010, 'Ya hay una corrida en proceso para este cliente y proceso. Ciérrala con ops.sp_corrida_finalizar antes de iniciar otra.', 1;
+        SELECT TOP (1) @otra = CONCAT(N'corrida ', ID_CORRIDA, N' (', PROCESO, N')')
+        FROM ops.CORRIDA
+        WHERE CLIENTE = @cliente AND ESTATUS = 'EN_PROCESO' AND PROCESO IN ('ASIG', 'ACT', 'RET', 'ETI')
+          AND @proceso IN ('ASIG', 'ACT', 'RET', 'ETI')
+        ORDER BY ID_CORRIDA;
+        IF @otra IS NOT NULL
+        BEGIN
+            DECLARE @m NVARCHAR(400) = CONCAT(N'Hay otra corrida en proceso que modifica el DAT: ', @otra,
+                                              N'. Espera a que termine; si se quedó colgada, ciérrala con ops.sp_corrida_finalizar.');
+            THROW 50012, @m, 1;
+        END;
 
-    INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, HORA_LLEGADA)
-    VALUES (@cliente, @proceso, ISNULL(@fecha, CAST(GETDATE() AS DATE)), @hora_llegada);
-    SET @id_corrida = SCOPE_IDENTITY();
+        INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, HORA_LLEGADA)
+        VALUES (@cliente, @proceso, ISNULL(@fecha, CAST(GETDATE() AS DATE)), @hora_llegada);
+        SET @id_corrida = SCOPE_IDENTITY();
+        EXEC sp_releaseapplock @Resource = @recurso, @LockOwner = 'Session';
+    END TRY
+    BEGIN CATCH
+        EXEC sp_releaseapplock @Resource = @recurso, @LockOwner = 'Session';
+        THROW;
+    END CATCH;
     EXEC ops.sp_log @id_corrida, 'CORRIDA', 'INICIO';
     /* Pruebas de entorno (26/11): con el modo de prueba encendido la corrida queda anotada en ops.PRUEBA_CORRIDA
        desde que empieza, para que pruebas_entorno/07 la revierta aunque el script se corte a la mitad.
@@ -54,6 +79,17 @@ BEGIN
                                AND NOT EXISTS (SELECT 1 FROM ops.PRUEBA_CORRIDA WHERE ID_CORRIDA = @id)
                                 INSERT INTO ops.PRUEBA_CORRIDA (ID_CORRIDA, PROCESO) VALUES (@id, @p);',
              N'@c VARCHAR(10), @id INT, @p VARCHAR(10)', @c = @cliente, @id = @id_corrida, @p = @proceso;
+END;
+GO
+
+/* Estatus de una corrida que falla: CANCELADA cuando la detuvo una regla a propósito (validación de la entrada o
+   llave del layout: 50025; regla de ops.sp_validar que cancela: 50040; devolución arriba del tope: 50100);
+   ERROR en cualquier otro caso */
+CREATE OR ALTER FUNCTION ops.fn_estatus_fallo (@error INT)
+RETURNS VARCHAR(15)
+AS
+BEGIN
+    RETURN CASE WHEN @error IN (50025, 50040, 50100) THEN 'CANCELADA' ELSE 'ERROR' END;
 END;
 GO
 

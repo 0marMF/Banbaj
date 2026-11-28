@@ -415,6 +415,13 @@ GO
 IF COL_LENGTH('dat.HISTORIA_FOLIO', 'REUSA_FOLIO') IS NULL
     ALTER TABLE dat.HISTORIA_FOLIO ADD REUSA_FOLIO BIT NOT NULL CONSTRAINT DF_HISTORIA_FOLIO_REUSA DEFAULT 1;
 GO
+/* La reasignación busca por cuenta el renglón que reusa folio: el índice lo trae sin ir a la tabla */
+IF NOT EXISTS (SELECT 1 FROM sys.index_columns ic JOIN sys.indexes i ON i.object_id = ic.object_id AND i.index_id = ic.index_id
+               WHERE i.object_id = OBJECT_ID('dat.HISTORIA_FOLIO') AND i.name = 'IX_HISTORIA_FOLIO_CUENTA'
+                 AND COL_NAME(ic.object_id, ic.column_id) = 'REUSA_FOLIO')
+    CREATE INDEX IX_HISTORIA_FOLIO_CUENTA ON dat.HISTORIA_FOLIO (CLIENTE, CUENTA, FE_ALTA DESC) INCLUDE (FOLIO, ESTATUS, REUSA_FOLIO)
+        WITH (DROP_EXISTING = ON);
+GO
 /* Bases creadas antes: RIESGO en el histórico (para arribar pagos de cuentas retiradas) */
 IF COL_LENGTH('dat.HISTORIA_FOLIO', 'RIESGO') IS NULL
     ALTER TABLE dat.HISTORIA_FOLIO ADD RIESGO VARCHAR(35) NULL;

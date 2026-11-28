@@ -55,15 +55,16 @@ CREATE OR ALTER PROCEDURE ops.sp_asignacion_486
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10) = '486';
     DECLARE @recibidos INT, @msg NVARCHAR(4000), @json NVARCHAR(MAX);
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
 
     /* La asignación siempre llega después de la actualización del día */
-    IF ISNULL(cfg.fn_param('486', 'ASIG_REQUIERE_ACT'), '1') = '1'
-       AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    IF ISNULL(cfg.fn_param(@cliente, 'ASIG_REQUIERE_ACT'), '1') = '1'
+       AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
         THROW 50110, 'Primero debe terminar OK la actualización del mismo día (parámetro ASIG_REQUIERE_ACT).', 1;
 
-    EXEC ops.sp_corrida_iniciar '486', 'ASIG', @fecha, @hora_llegada, @id_corrida OUTPUT;
+    EXEC ops.sp_corrida_iniciar @cliente, 'ASIG', @fecha, @hora_llegada, @id_corrida OUTPUT;
     /* Correo de inicio de asignación a Operación (decisión 30/10) */
     SET @json = (SELECT @id_corrida AS CORRIDA, ISNULL(CONVERT(VARCHAR(5), @hora_llegada, 108), 'sin registrar') AS HORA_LLEGADA FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
     EXEC mail.sp_enviar @plantilla = 'INICIO_ASIG_486', @id_corrida = @id_corrida, @valores = @json;
@@ -103,7 +104,7 @@ BEGIN
     BEGIN CATCH
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         SET @msg = ERROR_MESSAGE();
-        DECLARE @estatus VARCHAR(15) = CASE WHEN ERROR_NUMBER() IN (50025, 50040, 50100) THEN 'CANCELADA' ELSE 'ERROR' END;
+        DECLARE @estatus VARCHAR(15) = ops.fn_estatus_fallo(ERROR_NUMBER());
         EXEC ops.sp_corrida_finalizar @id_corrida, @estatus, @msg;
         EXEC ops.sp_retroceso_automatico @id_corrida;
         THROW;
@@ -111,9 +112,9 @@ BEGIN
 
     /* Ya terminó OK: lo que sigue no cambia el estatus de la corrida si falla (queda en la bitácora) */
     /* Foto de lo que le falta a CYBER para el arribo automático (antes de escribir archivos) */
-    IF ISNULL(cfg.fn_param('486', 'ARRIBO_AUTOMATICO'), '0') = '1'
+    IF ISNULL(cfg.fn_param(@cliente, 'ARRIBO_AUTOMATICO'), '0') = '1'
     BEGIN
-        IF EXISTS (SELECT 1 FROM sys.servers WHERE name = ISNULL(cfg.fn_param('486', 'CYBER_LINKED_SERVER'), 'CYBER'))
+        IF EXISTS (SELECT 1 FROM sys.servers WHERE name = ISNULL(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), 'CYBER'))
         BEGIN
             BEGIN TRY
                 EXEC ops.sp_arribo_base @id_corrida;
@@ -128,7 +129,7 @@ BEGIN
     END;
     /* Retiro automático: archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución */
     /* Sin retiro: solo se escriben los archivos (EXPORTAR_AUTOMATICO); con retiro, sp_retiro_cerrar los escribe con el ZIP */
-    IF @aplicar_retiro = 1 AND ISNULL(cfg.fn_param('486', 'RETIRO_AUTOMATICO'), '0') = '1'
+    IF @aplicar_retiro = 1 AND ISNULL(cfg.fn_param(@cliente, 'RETIRO_AUTOMATICO'), '0') = '1'
     BEGIN
         BEGIN TRY
             EXEC ops.sp_retiro_cerrar @id_corrida;
@@ -159,8 +160,9 @@ CREATE OR ALTER PROCEDURE ops.sp_actualizacion_486
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10) = '486';
     DECLARE @recibidos INT, @msg NVARCHAR(4000), @json NVARCHAR(MAX);
-    EXEC ops.sp_corrida_iniciar '486', 'ACT', @fecha, @hora_llegada, @id_corrida OUTPUT;
+    EXEC ops.sp_corrida_iniciar @cliente, 'ACT', @fecha, @hora_llegada, @id_corrida OUTPUT;
 
     BEGIN TRY
         EXEC ops.sp_respaldo           @id_corrida;
@@ -189,7 +191,7 @@ BEGIN
     BEGIN CATCH
         IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
         SET @msg = ERROR_MESSAGE();
-        DECLARE @estatus VARCHAR(15) = CASE WHEN ERROR_NUMBER() IN (50025, 50040, 50100) THEN 'CANCELADA' ELSE 'ERROR' END;
+        DECLARE @estatus VARCHAR(15) = ops.fn_estatus_fallo(ERROR_NUMBER());
         EXEC ops.sp_corrida_finalizar @id_corrida, @estatus, @msg;
         EXEC ops.sp_retroceso_automatico @id_corrida;
         THROW;
@@ -197,7 +199,7 @@ BEGIN
 
     /* Retiro automático: archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución */
     /* Sin retiro: solo se escriben los archivos (EXPORTAR_AUTOMATICO); con retiro, sp_retiro_cerrar los escribe con el ZIP */
-    IF @aplicar_retiro = 1 AND ISNULL(cfg.fn_param('486', 'RETIRO_AUTOMATICO'), '0') = '1'
+    IF @aplicar_retiro = 1 AND ISNULL(cfg.fn_param(@cliente, 'RETIRO_AUTOMATICO'), '0') = '1'
     BEGIN
         BEGIN TRY
             EXEC ops.sp_retiro_cerrar @id_corrida;
@@ -210,7 +212,7 @@ BEGIN
     ELSE
         EXEC ops.sp_exportar_auto @id_corrida;
     /* Saldos, vencido, pago mínimo y PVS/REE en CYBER por el servidor vinculado (antes a mano en Oracle) */
-    IF ISNULL(cfg.fn_param('486', 'ACT_CYBER_AUTOMATICO'), '0') = '1'
+    IF ISNULL(cfg.fn_param(@cliente, 'ACT_CYBER_AUTOMATICO'), '0') = '1'
     BEGIN
         BEGIN TRY
             EXEC ops.sp_act_cyber @id_corrida;
@@ -303,6 +305,7 @@ CREATE OR ALTER PROCEDURE ops.sp_diario_486
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10) = '486';
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
     DECLARE @n INT, @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0));
 
@@ -313,9 +316,9 @@ BEGIN
     END;
 
     /* 1. Actualización */
-    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
+    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
     BEGIN
-        EXEC ops.sp_archivos_presentes '486', 'ACT', @fecha, @n OUTPUT;
+        EXEC ops.sp_archivos_presentes @cliente, 'ACT', @fecha, @n OUTPUT;
         IF @n = 0
         BEGIN
             SELECT 'ESPERANDO ACTUALIZACION' AS RESULTADO;
@@ -330,7 +333,7 @@ BEGIN
         END CATCH;
     END;
 
-    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
     BEGIN
         SELECT 'ACTUALIZACION DEL DIA SIN TERMINAR OK' AS RESULTADO;
         RETURN;
@@ -346,12 +349,12 @@ BEGIN
     END CATCH;
 
     /* 2. Asignación (puede no llegar) */
-    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
     BEGIN
         /* Una asignación por segmento (20/11): si llegó la base de un segmento que ninguna asignación de hoy intentó
            (p. ej. Consumo después de TDC), corre otra asignación solo con ese segmento */
-        EXEC ops.sp_archivos_presentes '486', 'ASIG', @fecha, @n OUTPUT, @solo_pendientes = 1;
-        IF @n > 0 AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'EN_PROCESO')
+        EXEC ops.sp_archivos_presentes @cliente, 'ASIG', @fecha, @n OUTPUT, @solo_pendientes = 1;
+        IF @n > 0 AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND ESTATUS = 'EN_PROCESO')
         BEGIN
             BEGIN TRY
                 EXEC ops.sp_asignacion_486 @fecha = @fecha, @hora_llegada = @hora, @id_corrida = @id OUTPUT;
@@ -372,7 +375,7 @@ BEGIN
         END CATCH;
         RETURN;
     END;
-    EXEC ops.sp_archivos_presentes '486', 'ASIG', @fecha, @n OUTPUT;
+    EXEC ops.sp_archivos_presentes @cliente, 'ASIG', @fecha, @n OUTPUT;
     IF @n = 0
     BEGIN
         SELECT 'ACTUALIZACION OK · SIN ASIGNACION (POR AHORA)' AS RESULTADO;

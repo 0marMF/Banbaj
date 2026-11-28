@@ -64,6 +64,10 @@ BEGIN
     IF @estatus = 'REVERTIDA' OR EXISTS (SELECT 1 FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida AND REVERTIDA_AUTO = 1)
         THROW 50301, 'La corrida ya fue revertida.', 1;
     IF @estatus = 'EN_PROCESO' THROW 50302, 'La corrida sigue en proceso; ciérrala antes de revertirla.', 1;
+    /* El retroceso reemplaza el DAT completo: no mientras otra corrida lo está modificando */
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS = 'EN_PROCESO' AND ID_CORRIDA <> @id_corrida
+                                          AND PROCESO IN ('ASIG', 'ACT', 'RET', 'ETI'))
+        THROW 50306, 'Hay otra corrida en proceso que modifica el DAT; espera a que termine para revertir.', 1;
     IF NOT EXISTS (SELECT 1 FROM ops.RESPALDO_CONTROL WHERE ID_CORRIDA = @id_corrida)
         THROW 50303, 'No hay respaldo de esa corrida (se conservan solo los últimos RESPALDOS_A_CONSERVAR).', 1;
     IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ID_CORRIDA > @id_corrida AND ESTATUS <> 'REVERTIDA' AND REVERTIDA_AUTO = 0
@@ -147,7 +151,7 @@ GO
    Retroceso automático: lo llaman los procesos en su CATCH, después de
    cerrar la corrida en ERROR o CANCELADA. Deja el DAT como estaba antes de
    la corrida (con el respaldo que la corrida tomó al empezar). Si el
-   retroceso mismo falla, queda en la bitácora y se ve el error original.
+   retroceso mismo falla, queda en la bitácora, se avisa al equipo (HALLAZGO_486) y se ve el error original.
    Parámetro RETROCESO_AUTOMATICO = 0 lo apaga (para revisar a mano).
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ops.sp_retroceso_automatico
@@ -164,6 +168,19 @@ BEGIN
         IF XACT_STATE() <> 0 ROLLBACK TRANSACTION;
         SET @msg = CONCAT(N'No se pudo revertir automáticamente: ', ERROR_MESSAGE(), N' Revisa y revierte a mano con ops.sp_revertir_corrida.');
         EXEC ops.sp_log @id_corrida, 'RETROCESO AUTOMATICO', 'ERROR', NULL, @msg;
+        /* El DAT puede haber quedado a medias: se avisa al equipo, no solo en la bitácora */
+        BEGIN TRY
+            DECLARE @json NVARCHAR(MAX) = (
+                SELECT N'Retroceso automático fallido' AS TIPO,
+                       CONCAT(N'La corrida ', @id_corrida, N' falló y no se pudo regresar el DAT a como estaba. ', @msg) AS DETALLE,
+                       CONCAT(N'El DAT puede estar a medias. No corras otro proceso hasta revisarlo. Ver qué cambiaría: EXEC ops.sp_revertir_corrida ',
+                              @id_corrida, N'; y aplicar con EXEC ops.sp_revertir_corrida ', @id_corrida, N', @confirmar = 1;') AS ACCION,
+                       (SELECT PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida) AS PROCESO, N'' AS HTML_TABLA
+                FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+            EXEC mail.sp_enviar @plantilla = 'HALLAZGO_486', @id_corrida = @id_corrida, @valores = @json;
+        END TRY
+        BEGIN CATCH
+        END CATCH;
     END CATCH;
 END;
 GO
