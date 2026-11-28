@@ -174,9 +174,9 @@ def main(destino):
     # Migración: CSV como los deja COPY TO … TYPE CSV de FoxPro (EXPORTAR_MIGRACION.prg):
     # encabezado en minúsculas, texto entre comillas sin espacios al final, fechas AAAA/MM/DD (SET DATE YMD, SET CENTURY ON).
     mig = destino / "migracion"
-    vfp(mig / "DAT.csv", ["folio", "cliente", "sub_cte", "nombre1", "cuenta", "cuenta2", "segmento2", "riesgo", "fe_asig", "sdo_act", "etiqueta1"], [
-        ["       100", "486", "NVA", "CLIENTE UNO", "20000001", "486-100", "CONSUMO", "20000001", dt.date(2026, 10, 1), 1500.50, "MORA 1"],
-        ["       101", "486", "REA", "CLIENTE DOS", "20000002", "486-101", "TDC", "20000002", dt.date(2026, 10, 2), 0, ""],
+    vfp(mig / "DAT.csv", ["folio", "cliente", "sub_cte", "nombre1", "cuenta", "cuenta2", "segmento2", "riesgo", "fe_asig", "sdo_act", "etiqueta1", "etiqueta6"], [
+        ["       100", "486", "NVA", "CLIENTE UNO", "20000001", "486-100", "CONSUMO", "20000001", dt.date(2026, 10, 1), 1500.50, "MORA 1", ""],
+        ["       101", "486", "REA", "CLIENTE DOS", "20000002", "486-101", "TDC", "20000002", dt.date(2026, 10, 2), 0, "", "REE"],
     ])
     # Llave mala: CUENTA repetida, TDC sin riesgo y riesgo repetido -> la migración no carga nada (50913)
     vfp(destino / "migracion_llave" / "DAT.csv", ["folio", "cliente", "sub_cte", "cuenta", "cuenta2", "segmento2", "riesgo"], [

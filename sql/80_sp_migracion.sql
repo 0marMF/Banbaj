@@ -5,7 +5,7 @@ GO
    ---------------------------------------------------------------------
    Sustituye a tools/migrar_dbf.py: todo corre en SQL Server.
    Lee los CSV con ops.sp_mig_leer (sql/18_sp_lectura_csv.sql).
-   Al cargar toma la ETIQUETA6 de CYBER (ops.sp_etiqueta6_desde_cyber, sql/27).
+   La ETIQUETA6 viene en DAT.DBF; al cargar, CYBER solo completa las cuentas que la traen vacía (ops.sp_etiqueta6_desde_cyber, sql/27).
    Terminada la migración: sql/instalacion/05_limpiar_migracion.sql borra lo de aquí.
 
    1. En FoxPro, exportar cada DBF a CSV con cyber/486/EXPORTAR_MIGRACION.prg
@@ -403,7 +403,11 @@ BEGIN
     INSERT INTO #aviso (TEXTO) SELECT CONCAT(FUENTE, N'.csv no se encontró en ', @carpeta) FROM #fuente WHERE FILAS < 0;
 
     IF EXISTS (SELECT 1 FROM @dest WHERE D = 'DAT') AND EXISTS (SELECT 1 FROM @hay WHERE F = 'DAT')
-        INSERT INTO #aviso (TEXTO) VALUES (N'ETIQUETA6: al cargar se toma de CYBER (U1EXT2 de RCVRY.UDA1) para las cuentas del DAT; FoxPro no la trae (ops.sp_etiqueta6_desde_cyber)');
+        INSERT INTO #aviso (TEXTO)
+        SELECT CASE WHEN COL_LENGTH('stg.MIG_DAT', 'ETIQUETA6') IS NOT NULL
+                    THEN CONCAT(N'ETIQUETA6: ', (SELECT COUNT(*) FROM #d_dat WHERE NULLIF(LTRIM(RTRIM(ETIQUETA6)), '') IS NOT NULL),
+                                N' cuentas la traen de DAT.DBF y se conserva; al cargar, CYBER (U1EXT2) solo completa las que vienen vacías')
+                    ELSE N'ETIQUETA6: DAT.csv no la trae; al cargar se toma de CYBER (U1EXT2 de RCVRY.UDA1)' END;
     IF @confirmar = 0
     BEGIN
         SELECT f.FUENTE, CASE WHEN f.FILAS < 0 THEN NULL ELSE f.FILAS END AS FILAS_LEIDAS FROM #fuente f ORDER BY f.FUENTE;
