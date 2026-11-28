@@ -54,7 +54,7 @@ GO
      ETIQUETA  '-' = dejar el campo en blanco; vacío = se rechaza
    @confirmar = 0: vista previa (no cambia nada). Con 1: respaldo, actualiza
    el DAT, rechazos a ops.RECHAZO y SCBSDOS_ETI para arribar.
-   ETIQUETA6 sale de la base maestra (19/11: REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO); la lista TOP ya no se usa.
+   ETIQUETA6 sale de la base maestra (REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO); la lista TOP ya no se usa.
    --------------------------------------------------------------------- */
 DROP PROCEDURE IF EXISTS ops.sp_etiquetado_dat;
 GO
@@ -219,7 +219,7 @@ BEGIN
 
     UPDATE s SET MOTIVO = CASE
             WHEN ISNULL(s.CLIENTE, '') <> @cliente THEN 'OTRO CLIENTE'
-            WHEN NOT EXISTS (SELECT 1 FROM dat.HISTORIA_FOLIO h WHERE h.CLIENTE = @cliente AND h.ID_CORRIDA_ALTA = @id_corrida AND s.DMSSNUM IN (h.CTA_BANCO, h.CUENTA))   -- DMSSNUM = cuenta del banco (20/11)
+            WHEN NOT EXISTS (SELECT 1 FROM dat.HISTORIA_FOLIO h WHERE h.CLIENTE = @cliente AND h.ID_CORRIDA_ALTA = @id_corrida AND s.DMSSNUM IN (h.CTA_BANCO, h.CUENTA))   -- DMSSNUM = cuenta del banco
                  THEN 'NO ES NUEVA NI REASIGNADA EN LA CORRIDA'
             WHEN UPPER(s.STATUS) IN (SELECT STATUS FROM @no) THEN 'STATUS QUE NO SE BLANQUEA'
             WHEN s.STATUS IS NULL AND s.ACCION IS NULL THEN 'SIN STATUS NI ACCION'
@@ -351,8 +351,8 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Correos (decisión 30/10):
-     CONFIRMACION_ASIG_486    fin de asignación (MAIL.prg), después de arribar a CYBER; desde el 02/11 lo
+   Correos:
+     CONFIRMACION_ASIG_486    fin de asignación (MAIL.prg), después de arribar a CYBER; lo
                               manda solo ops.sp_confirmar_asignacion cuando el arribo automático termina OK
      DEVOLUCION_486           devolución única (asignación, actualización o solicitud): ops.sp_aviso_devolucion
    Los demás salen solos: INICIO_ASIG_486, ALERTA_NUEVAS_486 y las validaciones.
@@ -404,7 +404,7 @@ GO
    Gescar de cuentas sin teléfono (ges486.prg, REQ 2021-051126): cuentas nuevas y
    reasignadas de la asignación sin teléfono ("CUENTA SIN NUMERO TELEFONICO",
    origen zzasg, SCBACTH_SINTEL.TXT).
-   19/11: sale de nuestros teléfonos (ops.TELEFONO). Después de la depuración lo
+   sale de nuestros teléfonos (ops.TELEFONO). Después de la depuración lo
    activo en CYBER es eso (lo de gestores de queja no cuenta), así que ya no se
    baja PHONE ni se espera al SCBTEL: se genera con la asignación y se escribe al
    subir los saldos. Este procedimiento lo vuelve a generar (también lo llama

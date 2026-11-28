@@ -1,7 +1,7 @@
 USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
 GO
 /* =====================================================================
-   Banbaj · 85 Pruebas de entorno (20/11)
+   Banbaj · 85 Pruebas de entorno
    ---------------------------------------------------------------------
    Para probar en el servidor, antes de producción, que todo lo de afuera
    responde: CYBER, correo, carpetas del banco, lectura de archivos y una
@@ -467,14 +467,14 @@ GO
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ops.sp_prueba_revertir
     @confirmar      BIT = 0,
-    @anotar_corrida INT = NULL      -- 26/11: una corrida de la prueba que no quedó anotada (ej. el paso 6 se cortó)
+    @anotar_corrida INT = NULL      -- una corrida de la prueba que no quedó anotada (ej. el paso 6 se cortó)
 AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @id INT, @est VARCHAR(15), @auto BIT, @desde DATETIME2(0) = (SELECT MIN(FECHA) FROM ops.PRUEBA_PARAM WHERE CLIENTE = '486');
 
     /* Corridas de la prueba: las anotadas, las ACT/ASIG que arrancaron con el modo de prueba encendido
-       y no se anotaron (versiones anteriores al 26/11 o un corte del paso 6) y la que se indique a mano */
+       y no se anotaron (un corte del paso 6, o versiones que no las anotaban) y la que se indique a mano */
     SELECT c.ID_CORRIDA, c.PROCESO, c.FECHA_PROCESO, c.INICIO, c.ESTATUS, c.REVERTIDA_AUTO,
            CASE WHEN p.ID_CORRIDA IS NOT NULL THEN N'anotada'
                 WHEN c.ID_CORRIDA = @anotar_corrida THEN N'se agrega (@anotar_corrida)'

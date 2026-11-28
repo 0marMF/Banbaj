@@ -94,7 +94,7 @@ BEGIN
         CLOSE val; DEALLOCATE val;
     END;
 
-    /* Pruebas de entorno (20/11): con CORREO_PRUEBA_PARA todo correo va solo a esa dirección, con [PRUEBA] en el asunto */
+    /* Pruebas de entorno: con CORREO_PRUEBA_PARA todo correo va solo a esa dirección, con [PRUEBA] en el asunto */
     DECLARE @redir NVARCHAR(400) = NULLIF(LTRIM(RTRIM(cfg.fn_param(ISNULL(@cliente, '486'), 'CORREO_PRUEBA_PARA'))), N'');
     IF @redir IS NOT NULL
         SELECT @para = @redir, @cc = NULL, @cco = NULL, @asunto = LEFT(N'[PRUEBA] ' + @asunto, 255);
@@ -175,7 +175,7 @@ END;
 GO
 
 /* Tabla HTML a partir de un arreglo JSON de objetos (una columna por llave), con los valores escapados.
-   La usan el correo de hallazgos y el de archivos listos. Colores del diseño de correos (26/11): encabezado
+   La usan el correo de hallazgos y el de archivos listos. Colores del diseño de correos: encabezado
    morado BanBajío #a54686, bordes grises #e2e8f0. */
 CREATE OR ALTER FUNCTION mail.fn_tabla_html (@tabla_json NVARCHAR(MAX))
 RETURNS NVARCHAR(MAX)
@@ -197,7 +197,7 @@ BEGIN
 END;
 GO
 
-/* Correo de hallazgos (decisión 02/11): avisa al equipo de asignaciones (plantilla HALLAZGO_486,
+/* Correo de hallazgos: avisa al equipo de asignaciones (plantilla HALLAZGO_486,
    lista ASIGNACIONES_486) lo que Banbaj encontró y no pudo resolver solo: un retiro que supera el
    tope y se vuelve manual, un arribo a CYBER o un cierre de retiro que falló.
    El correo dice qué pasó, trae una tabla con el detalle (@tabla_json: arreglo de objetos, una

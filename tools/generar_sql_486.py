@@ -15,9 +15,9 @@ import openpyxl
 
 RAIZ = Path(__file__).resolve().parent.parent
 CLIENTE = "486"
-RUTA_Q = "\\\\192.168.50.13\\q"   # unidad Q: (01/11); el servicio de SQL Server no ve unidades mapeadas
+RUTA_Q = "\\\\192.168.50.13\\q"   # unidad Q:; el servicio de SQL Server no ve unidades mapeadas
 RUTA_ENTRADA = RUTA_Q + "\\CYBER\\C_486\\{AAAA}\\{MES}\\{DD}\\"   # carpeta del día (cfg.fn_ruta): Q:\CYBER\C_486\2026\octubre\28\
-PERFIL_DBMAIL = "asig.486.cdmx"             # perfil de Database Mail (confirmado 30/10)
+PERFIL_DBMAIL = "asig.486.cdmx"             # perfil de Database Mail
 
 
 def q(v):
@@ -68,7 +68,7 @@ def sql_dat(dat):
         "    CTA_BANCO       VARCHAR(20)  NULL",
     ]
     vista = ", ".join("d.CUENTA2 AS CUENTA" if c == "CUENTA" else "ISNULL(d.CTA_BANCO, d.CUENTA) AS CUENTA3" if c == "CUENTA3" else f"d.{c}" for c, _, _ in dat)
-    vista += ", d.ETIQUETA6"   # 26/11: el REE va en el DAT de MIS (al final, para no mover las columnas que ya lee)
+    vista += ", d.ETIQUETA6"   # el REE va en el DAT de MIS (al final, para no mover las columnas que ya lee)
     return f"""USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
 GO
 /* =====================================================================
@@ -103,14 +103,14 @@ BEGIN
     CREATE CLUSTERED INDEX CX_RESPALDO_DAT_486 ON ops.RESPALDO_DAT_486 (ID_CORRIDA_RESPALDO);
 END;
 GO
-/* 19/11: ETIQUETA6 (REE por la base maestra; sustituye a la lista TOP). Al final en el DAT y en el respaldo,
+/* ETIQUETA6 (REE por la base maestra). Al final en el DAT y en el respaldo,
    que se copian con SELECT * */
 IF COL_LENGTH('dat.DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE dat.DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 GO
-/* 20/11: la llave única (CUENTA) es el riesgo en todos los segmentos. CTA_BANCO es la cuenta del banco que va a CYBER
+/* La llave única (CUENTA) es el riesgo en todos los segmentos. CTA_BANCO es la cuenta del banco que va a CYBER
    (DMSSNUM del SCBSDOS, SCBPAG, listas de etiquetas): en TDC la armada (últimos 4 dígitos de PRIME+4DIG + RFC), en
-   Consumo e Hipotecario el crédito. NULL = registro de antes del cambio (ops.sp_llave_riesgo_migrar lo llena). */
+   Consumo e Hipotecario el crédito. NULL = registro migrado que todavía no pasa a la llave por riesgo (ops.sp_llave_riesgo_migrar lo llena). */
 IF COL_LENGTH('dat.DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE dat.DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
 GO
@@ -119,13 +119,13 @@ GO
 
 # ---------------------------------------------------------------- archivos de entrada
 # (CODIGO, PROCESO, SEGMENTO2, PATRON_NOMBRE, NUM_COLUMNAS, TABLA, LLAVE_DAT, OBLIG, ORDEN, ACTIVO, COMENTARIO)
-# Decisión 15/11: la asignación toma las bases maestras en .csv y la actualización sus archivos en .txt
+# La asignación toma las bases maestras en .csv y la actualización sus archivos en .txt
 # (los .txt del banco vienen separados por comas, con comillas opcionales, igual que un CSV).
 ARCHIVOS = [
     ("MAESTRA_TDC", "ASIG", "TDC", "BASE MAESTRA[_]TARJETA%.csv", 100, "stg.ENT_MAESTRA_TDC", "RIESGO", 0, 10, 1,
-     "Base maestra TDC guardada como CSV. Llave única y devolución por RIESGO (ACC_NUM, 20/11)."),
+     "Base maestra TDC guardada como CSV. Llave única y devolución por RIESGO (ACC_NUM)."),
     ("MAESTRA_CONSUMO", "ASIG", "CONSUMO", "BASE MAESTRA[_]CONSUMO%.csv", 115, "stg.ENT_MAESTRA_CONSUMO", "RIESGO", 0, 20, 1,
-     "Base maestra Consumo guardada como CSV. Devolución por RIESGO (llave única desde el 20/11; antes DES_PROD)."),
+     "Base maestra Consumo guardada como CSV. Devolución por RIESGO (llave única; antes DES_PROD)."),
     ("MAESTRA_HIPO", "ASIG", "HIPOTECARIO", "BASE MAESTRA[_]HIPOTECARIO%.csv", 118, "stg.ENT_MAESTRA_HIPO", "RIESGO", 0, 30, 1,
      "Sin archivo de ejemplo: columnas tomadas de la hoja RAW, confirmar NUM_COLUMNAS y encabezados."),
     ("SALDOS_TDC", "ACT", "TDC", "SERTEC[_]Saldos[_]tdc%.txt", 8, "stg.ENT_SALDOS_TDC", "RIESGO", 0, 10, 1,
@@ -169,7 +169,7 @@ def tel_dom(extra_tels):
 COLUMNAS = {
     "MAESTRA_TDC": [
         ("PRIME4DIG", "PRIME+4DIG", C(30), 1, False, "Base para armar la cuenta del banco (CTA_BANCO)"),
-        ("CUENTA", None, ("VARCHAR(20)", "{v}"), 0, False, "Derivado: = RIESGO (ACC_NUM). Llave única desde el 20/11"),
+        ("CUENTA", None, ("VARCHAR(20)", "{v}"), 0, False, "Derivado: = RIESGO (ACC_NUM). Llave única"),
         ("CTA_BANCO", None, ("VARCHAR(20)", "{v}"), 0, False, "Derivado: últimos 4 dígitos de PRIME+4DIG + RFC (regla del mapeo); es la cuenta que va a CYBER (DMSSNUM)"),
         ("RIESGO", "ACC_NUM", C(35), 1, False, None),
         ("NOMBRE1", "NAME2", C(50), 0, False, None),
@@ -180,11 +180,11 @@ COLUMNAS = {
         ("RFC", "RFC", C(25), 0, False, None),
         ("PAG_MIN", "Pago mínimo 00/00/0000", N, 0, True, None),
         ("SDO_VDO", "Saldo PRIME total asignado al 00/00/0000", N, 0, True, None),
-        ("SDO_ACT", "Saldo actualizado VEN4/CCAS al 00/00/0000", N, 2, True, "Obligatorio pero admite vacío (2): en el layout del 11/11 viene vacío en VEN2 y VEN3 y la homologación toma el saldo PRIME"),
+        ("SDO_ACT", "Saldo actualizado VEN4/CCAS al 00/00/0000", N, 2, True, "Obligatorio pero admite vacío (2): en VEN2 y VEN3 viene vacío y la homologación toma el saldo PRIME"),
         ("SALDO1", "MONTO A CUBRIR 1 PAGO LIQUIDACION", N, 0, False, None),
         ("SALDO2", "MONTO A CUBRIR PLAZOS PAGO LIQUIDACION", N, 0, False, "Layout del 11/11/2026: antes 'MONTO A CUBRIR PLAZOS PAGO <= 6 LIQUIDACION'"),
-        ("ENFOQUE", "ENFOQUE_LIQUIDACION_1_PAGO", C(60), 0, False, "Lo usa la regla de TRAMO 90+ (CAS / VEN). ETIQUETA y REE ya no salen de la base: llegan por etiquetado y estructura (30/10)"),
-        ("ETIQUETA6", "ENFOQUE_PLAN DE PAGOS", C(60), 0, False, "19/11 (correo 'Etiquetado REE', columna CJ): APLICA PLAN DE PAGOS -> ETIQUETA6 = REE (catálogo ETIQUETA6_TDC)"),
+        ("ENFOQUE", "ENFOQUE_LIQUIDACION_1_PAGO", C(60), 0, False, "Lo usa la regla de TRAMO 90+ (CAS / VEN). ETIQUETA y REE ya no salen de la base: llegan por etiquetado y estructura"),
+        ("ETIQUETA6", "ENFOQUE_PLAN DE PAGOS", C(60), 0, False, "Columna CJ: APLICA PLAN DE PAGOS -> ETIQUETA6 = REE (catálogo ETIQUETA6_TDC)"),
         ("CORREO1", "EMAIL 1", C(100), 0, False, None),
         ("CORREO2", "EMAIL 2", C(100), 0, False, None),
         ("SEGMENTO", "Estatus al 00/00/0000", C(30), 0, True, None),
@@ -205,7 +205,7 @@ COLUMNAS = {
         ("ESTRA3", "TIPO DE CRÉDITO", C(15), 0, False, "Se homologa antes de recortar: ver TIPO_CREDITO"),
         ("TIPO_CREDITO", "TIPO DE CRÉDITO", C(60), 0, False, "Texto completo para homologar ESTRA3"),
         ("TIPO", "CARTERA", C(25), 0, False, None),
-        ("ETIQUETA6", "ENFOQUE_REESTRUCTURA", C(60), 0, False, "19/11 (correo 'Etiquetado REE'): APLICA RESTRUCTURA -> ETIQUETA6 = REE (catálogo ETIQUETA6_CONSUMO)"),
+        ("ETIQUETA6", "ENFOQUE_REESTRUCTURA", C(60), 0, False, "APLICA RESTRUCTURA -> ETIQUETA6 = REE (catálogo ETIQUETA6_CONSUMO)"),
         ("CAPITAL", "CAPITAL AL 00/00/0000", N, 0, True, None),
         ("SDO_ACT", "ADEUDO TOTAL AL 00/00/0000", N, 1, True, None),
         ("SDO_VDO", "MONTO VENCIDO AL 00/00/0000", N, 0, True, None),
@@ -282,7 +282,7 @@ COLUMNAS = {
 
 # ---------------------------------------------------------------- homologación
 # (TABLA, CAMPO, VALOR, CONDICION, DESCRIPCION, REQ)
-# Catálogos estáticos (decisión 17/11): el valor sale de cfg.CATALOGO, que edita el equipo de asignaciones
+# Catálogos estáticos: el valor sale de cfg.CATALOGO, que edita el equipo de asignaciones
 def K(catalogo, campo):
     return f"cfg.fn_catalogo('{{CLIENTE}}', '{catalogo}', t.{campo})"
 
@@ -303,14 +303,14 @@ HOMOLOGACION = (
         ("CTA_BANCO", "LEFT(RIGHT(LTRIM(RTRIM(t.PRIME4DIG)), 4) + LTRIM(RTRIM(ISNULL(t.RFC, ''))), 20)", None,
          "Cuenta del banco TDC (va a CYBER) = últimos 4 dígitos de PRIME+4DIG + RFC (regla del mapeo)", None),
         ("CUENTA", "LEFT(NULLIF(LTRIM(RTRIM(t.RIESGO)), ''), 20)", None,
-         "Llave única = riesgo (ACC_NUM): folios, reasignadas y retiros (20/11)", "Cambio 20/11"),
+         "Llave única = riesgo (ACC_NUM): folios, reasignadas y retiros", "Cambio 20/11"),
         ("NOMBRE1", "t.NAME1", "t.NOMBRE1 IS NULL OR LTRIM(RTRIM(t.NOMBRE1)) IN ('', '-')",
          "Si NAME2 viene vacío o '-' se usa NAME1 (regla que hacía la macro)", None),
         ("DES_PROD", "t.CTA_BANCO", None, "DES_PROD = cuenta del banco (paso.prg)", None),
         KH("GARAN", "GARANTIA_TDC", "Garantizada 1 / 0", "REQ 2021-024042"),
     ] + MORA + [
         ("SDO_ACT", "t.SDO_VDO", "t.SDO_ACT IS NULL OR t.SDO_ACT <= 0",
-         "Saldo actual vacío o <= 0 toma el saldo PRIME (asig_bases; en el layout del 11/11 VEN2 y VEN3 lo traen vacío)", None),
+         "Saldo actual vacío o <= 0 toma el saldo PRIME (asig_bases; en VEN2 y VEN3 viene vacío)", None),
         ("ESTATUS2", K("TRAMO_TDC", "TRAMO"), f"NULLIF({K('TRAMO_TDC', 'TRAMO')}, '') IS NOT NULL",
          "Estatus por tramo: 1-29 VIG, 30-89 VEN, CASTIGADA CAS (catálogo TRAMO_TDC; acepta el tramo como número o como rango '30-59')", None),
         ("ESTATUS2", K("ENFOQUE_TDC_90", "ENFOQUE"), f"t.TRAMO = '90+' AND NULLIF({K('ENFOQUE_TDC_90', 'ENFOQUE')}, '') IS NOT NULL",
@@ -356,7 +356,7 @@ HOMOLOGACION = (
 )
 
 
-# ---------------------------------------------------------------- catálogos estáticos (decisión 17/11)
+# ---------------------------------------------------------------- catálogos estáticos
 # Lo que antes estaba escrito en la homologación ahora vive en cfg.CATALOGO, que edita el equipo de asignaciones
 # (cfg.sp_catalogo_alta). La semilla solo agrega lo que falta: nunca cambia ni borra lo que el equipo puso.
 # Valor de origen sin acentos ni mayúsculas; admite % y [0-9]. El exacto gana; entre patrones gana el ORDEN menor.
@@ -394,13 +394,13 @@ CATALOGOS = [
       ("REGULARIZACION", "REG", 100)]),
     ("COSECHA_MORA", "Cosecha de la base maestra -> mora (después de quitar '-')", "MAESTRA_* · COSECHAS", "ETIQUETA1",
      [("COSECHA 1", "MORA 1", 100), ("COSECHA 2", "MORA 2", 100), ("COSECHA 3", "MORA 3", 100)]),
-    ("ETIQUETA6_TDC", "Elegible a REE en TDC (correo 'Etiquetado REE', 19/11). Cualquier otro valor deja ETIQUETA6 vacía",
+    ("ETIQUETA6_TDC", "Elegible a REE en TDC (correo 'Etiquetado REE'). Cualquier otro valor deja ETIQUETA6 vacía",
      "MAESTRA_TDC · ENFOQUE_PLAN DE PAGOS", "ETIQUETA6 (U1EXT2 del SCBSDOS)",
      [("APLICA PLAN DE PAGOS", "REE", 100)]),
-    ("ETIQUETA6_CONSUMO", "Elegible a REE en Consumo (correo 'Etiquetado REE', 19/11). Cualquier otro valor deja ETIQUETA6 vacía",
+    ("ETIQUETA6_CONSUMO", "Elegible a REE en Consumo (correo 'Etiquetado REE'). Cualquier otro valor deja ETIQUETA6 vacía",
      "MAESTRA_CONSUMO · ENFOQUE_REESTRUCTURA", "ETIQUETA6 (U1EXT2 del SCBSDOS)",
      [("APLICA RESTRUCTURA", "REE", 100), ("APLICA REESTRUCTURA", "REE", 100)]),
-    # Blanqueo de ETIQUETA6 por tramo (correo 'RE: Etiquetado REE', 23/11): SEG del archivo de saldos (ETIQUETA3 en el DAT de Operación)
+    # Blanqueo de ETIQUETA6 por tramo (correo 'RE: Etiquetado REE'): SEG del archivo de saldos (ETIQUETA3 en el DAT de Operación)
     ("ETIQUETA6_SEG_TDC", "Tramo de TDC (SEG del archivo de saldos; ETIQUETA3 de Operación) y si conserva el REE. Solo VEN2 y VEN3 son elegibles; "
      "un tramo que no está aquí también blanquea (ops.sp_etiqueta6_blanqueo)",
      "SALDOS_TDC · ESTATUS -> DAT.SEG", "SI = conserva ETIQUETA6; NO = se blanquea",
@@ -464,7 +464,7 @@ REGLAS = [
     ("ACT", "POST_CARGA", "PAGOS_NEGATIVOS", "stg.ENT_PAGOS", "t.IMPORTE < 0", "FILAS", "EXCLUIR",
      "Llegaron pagos negativos: no se arriban (no salen en SCBPAG) y se avisa al equipo de asignaciones", "PAGOS_NEGATIVOS_486", 10, None),
     ("ACT", "POST_CARGA", "PAGOS_T1", "stg.ENT_PAGOS", "t.FECHA = cfg.fn_dia_habil_anterior(CAST('{FECHA}' AS DATE))", "SIN_FILAS", "ALERTAR",
-     "No hay pagos del día hábil anterior (T-1; el lunes es el viernes). Solo bitácora: el correo se retiró (30/10)", None, 20, None),
+     "No hay pagos del día hábil anterior (T-1; el lunes es el viernes). Solo bitácora: el correo se retiró", None, 20, None),
     ("ACT", "RETIRO", "RETIRO_TDC", "stg.SALDOS_486",
      "t.SEGMENTO2 = 'TDC' AND (t.SEG IN ('CERR', 'NORM', '0', '-') OR t.SDO_ACT <= 0)", "FILAS", "DEVOLVER",
      "TDC cerrada, normalizada o sin saldo", None, 10, "REQ 2021-028883"),
@@ -476,9 +476,9 @@ REGLAS = [
 ]
 
 
-# ---------------------------------------------------------------- validación de datos de la entrada (decisión 17/11)
+# ---------------------------------------------------------------- validación de datos de la entrada
 # (CODIGO, CAMPO, TIPO, VALOR, PCT_MAX, DESCRIPCION). La semilla solo agrega las que faltan: el equipo ajusta
-# VALOR, PCT_MAX y ACTIVO en cfg.VALIDACION_DATO. Tolerancias calibradas con las bases reales del 11 y 13/11
+# VALOR, PCT_MAX y ACTIVO en cfg.VALIDACION_DATO. Tolerancias calibradas con bases reales
 # (teléfonos de 10 dígitos sin letras; correos mal formados < 0.2 %; saldos de hasta 1.2 millones; sin cuentas repetidas).
 TOPE_SALDO = {"TDC": "10000000", "CONSUMO": "10000000", "HIPO": "50000000"}
 
@@ -501,7 +501,7 @@ def v_contacto(cod, tels, correos=("CORREO1", "CORREO2")):
 TELS13 = [f"TEL{i}" for i in range(1, 14)]
 VALIDACIONES = (
     [("MAESTRA_TDC", "*", "VOLUMEN", "30-300", 0, "Renglones contra la última carga buena (archivo cortado o duplicado)"),
-     ("MAESTRA_TDC", "RIESGO", "LLAVE_UNICA", None, 0, "ACC_NUM repetido (es la llave única desde el 20/11)"),
+     ("MAESTRA_TDC", "RIESGO", "LLAVE_UNICA", None, 0, "ACC_NUM repetido (es la llave única)"),
      ("MAESTRA_TDC", "RIESGO", "DIGITOS", "1-20", 0, "ACC_NUM con letras o de más de 20 dígitos (la llave única mide 20)"),
      ("MAESTRA_TDC", "*", "ARCHIVO_IGUAL", None, 0, "Idéntico al último archivo bueno de otro día (el banco reenvió el anterior)"),
      ("MAESTRA_TDC", "RIESGO", "NO_VACIO", None, 0, "ACC_NUM vacío (es la llave única: ninguno vacío)"),
@@ -538,13 +538,13 @@ VALIDACIONES = (
     # Actualización: un saldo negativo o cero es un criterio de retiro (cfg.REGLA RETIRO_*), no se valida aquí
     + [("SALDOS_TDC", "*", "VOLUMEN", "30-300", 0, "Renglones contra la última carga buena (archivo cortado o duplicado)"),
        ("SALDOS_TDC", "RIESGO", "NO_VACIO", None, 1, "ACC_NUM vacío"),
-       ("SALDOS_TDC", "RIESGO", "LLAVE_UNICA", None, 0, "ACC_NUM repetido en saldos (20/11: para y avisa)"),
+       ("SALDOS_TDC", "RIESGO", "LLAVE_UNICA", None, 0, "ACC_NUM repetido en saldos (para y avisa)"),
        ("SALDOS_TDC", "RIESGO", "CRUCE_DAT", "RIESGO", 30, "ACC_NUM que no está en el DAT: más del 30 % = archivo de otro segmento o de otro cliente"),
        ("SALDOS_TDC", "*", "ARCHIVO_IGUAL", None, 0, "Idéntico al último archivo bueno de otro día (el banco reenvió el anterior)")]
     + v_importes("SALDOS_TDC", ["SDO_ACT", "PAG_MIN"], TOPE_SALDO["TDC"], negativos=False)
     + [("SALDOS_CONS", "*", "VOLUMEN", "30-300", 0, "Renglones contra la última carga buena (archivo cortado o duplicado)"),
        ("SALDOS_CONS", "DES_PROD", "NO_VACIO", None, 1, "Crédito CYBER vacío"),
-       ("SALDOS_CONS", "DES_PROD", "LLAVE_UNICA", None, 0, "Crédito CYBER repetido en saldos (20/11: para y avisa)"),
+       ("SALDOS_CONS", "DES_PROD", "LLAVE_UNICA", None, 0, "Crédito CYBER repetido en saldos (para y avisa)"),
        ("SALDOS_CONS", "DES_PROD", "CRUCE_DAT", "DES_PROD", 30, "Crédito CYBER que no está en el DAT: más del 30 % = archivo de otro segmento o de otro cliente"),
        ("SALDOS_CONS", "*", "ARCHIVO_IGUAL", None, 0, "Idéntico al último archivo bueno de otro día (el banco reenvió el anterior)"),
        ("SALDOS_CONS", "PVS", "ENTERO", None, 0, "Días de mora que no son número")]
@@ -555,8 +555,8 @@ VALIDACIONES = (
     + v_importes("PAGOS", ["IMPORTE"], TOPE_SALDO["CONSUMO"], negativos=False)
 )
 
-# Campos de CYBER para las vistas (19/11): columna de d = DELQMST, u = UDA1 o r = RPT_DAT_486_1 (tal como esté en CYBER:
-# no se ejecuta PROC_DAT_486, decisión 19/11)
+# Campos de CYBER para las vistas: columna de d = DELQMST, u = UDA1 o r = RPT_DAT_486_1 (tal como esté en CYBER:
+# no se ejecuta PROC_DAT_486)
 CYBER_CAMPOS = [
     ("ESTATUS", "d.DMACRC2", "Estatus de la cuenta en CYBER (DELQMST.DMACRC2, la misma tabla donde se validan los saldos)"),
     ("ABAN_SR", "r.ABAN_SR", "Días desde la última gestión de usuario que empieza con 1 o a. r = CYBER_TABLA_ABANDONO (de fábrica RPT_DAT_486_1, como la dejó PROC_DAT_486 la última vez que se corrió en CYBER)"),
@@ -564,12 +564,12 @@ CYBER_CAMPOS = [
     ("SDO_CYBER", "d.DMCURBAL", "Saldo actual en CYBER (DELQMST.DMCURBAL)"),
 ]
 
-# Vistas de usuarios (18/11): qué ve cada usuario externo. El equipo de asignaciones las edita en
+# Vistas de usuarios: qué ve cada usuario externo. El equipo de asignaciones las edita en
 # cfg.VISTA_USUARIO / cfg.VISTA_COLUMNA; la semilla solo agrega lo que falta. ORIGEN: DAT, CYBER (columna de
-# cfg.CYBER_CAMPO, que se baja directo de DELQMST / RPT_DAT_486_1 sin ejecutar el store desde el 19/11), MAESTRA (encabezado de la base maestra) o CONSTANTE.
+# cfg.CYBER_CAMPO, que se baja directo de DELQMST / RPT_DAT_486_1 sin ejecutar el store), MAESTRA (encabezado de la base maestra) o CONSTANTE.
 VISTAS = [
     # vista, ver retiros, activa, descripción, [(encabezado, origen, campo)]
-    ("AEM", 1, 1, "Equipo de AEM (MAPEO_USUARIOS.xlsx, 18/11). También ve las cuentas retiradas del día (antes MX_G1MCT_DVBJIG_* en Cyber_00)", [
+    ("AEM", 1, 1, "Equipo de AEM (MAPEO_USUARIOS.xlsx). También ve las cuentas retiradas del día (antes MX_G1MCT_DVBJIG_* en Cyber_00)", [
         ("GRUPO", "CONSTANTE", "1"),
         ("CUENTA", "DAT", "CUENTA2"),
         ("CLIENTE", "DAT", "CLIENTE"),
@@ -590,51 +590,51 @@ VISTAS = [
         ("SALDO01", "DAT", "SALDO1"),
         ("SALDO02", "DAT", "SALDO2"),
         ("SALDO03", "DAT", "SALDO3"),
-        ("ETIQUETA06", "DAT", "ETIQUETA6"),   # 26/11: el REE (U1EXT2), en el DAT que ve AEM
+        ("ETIQUETA06", "DAT", "ETIQUETA6"),   # el REE (U1EXT2), en el DAT que ve AEM
     ]),
     ("MIS", 0, 0, "Equipo de MIS: usa datos de las bases maestras que no están en el DAT. El equipo de asignaciones agrega sus columnas (cfg.sp_vista_columna_alta) y la activa", []),
 ]
 
 PARAMETROS = [
     ("PREFIJO_CUENTA2", "486-", "Prefijo de la cuenta en CYBER"),
-    ("CYBER_TABLA_ABANDONO", "RCVRY.RPT_DAT_486_1", "Tabla de CYBER de donde las vistas toman ABAN_SR y ABAN_CR (alias r de cfg.CYBER_CAMPO; 19/11: RPT_DAT_486_1 tal como la dejó PROC_DAT_486, sin ejecutarlo). Para tomarlos de otra tabla, cambiar este parámetro y CYBER_LLAVE_ABANDONO"),
+    ("CYBER_TABLA_ABANDONO", "RCVRY.RPT_DAT_486_1", "Tabla de CYBER de donde las vistas toman ABAN_SR y ABAN_CR (alias r de cfg.CYBER_CAMPO; RPT_DAT_486_1 tal como la dejó PROC_DAT_486, sin ejecutarlo). Para tomarlos de otra tabla, cambiar este parámetro y CYBER_LLAVE_ABANDONO"),
     ("CYBER_LLAVE_ABANDONO", "CUENTA", "Columna de CYBER_TABLA_ABANDONO con la cuenta (486-folio) que se cruza con DELQMST.DMACCT"),
-    ("VISTAS_USUARIO", "1", "1 (18/11) = al terminar la actualización y la asignación, y cuando suben los saldos, se bajan de CYBER los campos de las vistas (directo de DELQMST y RPT_DAT_486_1, sin ejecutar el store desde el 19/11) y se arma la tabla de cada usuario (cfg.VISTA_USUARIO: AEM, MIS); 0 = no se actualizan"),
-    ("VALIDAR_LAYOUT", "1", "1 (17/11) = si a un archivo le falta cualquier campo que toma el proceso (cfg.ARCHIVO_COLUMNA, obligatorio u opcional), la corrida se detiene antes de tocar el DAT y se avisa al equipo de asignaciones (VALIDACION_ENTRADA_486); 0 = como antes: solo los obligatorios detienen"),
-    ("VALIDAR_DATOS", "1", "1 (17/11) = cada archivo se revisa con las reglas de cfg.VALIDACION_DATO (importes, teléfonos, correos, catálogos, cuentas repetidas, volumen); si una supera su tolerancia, la corrida se detiene antes de tocar el DAT y se avisa (VALIDACION_ENTRADA_486); 0 = no se revisan"),
+    ("VISTAS_USUARIO", "1", "1 = al terminar la actualización y la asignación, y cuando suben los saldos, se bajan de CYBER los campos de las vistas (directo de DELQMST y RPT_DAT_486_1, sin ejecutar el store) y se arma la tabla de cada usuario (cfg.VISTA_USUARIO: AEM, MIS); 0 = no se actualizan"),
+    ("VALIDAR_LAYOUT", "1", "1 = si a un archivo le falta cualquier campo que toma el proceso (cfg.ARCHIVO_COLUMNA, obligatorio u opcional), la corrida se detiene antes de tocar el DAT y se avisa al equipo de asignaciones (VALIDACION_ENTRADA_486); 0 = como antes: solo los obligatorios detienen"),
+    ("VALIDAR_DATOS", "1", "1 = cada archivo se revisa con las reglas de cfg.VALIDACION_DATO (importes, teléfonos, correos, catálogos, cuentas repetidas, volumen); si una supera su tolerancia, la corrida se detiene antes de tocar el DAT y se avisa (VALIDACION_ENTRADA_486); 0 = no se revisan"),
     ("TOPE_DEVOLUCION_PCT", "", "Vacío = sin tope: la base maestra se trabaja como llega. Con un número (ej. 10) se detiene si la devolución de un segmento supera ese %"),
     ("DMSTATUS_RETIRO", "R", "dmstatus que se pone en CYBER al retirar (prog15.prg: u8activo = 'R')"),
     ("ASIG_REQUIERE_ACT", "1", "1 = la asignación solo corre si la actualización del mismo día terminó OK (la asignación siempre llega después)"),
     ("RESPALDOS_A_CONSERVAR", "15", "Corridas con respaldo del DAT que se conservan para retroceso"),
     ("ALERTA_NUEVAS", "100", "Más cuentas nuevas que esto dispara la alerta (aem_alerta)"),
     ("DIAS_FE_REG", "30", "FE_REG = FE_REC + días"),
-    ("NEGATIVO_MODO", "CERO", "Importes negativos en SCBSDOS (DMCURBAL, U1PAGMIN, DMAMTDLQ) y scripts de saldos: CERO (decisión 30/10: saldo <= 0 se retira, sube en cero antes del retiro) | ABS_LEGADO | SIGNO"),
+    ("NEGATIVO_MODO", "CERO", "Importes negativos en SCBSDOS (DMCURBAL, U1PAGMIN, DMAMTDLQ) y scripts de saldos: CERO (: saldo <= 0 se retira, sube en cero antes del retiro) | ABS_LEGADO | SIGNO"),
     ("LADAS_2_DIGITOS", "33,55,56,81", "Ladas de 2 dígitos (telbnx.prg); el resto son de 3"),
     ("LADAS_044", "55,56", "Celulares de estas ladas van con área 044; el resto con 045"),
     ("TEL_INVALIDOS", "1000000000,9999999999,0999999999,1111111111,4444444444,5555555555,5000000000",
      "Teléfonos que nunca se mandan (telbnx.prg + G4_025_TELEFONOS); además se descartan los que empiezan con 0"),
-    ("TEL_EXIGIR_PNM", "1", "1 = el teléfono que no está en el plan de numeración se descarta (G4_025_TELEFONOS, decisión 01/11); 0 = sale como fijo (telbnx.prg)"),
-    ("ARRIBO_AUTOMATICO", "1", "1 (07/11: proceso autónomo; orden del 17/11 y 19/11) = con los saldos arriba el job manda los gescar de nuevas, reasignadas y sin teléfono y corre la depuración de teléfonos (con bandera); si cuadra avisa para subir el SCBTEL y corre la de correos; al final confirma. 0 = a mano con ops.sp_arribar_cyber y ops.sp_arribo_gescar_sintel"),
-    ("ARCHIVOS_DESPUES_SALDOS", "GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL", "Con ARRIBO_AUTOMATICO = 1, archivos de la asignación que se escriben y avisan hasta que suben los saldos (paso ARRIBO SALDOS). GESCAR_SINTEL siempre espera a los saldos (19/11)"),
+    ("TEL_EXIGIR_PNM", "1", "1 = el teléfono que no está en el plan de numeración se descarta (G4_025_TELEFONOS); 0 = sale como fijo (telbnx.prg)"),
+    ("ARRIBO_AUTOMATICO", "1", "1 (proceso autónomo) = con los saldos arriba el job manda los gescar de nuevas, reasignadas y sin teléfono y corre la depuración de teléfonos (con bandera); si cuadra avisa para subir el SCBTEL y corre la de correos; al final confirma. 0 = a mano con ops.sp_arribar_cyber y ops.sp_arribo_gescar_sintel"),
+    ("ARCHIVOS_DESPUES_SALDOS", "GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL", "Con ARRIBO_AUTOMATICO = 1, archivos de la asignación que se escriben y avisan hasta que suben los saldos (paso ARRIBO SALDOS). GESCAR_SINTEL siempre espera a los saldos"),
     ("ARCHIVOS_DESPUES_DEPURACION_TEL", "SCBTEL", "Con ARRIBO_AUTOMATICO = 1, archivos que se escriben y avisan hasta que la depuración de teléfonos queda OK (el store inactiva lo que no está en la remesa y el SCBTEL activa lo nuestro)"),
     ("ARRIBO_MIN_PCT", "95", "% de lo pendiente al terminar la asignación (cuentas y domicilios en DELQMST, teléfonos en PHONE_G1) que ya debe estar en CYBER para dar por subido el SCBSDOS o el SCBTEL"),
     ("CYBER_REMESA_TEL_COLUMNAS", "CUENTA,AREA,TELEFONO,TIPOTEL", "Columnas de RCVRY.JSP_TAB_TEL_REMESA_486 en el orden de sub_mst.TXT (confirmar con LOAD_TEL_REMESA.CTL)"),
     ("CYBER_REMESA_MAIL_COLUMNAS", "CUENTA,CORREO", "Columnas de RCVRY.JSP_TAB_MAIL_REMESA_486 en el orden de sub_mail.TXT (confirmar con LOAD_MAIL_REMESA.CTL)"),
-    ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt, 15/11): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo agrupa las cuentas activas del 486 por ella. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
+    ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo agrupa las cuentas activas del 486 por ella. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
     ("ARRIBO_SDOS_MIN_PCT", "100", "% de las cuentas del SCBSDOS que deben tener DMHOSTUP del día para dar por subidos los saldos (100 = que el número coincida)"),
     ("CYBER_COLUMNA_DOMICILIO", "DMADDR1", "Columna de RCVRY.DELQMST con el domicilio del SCBSDOS; el arribo automático la usa para saber si ya subió el SCBSDOS aunque no haya cuentas nuevas (vacío = no se compara)"),
     ("RETIRO_AUTOMATICO", "1", "1 = las devoluciones de la asignación y la actualización se aplican solas si no superan el tope, y después se escriben los archivos, ZIP y correo, se ejecuta RETIRO en CYBER y se copia la devolución a RUTA_DEVOLUCION_CYBER; 0 = manual"),
     ("RETIRO_TOPE_PCT_ASIG", "50", "En la asignación, si la devolución de un segmento supera este % de sus cuentas en el DAT, el retiro queda manual y se manda HALLAZGO_486"),
     ("RETIRO_TOPE_PCT_ACT", "50", "En la actualización, si la devolución de un segmento supera este % de sus cuentas en el DAT, el retiro queda manual y se manda HALLAZGO_486"),
-    ("RETIRO_CYBER_AUTOMATICO", "1", "1 (07/11) = el cierre del retiro también ejecuta RETIRO en CYBER; la copia de la devolución a Cyber_00 sigue a mano mientras RUTA_DEVOLUCION_CYBER esté vacío. 0 = RETIRO en CYBER a mano (EXEC ops.sp_retiro_cerrar <id>, @con_cyber = 1)"),
-    ("RUTA_DEVOLUCION_CYBER", "", "Carpeta donde CYBER toma el archivo de devolución MX_G1MCT_DVBJIG_* (\\\\192.168.50.1\\Cyber_00\\dev\\). Vacío (03/11: el servidor no tiene acceso a Cyber_00) = se copia a mano desde la carpeta de la corrida"),
+    ("RETIRO_CYBER_AUTOMATICO", "1", "1 = el cierre del retiro también ejecuta RETIRO en CYBER; la copia de la devolución a Cyber_00 sigue a mano mientras RUTA_DEVOLUCION_CYBER esté vacío. 0 = RETIRO en CYBER a mano (EXEC ops.sp_retiro_cerrar <id>, @con_cyber = 1)"),
+    ("RUTA_DEVOLUCION_CYBER", "", "Carpeta donde CYBER toma el archivo de devolución MX_G1MCT_DVBJIG_* (\\\\192.168.50.1\\Cyber_00\\dev\\). Vacío (el servidor no tiene acceso a Cyber_00) = se copia a mano desde la carpeta de la corrida"),
     ("AVISO_ARCHIVOS", "1", "1 = en cuanto se escriben los planos que se suben a CYBER se manda ARCHIVOS_LISTOS_486 al equipo de asignaciones (ops.sp_aviso_archivos)"),
     ("ARCHIVOS_ARRIBO", "SCBSDOS,SCBSDOS_ETI,SCBTEL,GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_RETIRO,SCBPAG", "Archivos planos que el equipo de asignaciones sube con el cargador de CYBER (van en el aviso de archivos listos)"),
     ("EXPORTAR_AUTOMATICO", "1", "1 = cada corrida escribe sus archivos y scripts al terminar OK (ops.sp_exportar_salidas); 0 = a mano"),
-    ("ETIQUETA6_BLANQUEO", "1", "1 (23/11) = la actualización y la asignación quitan el REE (ETIQUETA6) a las cuentas cuyo tramo (SEG) ya no es elegible (catálogos ETIQUETA6_SEG_TDC y ETIQUETA6_SEG_CONSUMO); 0 = apagado"),
-    ("ACT_CYBER_AUTOMATICO", "1", "1 (07/11) = al terminar la actualización el job ejecuta en CYBER ACT_SALDOS, ACT_VENCIDO, ACT_PAGMIN y ACT_PVS_REE (ops.sp_act_cyber); 0 = a mano"),
-    ("BLANQUEO_AUTOMATICO", "1", "1 (07/11) = el blanqueo de status (días DIAS_BLANQUEO_STATUS) se baja, se arma y se ejecuta en CYBER en cuanto subió el SCBSDOS (ops.sp_blanqueo_automatico); 0 = a mano"),
-    ("CONFIRMACION_AUTOMATICA", "1", "1 (07/11) = al terminar OK las depuraciones de correos y teléfonos se marca el fin del arribo y se manda CONFIRMACION_ASIG_486 (ops.sp_confirmar_asignacion); 0 = a mano"),
+    ("ETIQUETA6_BLANQUEO", "1", "1 = la actualización y la asignación quitan el REE (ETIQUETA6) a las cuentas cuyo tramo (SEG) ya no es elegible (catálogos ETIQUETA6_SEG_TDC y ETIQUETA6_SEG_CONSUMO); 0 = apagado"),
+    ("ACT_CYBER_AUTOMATICO", "1", "1 = al terminar la actualización el job ejecuta en CYBER ACT_SALDOS, ACT_VENCIDO, ACT_PAGMIN y ACT_PVS_REE (ops.sp_act_cyber); 0 = a mano"),
+    ("BLANQUEO_AUTOMATICO", "1", "1 = el blanqueo de status (días DIAS_BLANQUEO_STATUS) se baja, se arma y se ejecuta en CYBER en cuanto subió el SCBSDOS (ops.sp_blanqueo_automatico); 0 = a mano"),
+    ("CONFIRMACION_AUTOMATICA", "1", "1 = al terminar OK las depuraciones de correos y teléfonos se marca el fin del arribo y se manda CONFIRMACION_ASIG_486 (ops.sp_confirmar_asignacion); 0 = a mano"),
     ("CUADRE_AUTOMATICO", "1", "1 = el job cuadra los pagos del SCBPAG contra CYBER y solo avisa (HALLAZGO_486) si a la hora límite falta alguno (ops.sp_cuadre_automatico)"),
     ("CUADRE_PAGOS_HORA_LIMITE", "17:00", "Hora a la que el cuadre automático deja de esperar al SCBPAG y avisa los pagos que no subieron"),
     ("CYBER_SENTENCIAS_POR_BLOQUE", "200", "Sentencias por bloque PL/SQL al ejecutar en CYBER"),
@@ -657,8 +657,8 @@ PARAMETROS = [
     ("ETIQUETADO_ALIAS", "SEG_CICLO=TRAMO,CLASIFICA=ESTRA3,ETIQUETA2=DES_PROD,ETIQUETA3=SEG,ETIQUETA4=RIESGO,LEYENDA=NOMBRE2,"
      "SALDO_VEN=SDO_VDO,ETIQUETA10=ETIQUETA,MORA=ETIQUETA1",
      "ETIQUETAS486.xlsx: nombre en el DAT de Operación = columna de nuestro DAT (ETIQUETA6 sale de la base maestra: REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO)"),
-    ("CORREO_PRUEBA_PARA", "", "Pruebas de entorno (20/11): si tiene una dirección, todos los correos van solo ahí con [PRUEBA] en el asunto. Lo pone y lo quita ops.sp_prueba_modo; vacío en producción"),
-    ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno (20/11): 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
+    ("CORREO_PRUEBA_PARA", "", "Pruebas de entorno: si tiene una dirección, todos los correos van solo ahí con [PRUEBA] en el asunto. Lo pone y lo quita ops.sp_prueba_modo; vacío en producción"),
+    ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
     ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de los archivos planos (se crea <AAAAMMDD>_corrida<ID>)"),
     ("RETROCESO_AUTOMATICO", "1", "1 = si una corrida falla, el DAT, histórico, folios y base maestra regresan solos a como estaban (ops.sp_retroceso_automatico); 0 = se dejan para revisar a mano"),
     ("RUTA_MIS", RUTA_Q + "\\MIS\\SERTEC98\\CLIENTES\\486\\", "ops.sp_exportar_salidas deja aquí también DAT486_<fecha>.csv (antes prog15.prg copiaba el DAT). Q: = \\\\192.168.50.13\\q"),
@@ -668,10 +668,10 @@ PARAMETROS = [
     ("CYBER_ORACLE_ORIGEN", "", "PENDIENTE: Oracle de CYBER como host:puerto/servicio (ej. 10.0.0.5:1521/servicio)"),
     ("CYBER_ORACLE_PROVEEDOR", "OraOLEDB.Oracle", "Proveedor OLE DB de Oracle instalado en el servidor de SQL Server"),
     ("CYBER_PROC_TELEFONOS", "RCVRY.JSP_TELEFONOS_REMESA_486", "Procedimiento de CYBER que purga y agrega los teléfonos (ACTUALIZA_PHONE.SQL) con TEL_DEPURACION = ACTUAL"),
-    ("TEL_VALIDAR_LADA", "1", "1 (19/11) = solo van a CYBER (SCBTEL y remesa) los teléfonos cuya lada y longitud están en cfg.PHNVAL, la copia de la tabla de ladas que admite el cargador; 0 = no se revisa"),
+    ("TEL_VALIDAR_LADA", "1", "1 = solo van a CYBER (SCBTEL y remesa) los teléfonos cuya lada y longitud están en cfg.PHNVAL, la copia de la tabla de ladas que admite el cargador; 0 = no se revisa"),
     ("CYBER_TABLA_LADAS", "RCVRY.PHNVAL", "Tabla de CYBER con las ladas válidas (VTCOMUNA, VTARECOD, VTLENGTH) que copia ops.sp_phnval_actualizar una vez al mes"),
     ("LADAS_MIN_FILAS", "100", "Si la tabla de ladas de CYBER llega con menos renglones que esto, no se toca cfg.PHNVAL (protege contra una bajada vacía o cortada)"),
-    ("TEL_DEPURACION", "ACTUAL", "ACTUAL = remesa completa y store de hoy (CYBER_PROC_TELEFONOS); SCBTEL con todos. DIFERENCIA (19/11, cuando el DBA instale RCVRY.JSP_TAB_TEL_DEPURA_486 y JSP_TELEFONOS_DEPURA_486) = se baja la foto de PHONE, se compara aquí y a CYBER solo sube lo que cambia; el SCBTEL lleva solo los nuevos"),
+    ("TEL_DEPURACION", "ACTUAL", "ACTUAL = remesa completa y store de hoy (CYBER_PROC_TELEFONOS); SCBTEL con todos. DIFERENCIA (cuando el DBA instale RCVRY.JSP_TAB_TEL_DEPURA_486 y JSP_TELEFONOS_DEPURA_486) = se baja la foto de PHONE, se compara aquí y a CYBER solo sube lo que cambia; el SCBTEL lleva solo los nuevos"),
     ("CYBER_PROC_TEL_DEPURA", "RCVRY.JSP_TELEFONOS_DEPURA_486", "Store de depuración de teléfonos con TEL_DEPURACION = DIFERENCIA (cyber/486/oracle/JSP_TELEFONOS_DEPURA_486.sql)"),
     ("CYBER_BANDERA_TELEFONOS", "416", "id_proc de RCVRY.RPT_LOG_CYBER_REG que se enciende antes de la depuración de teléfonos y se apaga al terminar o si falla (bitácora en RCVRY.RPT_LOG_CYBER); la misma de los correos"),
     ("TEL_GESTORES_QUEJA", "HOMS,HPHPI,BLACK,ZZZTE", "Gestores (PHSTCOLLID) de queja: con TEL_DEPURACION = DIFERENCIA sus teléfonos no se inactivan ni se activan"),
@@ -679,7 +679,7 @@ PARAMETROS = [
     ("CAMPOS_ACTUALIZA_EXISTENTES",
      "TEL1,TEL2,TEL3,TEL4,TEL5,TEL6,TEL7,TEL8,TEL9,TEL10,TEL11,TEL12,TEL13,CORREO1,CORREO2,"
      "DIRECC1,DIRECC2,DIRECC3,DIRECC4,DIRECC5,ESTADO,PVS,TRAMO,ETIQUETA1,SALDO1,SALDO2,SALDO3,ETIQUETA6",
-     "Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6 (19/11): la elegibilidad a REE cambia con cada base"),
+     "Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6: la elegibilidad a REE cambia con cada base"),
 ]
 
 CP_ESTADO = [("01000", "19999", "CDMX"), ("20000", "20999", "AGS"), ("21000", "22999", "BC"), ("23000", "23999", "BCS"),
@@ -759,8 +759,8 @@ SALIDAS_ARCHIVO = [
      "dat.HISTORIA_FOLIO d WHERE d.CLIENTE = @cliente AND d.ID_CORRIDA_ALTA = @id_corrida "
      "AND NOT EXISTS (SELECT 1 FROM ops.TELEFONO t WHERE t.ID_CORRIDA = @id_corrida AND t.CUENTA2 = d.CUENTA2)",
      "d.CUENTA2", None, "SCBACTH_SINTEL.TXT",
-     "Gescar de nuevas y reasignadas sin teléfono (ges486.prg); 19/11: de nuestros teléfonos, se escribe al subir los saldos"),
-    ("SCBSDOS_ACT", "ACT", 10, None, "d.CUENTA2", None, "SCBSDOS.TXT", "Apagado (30/10): la actualización sube PVS y REE con el script ACT_PVS_REE", 0),
+     "Gescar de nuevas y reasignadas sin teléfono (ges486.prg); de nuestros teléfonos, se escribe al subir los saldos"),
+    ("SCBSDOS_ACT", "ACT", 10, None, "d.CUENTA2", None, "SCBSDOS.TXT", "Apagado: la actualización sube PVS y REE con el script ACT_PVS_REE", 0),
     ("SCBSDOS_ETI", "ETI", 10, None, "d.CUENTA2", None, "SCBSDOS.TXT", "SCBSDOS de etiquetado del DAT (eti486.prg) o fuera de proceso"),
     ("BLANQUEO_LISTA", "BLANQUEO", 10, "ops.STATUS_CYBER d WHERE d.ID_CORRIDA = @id_corrida AND d.BLANQUEA = 1", "d.CUENTA", ",",
      "BLANQUEA_486_{AAAAMMDD}.csv", "Cuentas a las que se blanquea el status (status.prg)"),
@@ -814,7 +814,7 @@ CAMPOS_SALIDA = {
 ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GESCAR_REA": 119, "GESCAR_RETIRO": 119, "SCBPAG": 104, "DEVOL_CYBER": 28}
 
 # ---------------------------------------------------------------- correo
-# Diseño de los correos (26/11): formato HTML que compartió el equipo (Documento1.txt de Banbaj_banc), con el buzón del 486
+# Diseño de los correos: formato HTML que compartió el equipo (Documento1.txt de Banbaj_banc), con el buzón del 486
 # y la paleta de BanBajío: morado #a54686 y rojo #ed1c24 del logotipo; grises neutros del formato de ejemplo.
 # Todo con estilos en línea y tablas (Outlook no respeta CSS externo). El cuerpo de las plantillas lo arma el código:
 # la semilla lo actualiza en cada instalación (el asunto, la lista y la importancia los puede cambiar el equipo).
@@ -883,7 +883,7 @@ INTERNOS_BCC = ["asignaciones.cdmx1@sertec.com.mx", "asignaciones3@sertec.com.mx
 AEM = ["aem.control1@sertec.com.mx", "supervisor.aem.cdmx@sertec.com.mx", "supervisor.aem.cdmx2@sertec.com.mx",
        "supervisor.aem.cdmx3@sertec.com.mx", "supervisor.aem.cdmx4@sertec.com.mx", "aem.operativa1@sertec.com.mx",
        "aem.operativa2@sertec.com.mx", "aem.entregables1@sertec.com.mx"]
-# Correos del 486 (decisión 30/10): inicio y fin de asignación, alerta de más de 100 nuevas, devolución única y validaciones
+# Correos del 486: inicio y fin de asignación, alerta de más de 100 nuevas, devolución única y validaciones
 LISTAS = {
     "OPERACION_ASIG_486": ("Equipo de Operación: inicio y fin de asignación (MAIL.prg), saldo <= 0 en Consumo y pagos negativos (mail_pagos.prg)",
         [(e, "TO") for e in ["erika.ramos@sertec.com.mx", "administrativo.mc4@sertec.com.mx", "administrativo.mc5@sertec.com.mx", "supervisor.mc4@sertec.com.mx", "supervisorbackoffice.mc@sertec.com.mx"]] + [(e, "BCC") for e in INTERNOS_BCC]),
@@ -923,17 +923,17 @@ PLANTILLAS = [
     ("PAGOS_NEGATIVOS_486", "ASIGNACIONES_486", "Banco Bajío: llegaron pagos negativos {{FECHA}}",
      "En el archivo de pagos de Banco Bajío llegaron pagos negativos. No se arribaron a CYBER.",
      "<p>Pagos negativos: {{REGISTROS}}</p><pre>{{DETALLE}}</pre>", "High"),
-    # Hallazgos (decisión 02/11): lo que el proceso automático no resolvió solo; solo al equipo de asignaciones (mail.sp_hallazgo)
+    # Hallazgos: lo que el proceso automático no resolvió solo; solo al equipo de asignaciones (mail.sp_hallazgo)
     ("HALLAZGO_486", "ASIGNACIONES_486", "Banbaj 486: {{TIPO}} (corrida {{ID_CORRIDA}}) {{FECHA}}",
      "Banbaj encontró algo que necesita revisión del equipo de asignaciones.",
      "<p><b>{{TIPO}}</b></p><p>{{DETALLE}}</p>{{HTML_TABLA}}<p><b>Qué hacer:</b> {{ACCION}}</p>"
      "<p>Proceso {{PROCESO}} · corrida {{ID_CORRIDA}} del {{FECHA_PROCESO}}</p>", "High"),
-    # Aviso de archivos listos para arribar (decisión 03/11): solo al equipo de asignaciones (ops.sp_aviso_archivos)
+    # Aviso de archivos listos para arribar: solo al equipo de asignaciones (ops.sp_aviso_archivos)
     ("ARCHIVOS_LISTOS_486", "ASIGNACIONES_486", "Banbaj 486: archivos listos para arribar ({{PROCESO}}, corrida {{ID_CORRIDA}}) {{FECHA}}",
      "Ya están los archivos planos para arribar a CYBER.",
      "<p>Carpeta: <b>{{CARPETA}}</b></p>{{HTML_TABLA}}<p><b>Qué sigue:</b> {{SIGUE}}</p>"
      "<p>Proceso {{PROCESO}} · corrida {{ID_CORRIDA}} del {{FECHA_PROCESO}}</p>", "Normal"),
-    # Validación de la entrada (decisión 17/11): layout y datos; solo al equipo de asignaciones (ops.sp_validacion_entrada_avisar)
+    # Validación de la entrada: layout y datos; solo al equipo de asignaciones (ops.sp_validacion_entrada_avisar)
     ("VALIDACION_ENTRADA_486", "ASIGNACIONES_486", "Banbaj 486: {{PROCESO}} detenida por la validación de la entrada {{FECHA}}",
      "Banbaj detuvo la corrida antes de tocar el DAT: la información que llegó no pasó la validación.",
      "<p>{{RESUMEN}}</p>{{HTML_LAYOUT}}{{HTML_NUEVOS}}{{HTML_DATOS}}<p><b>Qué hacer:</b></p><ol>{{HTML_PASOS}}</ol>"
@@ -956,7 +956,7 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
 # Parámetros que escribe el proceso, no la semilla: cuándo se pasó a la llave por riesgo (no se revierte antes de esa corrida)
 # y si ya se limpió la migración o las pruebas de entorno (sql/80 y sql/85 ya no vuelven a crear nada)
 PARAMETROS_ESTADO = ["LLAVE_RIESGO_MIGRADA", "MIGRACION_LIMPIA", "PRUEBAS_LIMPIAS"]
-# Retirados (decisión 30/10): se borran de bases que ya los tengan
+# Retirados: se borran de bases que ya los tengan
 PLANTILLAS_RETIRADAS = ["ASIG_EXPRESS_486", "PAGOS_NO_ACTUALIZADOS_486", "RETIROS_ACT_486", "AVISO_DEVOLUCION_486", "NOTIFICACION_RETIRO_486",
                         "CONFIRMACION_ACT_486", "ERROR_PROCESO_486", "DEVOLUCION_MASIVA_486",
                         "SALDOS_NO_ACTUALIZADOS_486", "SALDOS_IGUALES_DAT_486", "PAGOS_NO_SUBIERON_486"]
@@ -977,7 +977,7 @@ def sql_semilla(scb, dat):
          "   Si la semilla fallara a medias, cierra la ventana de SSMS antes de editar el layout a mano. */",
          "EXEC sp_set_session_context @key = N'SEMILLA', @value = 1;", ""]
     cli = q(CLIENTE)
-    L += ["/* Layout que cambió el equipo de asignaciones (decisión 17/11): se guarda y se repone después de recargar */",
+    L += ["/* Layout que cambió el equipo de asignaciones: se guarda y se repone después de recargar */",
           "DROP TABLE IF EXISTS #arch_equipo; DROP TABLE IF EXISTS #col_equipo;",
           f"SELECT CODIGO, RUTA, PATRON_NOMBRE, ACTIVO, OBLIGATORIO, EDITADO_POR, FE_EDICION INTO #arch_equipo FROM cfg.ARCHIVO WHERE CLIENTE = {cli} AND EDITADO_POR IS NOT NULL;",
           "SELECT a.CODIGO, c.CAMPO_DESTINO, c.PATRON_ENCABEZADO, c.POSICION, c.ACTIVO, c.OBLIGATORIO, c.PERMITE_VACIO, c.EDITADO_POR, c.FE_EDICION",
@@ -988,10 +988,10 @@ def sql_semilla(scb, dat):
           f"DELETE FROM cfg.REGLA WHERE CLIENTE = {cli};",
           f"DELETE FROM cfg.SALIDA WHERE CLIENTE = {cli};",
           f"DELETE FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = {cli};",
-          # Marcas de estado que deja el propio proceso (no son configuración): la semilla no las borra (26/11)
+          # Marcas de estado que deja el propio proceso (no son configuración): la semilla no las borra
           f"DELETE FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE NOT IN (" + ", ".join(q(x) for x in PARAMETROS_ESTADO) + ");",
           "DELETE FROM cfg.CP_ESTADO;",
-          "-- Correos retirados (decisiones 29 y 30/10)",
+          "-- Correos que ya no se usan",
           "DELETE FROM mail.PLANTILLA WHERE CODIGO IN (" + ", ".join(q(x) for x in PLANTILLAS_RETIRADAS) + ");",
           "DELETE FROM mail.DESTINATARIO WHERE LISTA IN (" + ", ".join(q(x) for x in LISTAS_RETIRADAS) + ");",
           "DELETE FROM mail.LISTA WHERE CODIGO IN (" + ", ".join(q(x) for x in LISTAS_RETIRADAS) + ");",
@@ -1031,7 +1031,7 @@ def sql_semilla(scb, dat):
           f"JOIN #col_equipo e ON e.CODIGO = a.CODIGO AND e.CAMPO_DESTINO = c.CAMPO_DESTINO WHERE a.CLIENTE = {cli};",
           "PRINT CONCAT('Campos con ajustes del equipo conservados: ', @@ROWCOUNT);", ""]
 
-    L.append("/* Catálogos estáticos de etiquetado (decisión 17/11): solo se agrega lo que falta */")
+    L.append("/* Catálogos estáticos de etiquetado: solo se agrega lo que falta */")
     L.append(f"DELETE FROM cfg.CATALOGO_DEF WHERE CLIENTE = {cli};")
     for cat, desc, origen, destino, valores in CATALOGOS:
         L.append(f"INSERT INTO cfg.CATALOGO_DEF (CLIENTE, CATALOGO, DESCRIPCION, ORIGEN, DESTINO) VALUES ({cli}, {q(cat)}, {q(desc)}, {q(origen)}, {q(destino)});")
@@ -1039,18 +1039,18 @@ def sql_semilla(scb, dat):
             L.append(f"IF NOT EXISTS (SELECT 1 FROM cfg.CATALOGO WHERE CLIENTE = {cli} AND CATALOGO = {q(cat)} AND VALOR_ORIGEN = {q(vo)}) "
                      f"INSERT INTO cfg.CATALOGO (CLIENTE, CATALOGO, VALOR_ORIGEN, VALOR_DESTINO, ORDEN, ALTA_POR) VALUES ({cli}, {q(cat)}, {q(vo)}, {q(vd)}, {orden_c}, 'SEMILLA');")
     L.append("")
-    L.append("/* Validación de datos de la entrada (decisión 17/11): solo se agregan las reglas que faltan */")
+    L.append("/* Validación de datos de la entrada: solo se agregan las reglas que faltan */")
     for cod, campo, tipo_v, valor, pct, desc in VALIDACIONES:
         L.append(f"IF NOT EXISTS (SELECT 1 FROM cfg.VALIDACION_DATO WHERE CLIENTE = {cli} AND CODIGO = {q(cod)} AND CAMPO = {q(campo)} AND TIPO = {q(tipo_v)}) "
                  f"INSERT INTO cfg.VALIDACION_DATO (CLIENTE, CODIGO, CAMPO, TIPO, VALOR, PCT_MAX, DESCRIPCION) VALUES ({cli}, {q(cod)}, {q(campo)}, {q(tipo_v)}, {q(valor)}, {pct}, {q(desc)});")
-    L.append("/* 20/11: PRIME+4DIG ya no es llave (la llave es el riesgo); se apaga su regla de repetidos */")
+    L.append("/* PRIME+4DIG ya no es llave (la llave es el riesgo); se apaga su regla de repetidos */")
     L.append(f"UPDATE cfg.VALIDACION_DATO SET ACTIVO = 0 WHERE CLIENTE = {cli} AND CODIGO = 'MAESTRA_TDC' AND CAMPO = 'PRIME4DIG' AND TIPO = 'LLAVE_UNICA' AND ACTIVO = 1;")
     L.append("/* La llave única de las bases maestras no admite vacíos: las que tenían la tolerancia de fábrica (1 %) pasan a 0 */")
     L.append(f"UPDATE cfg.VALIDACION_DATO SET PCT_MAX = 0 WHERE CLIENTE = {cli} AND TIPO = 'NO_VACIO' AND PCT_MAX = 1 "
              f"AND ((CODIGO = 'MAESTRA_TDC' AND CAMPO = 'RIESGO') OR (CODIGO IN ('MAESTRA_CONSUMO', 'MAESTRA_HIPO') AND CAMPO = 'CUENTA'));")
     L.append("")
 
-    L.append("/* Ladas válidas (19/11): copia inicial de PHNVAL de CYBER (tools/datos/PHNVAL.csv). Solo si cfg.PHNVAL está vacía:")
+    L.append("/* Ladas válidas: copia inicial de PHNVAL de CYBER (tools/datos/PHNVAL.csv). Solo si cfg.PHNVAL está vacía:")
     L.append("   después la mantiene ops.sp_phnval_actualizar (job mensual) */")
     import csv as _csv
     with open(RAIZ / "tools" / "datos" / "PHNVAL.csv", encoding="cp1252", newline="") as f:
@@ -1070,11 +1070,11 @@ def sql_semilla(scb, dat):
     L.append("END;")
     L.append("")
 
-    L.append("/* Campos de CYBER para las vistas de usuarios (19/11): solo se agrega lo que falta */")
+    L.append("/* Campos de CYBER para las vistas de usuarios: solo se agrega lo que falta */")
     for campo, expr, desc in CYBER_CAMPOS:
         L.append(f"IF NOT EXISTS (SELECT 1 FROM cfg.CYBER_CAMPO WHERE CAMPO = {q(campo)}) INSERT INTO cfg.CYBER_CAMPO (CAMPO, EXPRESION, DESCRIPCION) VALUES ({q(campo)}, {q(expr)}, {q(desc)});")
     L.append("")
-    L.append("/* Vistas de usuarios (18/11): solo se agrega lo que falta */")
+    L.append("/* Vistas de usuarios: solo se agrega lo que falta */")
     for vista, ret, act, desc, cols in VISTAS:
         L.append(f"IF NOT EXISTS (SELECT 1 FROM cfg.VISTA_USUARIO WHERE CLIENTE = {cli} AND VISTA = {q(vista)}) "
                  f"INSERT INTO cfg.VISTA_USUARIO (CLIENTE, VISTA, VER_RETIROS, ACTIVO, DESCRIPCION, USUARIO) VALUES ({cli}, {q(vista)}, {ret}, {act}, {q(desc)}, 'SEMILLA');")
@@ -1140,7 +1140,7 @@ def sql_semilla(scb, dat):
     L.append("")
 
     L.append("/* Correo: fragmentos, listas, destinatarios y plantillas */")
-    # Firma y aviso: diseño del 26/11; se actualizan también en servidores que ya los tenían
+    # Firma y aviso: se actualizan también en servidores que ya los tenían
     for cod, html in (("FIRMA_ASIG_486", FIRMA), ("AVISO_CONFIDENCIALIDAD", AVISO)):
         L.append(f"IF NOT EXISTS (SELECT 1 FROM mail.FRAGMENTO WHERE CODIGO = {q(cod)}) "
                  f"BEGIN INSERT INTO mail.FRAGMENTO (CODIGO, HTML) VALUES ({q(cod)}, {q(html)}); END "

@@ -151,7 +151,7 @@ BEGIN
         THROW;
     END CATCH;
 
-    /* Retiro automático (decisión 02/11): archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución */
+    /* Retiro automático: archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución */
     IF ISNULL(cfg.fn_param(@cliente, 'RETIRO_AUTOMATICO'), '0') = '1' AND @n > 0
     BEGIN
         BEGIN TRY

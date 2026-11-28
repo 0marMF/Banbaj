@@ -1,7 +1,7 @@
 USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
 GO
 /* =====================================================================
-   Banbaj · 77 Retiro automático (decisión 02/11)
+   Banbaj · 77 Retiro automático
    ---------------------------------------------------------------------
    Las devoluciones que detectan la asignación (cuentas del DAT que no vienen
    en la base maestra) y la actualización (reglas de retiro) se aplican solas,
@@ -122,7 +122,7 @@ BEGIN
     IF @ok_a = 0
     BEGIN
     BEGIN TRY
-        SET @diferidos = ops.fn_archivos_diferidos(@id_corrida);   -- SCBTEL y gescar esperan su paso del arribo (decisión 17/11)
+        SET @diferidos = ops.fn_archivos_diferidos(@id_corrida);   -- SCBTEL y gescar esperan su paso del arribo
         EXEC ops.sp_exportar_salidas @id_corrida, @zip = 'RETIROS', @enviar_zip = 1, @excluir = @diferidos;
         EXEC ops.sp_log @id_corrida, 'RETIRO ARCHIVOS', 'OK', NULL, N'Archivos escritos, ZIP y correo de devolución enviados';
         EXEC ops.sp_aviso_archivos @id_corrida, @excluir = @diferidos;    -- aviso a asignaciones: ya pueden arribar

@@ -1,7 +1,7 @@
 USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
 GO
 /* =====================================================================
-   Banbaj · 22 Validación de la entrada, layout editable y catálogos (decisión 17/11)
+   Banbaj · 22 Validación de la entrada, layout editable y catálogos
    ---------------------------------------------------------------------
    Antes de tocar el DAT, la actualización y la asignación revisan cada archivo:
    1. Layout: cada campo que toma el proceso (cfg.ARCHIVO_COLUMNA) tiene que estar
@@ -93,7 +93,7 @@ BEGIN
 
         IF @tipo = 'ARCHIVO_IGUAL'
         BEGIN
-            /* 20/11: el mismo contenido que el último archivo bueno de otro día (el banco reenvió el anterior) */
+            /* el mismo contenido que el último archivo bueno de otro día (el banco reenvió el anterior) */
             DECLARE @huella BIGINT, @h_ant BIGINT, @f_ant INT, @c_ant INT;
             SET @sql = N'SELECT @rev = COUNT(*), @huella = CHECKSUM_AGG(BINARY_CHECKSUM(*)) FROM ' + @raw_q + N' r WHERE ' + @datos + N';';
             EXEC sp_executesql @sql, N'@fila INT, @rev INT OUTPUT, @huella BIGINT OUTPUT', @fila = @fila, @rev = @rev OUTPUT, @huella = @huella OUTPUT;
@@ -136,7 +136,7 @@ BEGIN
                 SET @min = ISNULL(TRY_CONVERT(INT, LEFT(@rango, CHARINDEX(N'-', @rango + N'-') - 1)), 1);
                 SET @max = ISNULL(TRY_CONVERT(INT, NULLIF(SUBSTRING(@rango, CHARINDEX(N'-', @rango + N'-') + 1, 20), N'')), @min);
             END;
-            /* CRUCE_DAT (20/11): VALOR = columna del DAT contra la que se cruza (solo letras, números y _) */
+            /* CRUCE_DAT: VALOR = columna del DAT contra la que se cruza (solo letras, números y _) */
             IF @tipo = 'CRUCE_DAT' AND (@valor IS NULL OR @valor LIKE N'%[^A-Za-z0-9_]%' OR COL_LENGTH('dat.DAT_486', @valor) IS NULL)
                 GOTO siguiente;
             SET @anom = CASE @tipo

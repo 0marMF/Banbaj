@@ -6,7 +6,7 @@ USE [BNABAJ_486];
    FoxPro a SQL Server (sql/80_sp_migracion.sql):
 
      ops.sp_migrar_486            carga de los CSV exportados de FoxPro
-     ops.sp_llave_riesgo_migrar   cambio de llave de TDC a riesgo (20/11)
+     ops.sp_llave_riesgo_migrar   cambio de llave de TDC a riesgo
      ops.fn_mig_faltan            revisión de columnas de los CSV
      stg.MIG_* y stg.vMIG_*       tablas y vistas de paso que hayan quedado
 

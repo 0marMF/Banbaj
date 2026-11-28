@@ -1,7 +1,7 @@
 USE [BNABAJ_486];
 GO
 /* =====================================================================
-   Vistas de usuarios (18/11)
+   Vistas de usuarios
    ---------------------------------------------------------------------
    Usuarios externos (AEM, MIS…) con login de SQL Server que solo ven su
    esquema: <esquema>.DAT_486 con las columnas que el equipo de
@@ -12,10 +12,10 @@ GO
    Origen de cada columna (cfg.VISTA_COLUMNA.ORIGEN):
      DAT        columna de dat.DAT_486
      CYBER      campo de cfg.CYBER_CAMPO: columna de DELQMST, UDA1 o RPT_DAT_486_1 que se baja directo,
-                sin ejecutar ningún store (19/11: ESTATUS de DELQMST, ABAN_SR de RPT_DAT_486_1)
+                sin ejecutar ningún store (ESTATUS de DELQMST, ABAN_SR de RPT_DAT_486_1)
      MAESTRA    encabezado de la base maestra (último renglón de la cuenta, dat.BASE_MAESTRA_CUENTA)
      CONSTANTE  valor fijo
-   Los textos van recortados (decisión 18/11).
+   Los textos van recortados.
 
    ops.sp_vistas_usuario_refrescar  lo llaman la actualización y la asignación al
                                     terminar OK, y el arribo cuando suben los saldos:
@@ -30,12 +30,12 @@ GO
 SET NOCOUNT ON;
 GO
 
-/* Baja de CYBER los campos ORIGEN = CYBER que pide alguna vista activa. 19/11: directo de las tablas (DELQMST, UDA1 y
+/* Baja de CYBER los campos ORIGEN = CYBER que pide alguna vista activa, directo de las tablas (DELQMST, UDA1 y
    RPT_DAT_486_1 tal como esté), sin ejecutar PROC_DAT_486. Cada campo es una expresión de cfg.CYBER_CAMPO.
    @sin_bajar = 1 toma lo que ya esté en stg.CYBER_DAT_486 (pruebas). */
 CREATE OR ALTER PROCEDURE ops.sp_dat_cyber_bajar
     @id_corrida   INT,
-    @sin_ejecutar BIT = 0,                     -- ya no se usa (19/11: no se ejecuta ningún store); se deja por compatibilidad
+    @sin_ejecutar BIT = 0,                     -- ya no se usa (no se ejecuta ningún store); se deja por compatibilidad
     @sin_bajar    BIT = 0,
     @solo_mostrar BIT = 0,
     @filas        INT = NULL OUTPUT,
@@ -72,7 +72,7 @@ BEGIN
     FROM #c;
 
     /* Alias que pueden usar las expresiones: d = DELQMST (cuentas activas del cliente), u = UDA1 y r = la tabla de abandono
-       (ABAN_SR, ABAN_CR), tal como esté en CYBER (decisión 19/11: no se ejecuta PROC_DAT_486). La tabla r y su columna de
+       (ABAN_SR, ABAN_CR), tal como esté en CYBER (: no se ejecuta PROC_DAT_486). La tabla r y su columna de
        cuenta son parámetros (CYBER_TABLA_ABANDONO, CYBER_LLAVE_ABANDONO; de fábrica RCVRY.RPT_DAT_486_1 y CUENTA): para
        tomar ABAN_SR de otra tabla basta cambiarlos (y, si la columna se llama distinto, la EXPRESION en cfg.CYBER_CAMPO) */
     DECLARE @tab_r NVARCHAR(128) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'CYBER_TABLA_ABANDONO'))), N''), N'RCVRY.RPT_DAT_486_1'),

@@ -25,7 +25,7 @@ EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Cada 30 min, L-V 07:00
 EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
 GO
 
-/* 19/11: "Banbaj 486 ladas": el día 1 de cada mes a las 06:00 copia de CYBER la tabla de ladas válidas
+/* "Banbaj 486 ladas": el día 1 de cada mes a las 06:00 copia de CYBER la tabla de ladas válidas
    (PHNVAL) a cfg.PHNVAL con ops.sp_phnval_actualizar. Si falla, el paso queda en error, llega
    HALLAZGO_486 y los teléfonos se siguen validando con la copia anterior. */
 DECLARE @base SYSNAME = N'BNABAJ_486', @job SYSNAME = N'Banbaj 486 ladas', @id UNIQUEIDENTIFIER;

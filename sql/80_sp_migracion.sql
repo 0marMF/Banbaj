@@ -5,7 +5,7 @@ GO
    ---------------------------------------------------------------------
    Sustituye a tools/migrar_dbf.py: todo corre en SQL Server.
    Lee los CSV con ops.sp_mig_leer (sql/18_sp_lectura_csv.sql).
-   Al cargar toma la ETIQUETA6 de CYBER (ops.sp_etiqueta6_desde_cyber, sql/27; 26/11).
+   Al cargar toma la ETIQUETA6 de CYBER (ops.sp_etiqueta6_desde_cyber, sql/27).
    Terminada la migración: sql/instalacion/05_limpiar_migracion.sql borra lo de aquí.
 
    1. En FoxPro, exportar cada DBF a CSV con cyber/486/EXPORTAR_MIGRACION.prg
@@ -27,7 +27,7 @@ GO
                   asignación, reasignación y retiro, y en DATOS_BAJA saldos, correos, teléfonos y
                   dirección; sirve para reasignar con el mismo folio y ubicar pagos de cuentas
                   retiradas)  -> dat.HISTORIA_FOLIO   (DEVOL no se migra)
-                  PURGA.csv: no se usa (03/11). Los periodos anteriores quedan sin fechas de asignación,
+                  PURGA.csv: no se usa. Los periodos anteriores quedan sin fechas de asignación,
                   reasignación y retiro; se llenan con las corridas de Banbaj.
      CONSECUTIVO  máximo folio de TAB7, DAT e HISTORIA -> dat.FOLIO_CONSECUTIVO
      PAGOS        PAGTOT.csv (CUENTA, MONT, FE_PAG, FE_REG) -> dat.PAGO_ARRIBADO
@@ -36,7 +36,7 @@ GO
                   BLACKLIST (TEL | FE_AGRE | OS | SOLICITUD): TEL de 10 dígitos, OS = requerimiento,
                   FE_AGRE = fecha, SOLICITUD = quién lo pidió. STATUS 'X' excluye, vacío no; el DBF
                   no trae STATUS, así que todo cuenta como 'X'.
-   Ya no se migran (01/11): TELBAJ y PNC se leen de CYBER en cada asignación
+   Ya no se migran: TELBAJ y PNC se leen de CYBER en cada asignación
    (ops.sp_telefonos_refrescar_cyber) y LADA no la usa ningún proceso.
    ===================================================================== */
 SET NOCOUNT ON;
@@ -165,7 +165,7 @@ BEGIN
         FROM #d_dat d WHERE TRY_CONVERT(INT, d.FOLIO) IS NOT NULL;
     END;
 
-    -- HISTORIA.csv: cada asignación anterior queda como baja en el histórico (decisión 01/11).
+    -- HISTORIA.csv: cada asignación anterior queda como baja en el histórico.
     -- Se guardan las fechas de asignación (FE_ALTA; si SUB_CTE = REA es la reasignación) y de retiro (FE_BAJA),
     -- y en DATOS_BAJA (JSON) las fechas, saldos, correos, teléfonos y dirección que traiga el archivo.
     IF EXISTS (SELECT 1 FROM @hay WHERE F = 'HISTORIA')
@@ -256,7 +256,7 @@ BEGIN
         IF @h_sin > 0 INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'HISTORIA: ', @h_sin, N' renglones TDC se quedan sin riesgo (llave = cuenta de FoxPro): si esa cuenta regresa, entra con folio nuevo'));
     END;
 
-    -- PURGA (decisión 03/11): no se usa. No trae fecha de retiro y las fechas del histórico migrado quedan vacías;
+    -- PURGA: no se usa. No trae fecha de retiro y las fechas del histórico migrado quedan vacías;
     -- se empiezan a llenar con las corridas de Banbaj.
     IF EXISTS (SELECT 1 FROM @hay WHERE F = 'PURGA')
         INSERT INTO #aviso (TEXTO) VALUES (N'PURGA: no se usa; las fechas de retiro del histórico migrado quedan vacías');
@@ -468,7 +468,7 @@ BEGIN
         /* Lo migrado trae la llave de FoxPro (en TDC la cuenta armada): pasa a la llave por riesgo (CTA_BANCO = la de antes) */
         IF EXISTS (SELECT 1 FROM @dest WHERE D IN ('DAT', 'HISTORIA'))
             EXEC ops.sp_llave_riesgo_migrar @cliente = @cliente, @confirmar = 1;
-        /* 26/11: ETIQUETA6 arranca con lo que hoy tiene CYBER (U1EXT2): la primera asignación de un segmento no le quita el REE al otro */
+        /* ETIQUETA6 arranca con lo que hoy tiene CYBER (U1EXT2): la primera asignación de un segmento no le quita el REE al otro */
         IF EXISTS (SELECT 1 FROM @dest WHERE D = 'DAT') AND EXISTS (SELECT 1 FROM @hay WHERE F = 'DAT')
         BEGIN
             DECLARE @eti6 NVARCHAR(2000);

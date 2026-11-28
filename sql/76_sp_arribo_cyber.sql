@@ -1,18 +1,18 @@
 USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
 GO
 /* =====================================================================
-   Banbaj · 76 Arribo automático a CYBER de teléfonos y correos (decisión 02/11)
+   Banbaj · 76 Arribo automático a CYBER de teléfonos y correos
    ---------------------------------------------------------------------
    El operador solo sube los archivos de ancho fijo con el cargador de CYBER
    (SCBSDOS, SCBTEL, gescar). Lo demás lo hace SQL Server por el servidor
    vinculado [CYBER], sin sqlldr ni scripts a mano:
 
-   Orden (decisiones 17/11 y 19/11):
+   Orden:
      1. Asignaciones sube el SCBSDOS. Saldos arriba (DMHOSTUP del día = cuentas del SCBSDOS) -> paso ARRIBO SALDOS:
         se escriben y avisan los gescar de nuevas, reasignadas y sin teléfono (este último sale de nuestros teléfonos:
         después de la depuración lo activo en CYBER es lo de ops.TELEFONO).
      2. Depuración de teléfonos, con la bandera de CYBER encendida (CYBER_BANDERA_TELEFONOS, 416). TEL_DEPURACION:
-          DIFERENCIA (19/11) = baja la foto de PHONE de las cuentas activas, la compara aquí con nuestros teléfonos y a
+          DIFERENCIA = baja la foto de PHONE de las cuentas activas, la compara aquí con nuestros teléfonos y a
                        CYBER solo sube lo que cambia (RCVRY.JSP_TAB_TEL_DEPURA_486: I inactivar, A activar, N nuevo);
                        si cuadra, ejecuta JSP_TELEFONOS_DEPURA_486. El SCBTEL lleva solo los nuevos.
           ACTUAL     = remesa completa (RCVRY.JSP_TAB_TEL_REMESA_486) y JSP_TELEFONOS_REMESA_486.
@@ -70,7 +70,7 @@ BEGIN
         SELECT @script AS SCRIPT, BLOQUE, PLSQL FROM #b ORDER BY BLOQUE;
         RETURN;
     END;
-    /* Pruebas de entorno (20/11): con CYBER_SOLO_LECTURA = 1 no se escribe nada en CYBER; solo queda en la bitácora */
+    /* Pruebas de entorno: con CYBER_SOLO_LECTURA = 1 no se escribe nada en CYBER; solo queda en la bitácora */
     IF ISNULL(cfg.fn_param(@cliente, 'CYBER_SOLO_LECTURA'), '0') = '1'
     BEGIN
         SET @msg = CONCAT(@script, N': ', @sentencias, N' sentencias NO ejecutadas en CYBER (CYBER_SOLO_LECTURA = 1, modo de prueba)');
@@ -137,11 +137,11 @@ BEGIN
 END;
 GO
 
-/* La depuración del 18/11 bajaba los nuevos de la remesa; la del 19/11 los calcula aquí (ops.sp_tel_depura_calcular) */
+/* ops.sp_tel_nuevos ya no se usa (los nuevos los calcula ops.sp_tel_depura_calcular): se borra en servidores que lo tengan */
 DROP PROCEDURE IF EXISTS ops.sp_tel_nuevos;
 GO
 
-/* Depuración de teléfonos por diferencia (TEL_DEPURACION = DIFERENCIA, 19/11). Corre con la bandera ya encendida:
+/* Depuración de teléfonos por diferencia (TEL_DEPURACION = DIFERENCIA). Corre con la bandera ya encendida:
    1. Baja de CYBER la foto de PHONE de las cuentas activas del 486 (activos e inactivos) a stg.CYBER_PHONE_FOTO.
    2. La compara con nuestros teléfonos (ops.TELEFONO) y deja en ops.TEL_DEPURA solo lo que cambia:
         I = activo en CYBER y no está en nuestro archivo · A = inactivo en CYBER y sí está · N = no existe en PHONE.
@@ -299,7 +299,7 @@ BEGIN
 END;
 GO
 
-/* Gescar de cuentas nuevas y reasignadas sin teléfono (ges486.prg). Desde el 19/11 sale de nuestros teléfonos: después de la
+/* Gescar de cuentas nuevas y reasignadas sin teléfono (ges486.prg). Sale de nuestros teléfonos: después de la
    depuración, lo activo en CYBER es lo de ops.TELEFONO (lo de gestores de queja no cuenta), así que no hay que esperar al
    SCBTEL. Se genera con la asignación y el job lo escribe junto con los gescar de nuevas y reasignadas al subir los saldos.
    A mano (vuelve a generar, escribe y avisa): EXEC ops.sp_arribo_gescar_sintel <corrida>; */
@@ -374,13 +374,13 @@ BEGIN
             /* Sin teléfonos nuestros, cualquiera de los dos stores inactivaría todos los teléfonos del 486 */
             IF NOT EXISTS (SELECT 1 FROM ops.TELEFONO WHERE ID_CORRIDA = @id_corrida)
                 THROW 50767, 'La corrida no tiene teléfonos; no se ejecuta la depuración de teléfonos en CYBER.', 1;
-            /* Modo (TEL_DEPURACION): ACTUAL = remesa completa y JSP_TELEFONOS_REMESA_486; DIFERENCIA (19/11) = foto de PHONE,
-               comparación aquí y a CYBER solo lo que cambia (JSP_TELEFONOS_DEPURA_486). NUEVOS (18/11) se toma como DIFERENCIA. */
+            /* Modo (TEL_DEPURACION): ACTUAL = remesa completa y JSP_TELEFONOS_REMESA_486; DIFERENCIA = foto de PHONE,
+               comparación aquí y a CYBER solo lo que cambia (JSP_TELEFONOS_DEPURA_486). NUEVOS se toma como DIFERENCIA. */
             SET @cli = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
             SET @modo = UPPER(ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cli, 'TEL_DEPURACION'))), N''), N'ACTUAL'));
             IF @modo = N'NUEVOS' SET @modo = N'DIFERENCIA';
             IF @modo NOT IN (N'ACTUAL', N'DIFERENCIA') THROW 50758, 'TEL_DEPURACION debe ser ACTUAL o DIFERENCIA.', 1;
-            /* Bandera de CYBER encendida durante toda la depuración (corridas anteriores al 19/11: se arma aquí) */
+            /* Bandera de CYBER encendida durante toda la depuración (si la corrida no trae su script, se arma aquí) */
             IF NOT EXISTS (SELECT 1 FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id_corrida AND SCRIPT = 'TEL_ACTIVA_BANDERA')
                 EXEC ops.sp_tel_bandera_script @id_corrida;
             EXEC ops.sp_cyber_ejecutar @id_corrida, 'TEL_ACTIVA_BANDERA', @solo_mostrar;
@@ -476,7 +476,7 @@ BEGIN
     IF @hostup LIKE N'%;%' OR @hostup LIKE N'%--%' OR @hostup LIKE N'%/*%'
         THROW 50775, 'CYBER_HOSTUP_EXPR inválida: solo una expresión sobre DMHOSTUP, sin ; ni comentarios.', 1;
 
-    /* Validación de saldos del equipo (val.txt, 15/11): cuentas activas del 486 por fecha de DMHOSTUP */
+    /* Validación de saldos del equipo (val.txt): cuentas activas del 486 por fecha de DMHOSTUP */
     TRUNCATE TABLE stg.CYBER_HOSTUP;
     IF @hostup IS NOT NULL
     BEGIN
@@ -564,7 +564,7 @@ GO
 /* Detecta si el operador ya subió el SCBSDOS y el SCBTEL de la asignación del día y arriba lo que falte.
    Se compara contra lo que estaba pendiente (ops.ARRIBO_PENDIENTE, foto de ops.sp_arribo_base), no contra
    las altas, para que funcione aunque no haya cuentas nuevas:
-     SCBSDOS subido = validación de saldos del equipo (15/11): las cuentas activas del 486 con DMHOSTUP del día
+     SCBSDOS subido = validación de saldos del equipo: las cuentas activas del 486 con DMHOSTUP del día
                       (CYBER_HOSTUP_EXPR) son al menos ARRIBO_SDOS_MIN_PCT % (100 = coinciden) de las cuentas del
                       SCBSDOS. Con CYBER_HOSTUP_EXPR vacío: al menos ARRIBO_MIN_PCT % de las cuentas y domicilios
                       pendientes ya están en DELQMST.
@@ -577,7 +577,7 @@ CREATE OR ALTER PROCEDURE ops.sp_arribo_automatico
     @cliente    VARCHAR(10) = '486',
     @sin_bajar  BIT = 0,                 -- 1 = usa lo que ya está en stg.CYBER_DELQMST_ACT y stg.CYBER_PHONE_G1 (pruebas)
     @resultado  NVARCHAR(400) = NULL OUTPUT,
-    @id_corrida INT = NULL               -- NULL = cada asignación OK del día, de la más antigua a la más reciente (20/11)
+    @id_corrida INT = NULL               -- NULL = cada asignación OK del día, de la más antigua a la más reciente
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -588,7 +588,7 @@ BEGIN
         SELECT @resultado AS ARRIBO;
         RETURN;
     END;
-    /* Una asignación por segmento (20/11): el arribo de cada una sigue su propio camino. Se revisan todas las del día;
+    /* Una asignación por segmento: el arribo de cada una sigue su propio camino. Se revisan todas las del día;
        si solo hay una, el resultado es el de siempre. */
     IF @id_corrida IS NULL
     BEGIN
@@ -706,7 +706,7 @@ BEGIN
         SET @acc = CONCAT(N'Saldos del día en CYBER', CASE WHEN @usa_hostup = 1 THEN CONCAT(N': ', @n_hoy, N' de ', @n_sdos, N' cuentas con DMHOSTUP del día') ELSE N' (por cuentas y domicilios pendientes)' END);
         EXEC ops.sp_log @id, 'ARRIBO SALDOS', 'OK', @n_hoy, @acc;
         SET @hecho_s = 1;
-        /* Gescar sin teléfono (19/11): sale de nuestros teléfonos y va junto con los de nuevas y reasignadas */
+        /* Gescar sin teléfono: sale de nuestros teléfonos y va junto con los de nuevas y reasignadas */
         SET @acc = ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL');
         IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@acc, N',') WHERE UPPER(LTRIM(RTRIM(value))) = N'GESCAR_SINTEL')
             SET @acc += N',GESCAR_SINTEL';

@@ -1,7 +1,7 @@
 USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
 GO
 /* =====================================================================
-   Banbaj · 78 Pasos que antes hacía el operador y ahora hace el job (decisión 02/11)
+   Banbaj · 78 Pasos que antes hacía el operador y ahora hace el job
    ---------------------------------------------------------------------
    ops.sp_exportar_auto          escribe los archivos de cada corrida al terminar OK
                                  (EXPORTAR_AUTOMATICO)
@@ -32,7 +32,7 @@ BEGIN
     DECLARE @cliente VARCHAR(10), @msg NVARCHAR(4000), @acc NVARCHAR(4000), @diferidos NVARCHAR(400);
     SELECT @cliente = CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida;
     IF @cliente IS NULL OR ISNULL(cfg.fn_param(@cliente, 'EXPORTAR_AUTOMATICO'), '0') <> '1' RETURN;
-    /* Orden del arribo (17/11): el SCBTEL y los gescar se escriben cuando les toca (ops.fn_archivos_diferidos) */
+    /* Orden del arribo: el SCBTEL y los gescar se escriben cuando les toca (ops.fn_archivos_diferidos) */
     IF @solo IS NULL SET @diferidos = ops.fn_archivos_diferidos(@id_corrida);
     BEGIN TRY
         EXEC ops.sp_exportar_salidas @id_corrida, @solo = @solo, @excluir = @diferidos;
@@ -179,7 +179,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'ARRIBO CORREOS' AND ESTATUS = 'OK')
        OR NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'ARRIBO TELEFONOS' AND ESTATUS = 'OK')
         RETURN;
-    /* Al final de todo (17/11 y 19/11): con el SCBTEL arriba y el gescar de cuentas sin teléfono ya intentado */
+    /* Al final de todo: con el SCBTEL arriba y el gescar de cuentas sin teléfono ya intentado */
     IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'GESCAR SIN TELEFONO')
        OR NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO IN ('ARRIBO SCBTEL', 'ARRIBO FIN'))
         RETURN;
@@ -314,7 +314,7 @@ BEGIN
 END;
 GO
 
-/* Aviso de archivos listos para arribar (decisión 03/11): en cuanto se escriben los planos que el equipo de
+/* Aviso de archivos listos para arribar: en cuanto se escriben los planos que el equipo de
    asignaciones sube a CYBER con el cargador (ARCHIVOS_ARRIBO), les llega ARCHIVOS_LISTOS_486 con la carpeta,
    cada archivo con sus líneas y qué sigue. Lo llaman ops.sp_exportar_auto, ops.sp_retiro_cerrar y el arribo
    de teléfonos (SCBACTH_SINTEL). El mismo grupo de archivos no se avisa dos veces en la corrida.
@@ -360,7 +360,7 @@ BEGIN
     DECLARE @auto_arribo BIT = CASE WHEN cfg.fn_param(@cliente, 'ARRIBO_AUTOMATICO') = '1' THEN 1 ELSE 0 END,
             @auto_act    BIT = CASE WHEN cfg.fn_param(@cliente, 'ACT_CYBER_AUTOMATICO') = '1' THEN 1 ELSE 0 END,
             @auto_ret    BIT = CASE WHEN cfg.fn_param(@cliente, 'RETIRO_CYBER_AUTOMATICO') = '1' THEN 1 ELSE 0 END;
-    /* Orden del arribo de la asignación (17/11 y 19/11): SCBSDOS → (saldos arriba) gescar de nuevas, reasignadas y sin teléfono
+    /* Orden del arribo de la asignación: SCBSDOS → (saldos arriba) gescar de nuevas, reasignadas y sin teléfono
        y depuración de teléfonos → (cuadra) SCBTEL y depuración de correos → confirmación */
     SET @sigue = CASE
         WHEN EXISTS (SELECT 1 FROM #a WHERE ARCHIVO = 'SCBSDOS')

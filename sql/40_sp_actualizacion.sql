@@ -217,7 +217,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM #p WHERE FUENTE = 'SIN CRUCE')
         EXEC ops.sp_log @id_corrida, 'ACT PAGOS', 'AVISO', NULL, N'Hay pagos de créditos que no están en el DAT ni en el histórico; se arriban con el crédito tal como llegó.';
 
-    /* 20/11: pagos repetidos en el archivo (mismo riesgo, importe y fecha). Se arriban todos, como hoy, pero se avisa */
+    /* pagos repetidos en el archivo (mismo riesgo, importe y fecha). Se arriban todos, como hoy, pero se avisa */
     DECLARE @rep INT, @ej NVARCHAR(600), @json NVARCHAR(MAX), @det NVARCHAR(1000);
     SELECT @rep = COUNT(*) FROM (SELECT RIESGO FROM #p GROUP BY RIESGO, IMPORTE, FECHA HAVING COUNT(*) > 1) x;
     IF @rep > 0
@@ -240,15 +240,15 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Script ACT_PVS_REE (decisión 30/10): sube a CYBER los dos datos de la
+   Script ACT_PVS_REE: sube a CYBER los dos datos de la
    actualización que no van en los scripts de saldos, para no tener que
    arribar el SCBSDOS completo cada día:
      PVS (días de mora; en la actualización cambia fuera de TDC) -> U1ARCOD1
      REE (estructura.prg)                                         -> U1ARCOD3
-     ETIQUETA6 blanqueada por tramo (23/11, ops.sp_etiqueta6_blanqueo) -> U1EXT2 = ''
+     ETIQUETA6 blanqueada por tramo (ops.sp_etiqueta6_blanqueo) -> U1EXT2 = ''
    Mismo formato que el SCBSDOS: ALLTRIM del valor. Va para todas las cuentas
    que quedan en el DAT después del retiro (el REE se recalcula para todas).
-   Confirmado (30/10): U1ARCOD1 y U1ARCOD3 son columnas de RCVRY.uda1.
+   Confirmado: U1ARCOD1 y U1ARCOD3 son columnas de RCVRY.uda1.
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ops.sp_act_script_pvs_ree
     @id_corrida INT
@@ -265,7 +265,7 @@ BEGIN
     FROM dat.DAT_486 d
     WHERE d.CLIENTE = @cliente AND d.CUENTA2 IS NOT NULL;
     SET @n = @@ROWCOUNT;
-    /* Blanqueo de ETIQUETA6 por tramo (23/11): solo las cuentas que lo perdieron en esta corrida y siguen en el DAT */
+    /* Blanqueo de ETIQUETA6 por tramo: solo las cuentas que lo perdieron en esta corrida y siguen en el DAT */
     DECLARE @b INT;
     INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
     SELECT @id_corrida, 'ACT_PVS_REE', @n + ROW_NUMBER() OVER (ORDER BY d.CUENTA2),

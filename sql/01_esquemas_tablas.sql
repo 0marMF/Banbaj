@@ -37,14 +37,14 @@ IF OBJECT_ID('dat.HISTORIA_FOLIO') IS NULL
 CREATE TABLE dat.HISTORIA_FOLIO (
     ID            BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_HISTORIA_FOLIO PRIMARY KEY,
     CLIENTE       VARCHAR(10)   NOT NULL,
-    CUENTA        VARCHAR(20)   NOT NULL,            -- llave única: el riesgo (DAT.CUENTA, 20/11)
+    CUENTA        VARCHAR(20)   NOT NULL,            -- llave única: el riesgo (DAT.CUENTA)
     FOLIO         INT           NOT NULL,
     CUENTA2       VARCHAR(28)   NOT NULL,            -- cuenta en CYBER ('486-'+FOLIO)
     SEGMENTO2     VARCHAR(20)   NULL,
     RIESGO        VARCHAR(35)   NULL,                -- crédito con el que llegan los pagos (DAT.RIESGO)
     SUB_CTE       VARCHAR(3)    NOT NULL,            -- NVA / REA
     ESTATUS       CHAR(1)       NOT NULL CONSTRAINT DF_HISTORIA_FOLIO_EST DEFAULT 'A',  -- A=activa, B=baja
-    FE_ALTA       DATE          NULL,                -- vacía en los periodos migrados de historia.dbf (decisión 03/11)
+    FE_ALTA       DATE          NULL,                -- vacía en los periodos migrados de historia.dbf
     FE_BAJA       DATE          NULL,
     MOTIVO_BAJA   VARCHAR(60)   NULL,
     ID_CORRIDA_ALTA INT         NULL,
@@ -54,7 +54,7 @@ CREATE TABLE dat.HISTORIA_FOLIO (
     CONSTRAINT CK_HISTORIA_FOLIO_SUB CHECK (SUB_CTE IN ('NVA','REA'))
 );
 GO
-/* Bases creadas antes del 03/11: FE_ALTA pasa a aceptar vacío (el índice se vuelve a crear abajo) */
+/* Bases creadas antes: FE_ALTA pasa a aceptar vacío (el índice se vuelve a crear abajo) */
 IF EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dat.HISTORIA_FOLIO') AND name = 'FE_ALTA' AND is_nullable = 0)
 BEGIN
     IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_HISTORIA_FOLIO_CUENTA' AND object_id = OBJECT_ID('dat.HISTORIA_FOLIO'))
@@ -90,7 +90,7 @@ GO
 IF COL_LENGTH('ops.CORRIDA', 'REVERTIDA_AUTO') IS NULL
     ALTER TABLE ops.CORRIDA ADD REVERTIDA_AUTO BIT NOT NULL CONSTRAINT DF_CORRIDA_REV_AUTO DEFAULT 0;
 GO
-/* Bases creadas antes: se agregan 'RET', 'ETI' y 'PRUEBA' (20/11: prueba de lectura de archivos, no toca el DAT) al check */
+/* Bases creadas antes: se agregan 'RET', 'ETI' y 'PRUEBA' (prueba de lectura de archivos, no toca el DAT) al check */
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_CORRIDA_PROCESO' AND definition NOT LIKE '%PRUEBA%')
 BEGIN
     ALTER TABLE ops.CORRIDA DROP CONSTRAINT CK_CORRIDA_PROCESO;
@@ -216,15 +216,15 @@ CREATE TABLE ops.TELEFONO (
     CONSTRAINT PK_TELEFONO PRIMARY KEY (ID_CORRIDA, CUENTA2, AREA, TELEFONO)
 );
 GO
-/* NUEVO lo marca la depuración de teléfonos (TEL_DEPURACION = DIFERENCIA, 19/11): 1 = no existe en PHONE, va en el SCBTEL.
+/* NUEVO lo marca la depuración de teléfonos (TEL_DEPURACION = DIFERENCIA): 1 = no existe en PHONE, va en el SCBTEL.
    NULL = aún no se depura (el SCBTEL lleva todos) */
 IF COL_LENGTH('ops.TELEFONO', 'NUEVO') IS NULL
     ALTER TABLE ops.TELEFONO ADD NUEVO BIT NULL;
 GO
-/* stg.CYBER_TEL_NUEVOS era de la depuración del 18/11 (bajaba los nuevos de la remesa); ya no se usa */
+/* stg.CYBER_TEL_NUEVOS ya no se usa: se borra en servidores que la tengan */
 DROP TABLE IF EXISTS stg.CYBER_TEL_NUEVOS;
 GO
-/* Depuración de teléfonos por diferencia (19/11): foto de PHONE de las cuentas activas del 486 (activos e inactivos)
+/* Depuración de teléfonos por diferencia: foto de PHONE de las cuentas activas del 486 (activos e inactivos)
    y lo que sale de compararla con nuestros teléfonos. Solo ops.TEL_DEPURA sube a CYBER (RCVRY.JSP_TAB_TEL_DEPURA_486):
      I = activo en CYBER que no está en nuestro archivo (se inactiva, HIAS)
      A = inactivo en CYBER que sí está (se activa, HAAS)
@@ -328,7 +328,7 @@ GO
 IF OBJECT_ID('stg.CYBER_PHONE_G1') IS NULL
 CREATE TABLE stg.CYBER_PHONE_G1 (CUENTA NVARCHAR(28) NULL, AREA NVARCHAR(10) NULL, TELEFONO NVARCHAR(20) NULL);
 GO
-/* Validación de saldos del equipo (15/11): cuentas activas del 486 por fecha de DMHOSTUP.
+/* Validación de saldos del equipo: cuentas activas del 486 por fecha de DMHOSTUP.
    Si la fecha cambia al día y el número coincide con el SCBSDOS, ya se subieron los saldos. */
 IF OBJECT_ID('stg.CYBER_HOSTUP') IS NULL
 CREATE TABLE stg.CYBER_HOSTUP (FECHA NVARCHAR(30) NULL, CUENTAS INT NULL);
@@ -369,7 +369,7 @@ CREATE TABLE dat.BASE_RECIBIDA (
     CONSTRAINT PK_BASE_RECIBIDA PRIMARY KEY (ID_CORRIDA, CODIGO, FILA)
 );
 GO
-/* Último renglón conocido de la base maestra por cuenta (18/11, vistas de usuarios): se actualiza en cada
+/* Último renglón conocido de la base maestra por cuenta (vistas de usuarios): se actualiza en cada
    asignación con la llave del archivo (cfg.ARCHIVO.LLAVE_DAT: RIESGO en TDC, DES_PROD en Consumo e Hipotecario).
    DATOS_ANT guarda el renglón anterior para revertir la corrida. */
 IF OBJECT_ID('dat.BASE_MAESTRA_CUENTA') IS NULL
@@ -385,7 +385,7 @@ CREATE TABLE dat.BASE_MAESTRA_CUENTA (
     CONSTRAINT PK_BASE_MAESTRA_CUENTA PRIMARY KEY (CLIENTE, CODIGO, LLAVE)
 );
 GO
-/* Lo que bajó de CYBER para las vistas de usuarios (19/11: directo de DELQMST y RPT_DAT_486_1 con cfg.CYBER_CAMPO): solo las
+/* Lo que bajó de CYBER para las vistas de usuarios (directo de DELQMST y RPT_DAT_486_1 con cfg.CYBER_CAMPO): solo las
    columnas que pide alguna vista, como JSON por cuenta (CUENTA = DMACCT = DAT.CUENTA2) */
 IF OBJECT_ID('dat.CYBER_DAT') IS NULL
 CREATE TABLE dat.CYBER_DAT (
@@ -405,7 +405,7 @@ FROM dat.BASE_RECIBIDA_ARCHIVO a
 JOIN dat.BASE_RECIBIDA b ON b.ID_CORRIDA = a.ID_CORRIDA AND b.CODIGO = a.CODIGO
 WHERE a.VIGENTE = 1;
 GO
-/* 20/11: la llave (CUENTA) es el riesgo en todos los segmentos; CTA_BANCO guarda la cuenta del banco que va a CYBER
+/* la llave (CUENTA) es el riesgo en todos los segmentos; CTA_BANCO guarda la cuenta del banco que va a CYBER
    (en TDC la armada: últimos 4 dígitos de PRIME+4DIG + RFC). NULL = registro de antes del cambio. */
 IF COL_LENGTH('dat.HISTORIA_FOLIO', 'CTA_BANCO') IS NULL
     ALTER TABLE dat.HISTORIA_FOLIO ADD CTA_BANCO VARCHAR(20) NULL;
@@ -435,7 +435,7 @@ IF COL_LENGTH('ops.ARCHIVO_CARGADO', 'ENCABEZADOS') IS NULL
 GO
 /* Resultado de la validación de la entrada (layout y datos) por corrida, archivo y regla.
    DETIENE = 1: superó la tolerancia y detuvo el proceso. */
-/* Huella de cada archivo leído (20/11, validación ARCHIVO_IGUAL): renglones y suma de comprobación del contenido */
+/* Huella de cada archivo leído (validación ARCHIVO_IGUAL): renglones y suma de comprobación del contenido */
 IF OBJECT_ID('ops.ARCHIVO_HUELLA') IS NULL
 CREATE TABLE ops.ARCHIVO_HUELLA (
     ID_CORRIDA  INT          NOT NULL,

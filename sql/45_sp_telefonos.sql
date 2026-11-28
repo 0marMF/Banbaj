@@ -8,10 +8,10 @@ GO
      celular  AREA 044 (lada 55/56) o 045 (resto) + 10 dígitos, TIPOTEL 5
      fijo     AREA 01 + lada (2 o 3 dígitos) + 8 o 7 dígitos, TIPOTEL 1 (TEL1),
               2 (TEL2) o 4 (resto)
-   19/11: solo van los que tienen AREA + longitud en cfg.PHNVAL (las ladas que admite
+   solo van los que tienen AREA + longitud en cfg.PHNVAL (las ladas que admite
    el cargador; copia mensual de PHNVAL de CYBER, sql/47_sp_ladas.sql).
    Con TEL_DEPURACION = ACTUAL se mandan completos (sub_mst.TXT, CUENTA|AREA|TELEFONO|TIPOTEL) y el
-   procedimiento de CYBER (RCVRY.JSP_TELEFONOS_REMESA_486) purga y agrega. Con DIFERENCIA (19/11) se
+   procedimiento de CYBER (RCVRY.JSP_TELEFONOS_REMESA_486) purga y agrega. Con DIFERENCIA se
    comparan aquí contra una foto de PHONE y a CYBER solo sube lo que cambia (ops.sp_tel_depura_calcular).
 
    Reglas de telbnx.prg (validadas contra TELSAN real: mismas 15,353 líneas):
@@ -27,7 +27,7 @@ GO
       quejas vigentes de CYBER (cfg.TEL_QUEJA_CYBER, ver sp_telefonos_refrescar_cyber).
    5. Lada: 2 dígitos si empieza con LADAS_2_DIGITOS (33, 55, 56, 81), si no 3.
       Celular si cae en un rango MOVIL de cfg.PLAN_NUMERACION (lada, serie, número).
-      Con TEL_EXIGIR_PNM = 1 (decisión 01/11, como G4_025_TELEFONOS) el teléfono
+      Con TEL_EXIGIR_PNM = 1 (como G4_025_TELEFONOS) el teléfono
       que no está en ningún rango del plan se descarta; antes salía como fijo.
    ===================================================================== */
 SET NOCOUNT ON;
@@ -112,7 +112,7 @@ BEGIN
     FROM #c c;
     SET @n = @@ROWCOUNT;
 
-    /* 6. Lada válida (19/11): solo lo que admite el cargador de CYBER, AREA + longitud en cfg.PHNVAL (copia mensual de PHNVAL) */
+    /* 6. Lada válida: solo lo que admite el cargador de CYBER, AREA + longitud en cfg.PHNVAL (copia mensual de PHNVAL) */
     DECLARE @sin_lada INT = 0;
     IF ISNULL(cfg.fn_param(@cliente, 'TEL_VALIDAR_LADA'), '1') = '1'
     BEGIN
@@ -155,12 +155,12 @@ BEGIN
     VALUES (@id_corrida, 'TEL_ACTUALIZA', 1, CONCAT(N'EXECUTE ', ISNULL(cfg.fn_param(@cliente, 'CYBER_PROC_TELEFONOS'), N'RCVRY.JSP_TELEFONOS_REMESA_486'), N';')),
            (@id_corrida, 'TEL_ACTUALIZA', 2, N'COMMIT;'),
            (@id_corrida, 'TEL_ACTUALIZA', 3, N'exit;');
-    /* Bandera de CYBER (19/11): TEL_ACTIVA_BANDERA / TEL_INACTIVA_BANDERA */
+    /* Bandera de CYBER: TEL_ACTIVA_BANDERA / TEL_INACTIVA_BANDERA */
     EXEC ops.sp_tel_bandera_script @id_corrida;
 END;
 GO
 
-/* Bandera de CYBER para la depuración de teléfonos (19/11): la misma que los correos (CYBER_BANDERA_TELEFONOS, 416 de
+/* Bandera de CYBER para la depuración de teléfonos: la misma que los correos (CYBER_BANDERA_TELEFONOS, 416 de
    fábrica) en RCVRY.RPT_LOG_CYBER_REG y su bitácora RCVRY.RPT_LOG_CYBER. ops.sp_arribar_cyber la enciende antes de bajar
    la foto de PHONE y la apaga al terminar o si algo falla. */
 CREATE OR ALTER PROCEDURE ops.sp_tel_bandera_script

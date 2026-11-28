@@ -84,7 +84,7 @@ IF COL_LENGTH('cfg.ARCHIVO_COLUMNA', 'PERMITE_VACIO') IS NULL
 GO
 
 /* ---------------------------------------------------------------------
-   Layout editable por el equipo de asignaciones (decisión 17/11)
+   Layout editable por el equipo de asignaciones
    ---------------------------------------------------------------------
    El layout de cada archivo vive en cfg.ARCHIVO (nombre y carpeta) y en
    cfg.ARCHIVO_COLUMNA (encabezado de cada campo). El equipo lo cambia con un
@@ -341,7 +341,7 @@ CREATE TABLE cfg.TEL_QUEJA_CYBER (
 GO
 
 /* ---------------------------------------------------------------------
-   Catálogos estáticos de etiquetado (decisión 17/11)
+   Catálogos estáticos de etiquetado
    ---------------------------------------------------------------------
    Lo que antes estaba escrito en el código de la homologación (estatus,
    tipo de crédito, cartera, enfoque, tramo…) ahora es una tabla que el equipo
@@ -393,7 +393,7 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Validación de datos de la entrada (decisión 17/11)
+   Validación de datos de la entrada
    ---------------------------------------------------------------------
    Antes de tocar el DAT, cada archivo se revisa columna por columna. Si una
    regla encuentra más anomalías que su tolerancia, el proceso se detiene,
@@ -430,7 +430,7 @@ CREATE TABLE cfg.VALIDACION_DATO (
                                                        'CATALOGO','LLAVE_UNICA','NO_VACIO','VOLUMEN','DIGITOS','ARCHIVO_IGUAL','CRUCE_DAT'))
 );
 GO
-/* 20/11: DIGITOS (solo dígitos y largo), ARCHIVO_IGUAL (idéntico al último archivo bueno) y CRUCE_DAT (renglones cuya
+/* DIGITOS (solo dígitos y largo), ARCHIVO_IGUAL (idéntico al último archivo bueno) y CRUCE_DAT (renglones cuya
    llave no está en el DAT) */
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_VALIDACION_DATO_TIPO' AND definition NOT LIKE '%CRUCE_DAT%')
 BEGIN
@@ -451,7 +451,7 @@ END;
 GO
 
 /* =====================================================================
-   Vistas de usuarios (18/11): qué datos ve cada usuario externo (AEM, MIS…).
+   Vistas de usuarios: qué datos ve cada usuario externo (AEM, MIS…).
    Las edita el equipo de asignaciones; ops.sp_vistas_usuario_armar arma con
    ellas la tabla <ESQUEMA>.DAT_486 de cada usuario en la actualización y en
    la asignación. La semilla solo agrega lo que falta.
@@ -508,7 +508,7 @@ END;
 GO
 
 /* =====================================================================
-   Ladas válidas (19/11): copia estática de la tabla PHNVAL de CYBER, las ladas
+   Ladas válidas: copia estática de la tabla PHNVAL de CYBER, las ladas
    y longitudes que admite el cargador al subir los teléfonos. Un teléfono cuya
    AREA + longitud no está aquí no va al SCBTEL ni a la remesa.
    La actualiza ops.sp_phnval_actualizar (job "Banbaj 486 ladas", día 1 de cada mes).
@@ -539,7 +539,7 @@ IF OBJECT_ID('stg.CYBER_PHNVAL') IS NULL
 CREATE TABLE stg.CYBER_PHNVAL (VTCOMUNA NVARCHAR(60) NULL, VTARECOD NVARCHAR(20) NULL, VTLENGTH NVARCHAR(10) NULL);
 GO
 
-/* Campos de CYBER que pueden usar las vistas de usuarios (19/11): cada uno es una columna (o expresión de Oracle) de
+/* Campos de CYBER que pueden usar las vistas de usuarios: cada uno es una columna (o expresión de Oracle) de
    d = DELQMST (cuentas activas del cliente), u = UDA1 o r = RPT_DAT_486_1 tal como esté en CYBER. ops.sp_dat_cyber_bajar
    los baja directo de las tablas, sin ejecutar ningún store. Los mantiene sistemas; la semilla solo agrega lo que falta. */
 IF OBJECT_ID('cfg.CYBER_CAMPO') IS NULL

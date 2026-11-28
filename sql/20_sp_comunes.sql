@@ -71,7 +71,7 @@ BEGIN
         THROW;
     END CATCH;
     EXEC ops.sp_log @id_corrida, 'CORRIDA', 'INICIO';
-    /* Pruebas de entorno (26/11): con el modo de prueba encendido la corrida queda anotada en ops.PRUEBA_CORRIDA
+    /* Pruebas de entorno: con el modo de prueba encendido la corrida queda anotada en ops.PRUEBA_CORRIDA
        desde que empieza, para que pruebas_entorno/07 la revierta aunque el script se corte a la mitad.
        Dinámico: las tablas son de sql/85 y pueden no existir (antes de instalarlo o ya limpias). */
     IF @proceso IN ('ACT', 'ASIG') AND OBJECT_ID('ops.PRUEBA_CORRIDA') IS NOT NULL AND OBJECT_ID('ops.PRUEBA_PARAM') IS NOT NULL
@@ -135,7 +135,7 @@ BEGIN
            @sep = a.SEPARADOR, @comillas = a.CON_COMILLAS, @codepage = a.CODEPAGE, @fdl = a.FIN_DE_LINEA,
            @fila_enc = a.FILA_ENCABEZADO, @ncols_cfg = a.NUM_COLUMNAS, @destino = a.TABLA_DESTINO,
            @obligatorio = a.OBLIGATORIO, @fecha = c.FECHA_PROCESO,
-           @es_prueba = CASE WHEN c.PROCESO = 'PRUEBA' THEN 1 ELSE 0 END    -- prueba de lectura (20/11): no guarda la base ni el último renglón por cuenta
+           @es_prueba = CASE WHEN c.PROCESO = 'PRUEBA' THEN 1 ELSE 0 END    -- prueba de lectura: no guarda la base ni el último renglón por cuenta
     FROM cfg.ARCHIVO a
     JOIN ops.CORRIDA c ON c.ID_CORRIDA = @id_corrida
     WHERE a.ID_ARCHIVO = @id_archivo;
@@ -279,7 +279,7 @@ BEGIN
                  WHERE UPPER(h.NOMBRE) COLLATE Latin1_General_CI_AI LIKE UPPER(c.PATRON_ENCABEZADO) COLLATE Latin1_General_CI_AI) m
     WHERE c.ID_ARCHIVO = @id_archivo AND c.ACTIVO = 1;
 
-    /* 5. Validación del layout (decisión 17/11): con VALIDAR_LAYOUT = 1 cada campo que toma el proceso
+    /* 5. Validación del layout: con VALIDAR_LAYOUT = 1 cada campo que toma el proceso
           tiene que estar en el archivo, obligatorio u opcional. Si falta uno, el archivo no se carga,
           se siguen revisando los demás archivos y al final ops.sp_cargar_proceso detiene la corrida y
           avisa al equipo de asignaciones (VALIDACION_ENTRADA_486). */
@@ -317,7 +317,7 @@ BEGIN
         EXEC ops.sp_log @id_corrida, @paso, 'AVISO', NULL, @err;
     END
 
-    /* 6. Validación de datos (decisión 17/11): reglas de cfg.VALIDACION_DATO sobre el texto crudo */
+    /* 6. Validación de datos: reglas de cfg.VALIDACION_DATO sobre el texto crudo */
     IF @validar_datos = 1
         EXEC ops.sp_validar_datos_archivo @id_corrida, @id_archivo, @raw_q, @fila_enc;
 
@@ -388,7 +388,7 @@ BEGIN
     DECLARE @leidos INT;
     EXEC sp_executesql @sql, N'@id_corrida INT, @fila INT, @n INT OUTPUT', @id_corrida = @id_corrida, @fila = @fila_enc, @n = @leidos OUTPUT;
 
-    /* 8b. Último renglón de la base maestra por cuenta (vistas de usuarios, 18/11): llave = cfg.ARCHIVO.LLAVE_DAT */
+    /* 8b. Último renglón de la base maestra por cuenta (vistas de usuarios): llave = cfg.ARCHIVO.LLAVE_DAT */
     DECLARE @llave_dat SYSNAME = (SELECT LLAVE_DAT FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo AND GUARDAR_COMPLETO = 1);
     IF @es_prueba = 0 AND @llave_dat IS NOT NULL AND EXISTS (SELECT 1 FROM #map WHERE CAMPO = @llave_dat AND POS IS NOT NULL)
     BEGIN
@@ -460,7 +460,7 @@ BEGIN
     SET @recibidos = 0;
     DECLARE @id INT, @ok BIT, @fecha DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida),
             @omitidos NVARCHAR(400);
-    /* Una asignación por segmento (20/11): la base de un segmento que ya se asignó hoy (corrida OK o en proceso) no se
+    /* Una asignación por segmento: la base de un segmento que ya se asignó hoy (corrida OK o en proceso) no se
        vuelve a tomar; así, si el otro segmento llega más tarde, su asignación solo trae lo suyo */
     SELECT @omitidos = STRING_AGG(CAST(CONCAT(a.CODIGO, N' (corrida ', x.ID_CORRIDA, N')') AS NVARCHAR(MAX)), N', ')
     FROM cfg.ARCHIVO a
@@ -497,7 +497,7 @@ BEGIN
     END;
     CLOSE cur; DEALLOCATE cur;
 
-    /* Validación de la entrada (decisión 17/11): ya se revisaron todos los archivos; si alguno no pasó
+    /* Validación de la entrada: ya se revisaron todos los archivos; si alguno no pasó
        (layout o datos), se avisa al equipo de asignaciones con todo lo encontrado y se detiene la corrida.
        Todavía no se tocó el DAT: el equipo corrige (matriz, catálogo, tolerancia o archivo) y la vuelve a correr. */
     IF EXISTS (SELECT 1 FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @id_corrida AND DETIENE = 1)

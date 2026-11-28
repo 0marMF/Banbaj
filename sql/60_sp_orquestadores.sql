@@ -11,7 +11,7 @@ GO
    Los archivos planos quedan en ops.SALIDA_LINEA y los scripts de CYBER en
    ops.CYBER_SCRIPT; se escriben con ops.sp_exportar_salidas y se arriban a mano.
 
-   @aplicar_retiro NULL (default): retiro automático (sql/77, decisión 02/11).
+   @aplicar_retiro NULL (default): retiro automático (sql/77).
    Con RETIRO_AUTOMATICO = 1 las devoluciones se aplican solas si ningún segmento
    supera el tope (RETIRO_TOPE_PCT_ASIG / _ACT, 50 %); si lo supera quedan en
    ops.DEVOLUCION para revisión y se avisa al equipo de asignaciones (HALLAZGO_486).
@@ -65,7 +65,7 @@ BEGIN
         THROW 50110, 'Primero debe terminar OK la actualización del mismo día (parámetro ASIG_REQUIERE_ACT).', 1;
 
     EXEC ops.sp_corrida_iniciar @cliente, 'ASIG', @fecha, @hora_llegada, @id_corrida OUTPUT;
-    /* Correo de inicio de asignación a Operación (decisión 30/10) */
+    /* Correo de inicio de asignación a Operación */
     SET @json = (SELECT @id_corrida AS CORRIDA, ISNULL(CONVERT(VARCHAR(5), @hora_llegada, 108), 'sin registrar') AS HORA_LLEGADA FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
     EXEC mail.sp_enviar @plantilla = 'INICIO_ASIG_486', @id_corrida = @id_corrida, @valores = @json;
 
@@ -84,7 +84,7 @@ BEGIN
         EXEC ops.sp_asig_normalizar_telefonos @id_corrida;             -- nuevas y reasignadas: op9.prg (AREA + TELEFONO)
         EXEC ops.sp_validar            @id_corrida, 'PRE_ALTA';
         EXEC ops.sp_asig_alta          @id_corrida;
-        EXEC ops.sp_etiqueta6_blanqueo @id_corrida;                    -- 23/11: REE fuera si el tramo (SEG) ya no es elegible (va en el SCBSDOS)
+        EXEC ops.sp_etiqueta6_blanqueo @id_corrida;                    -- REE fuera si el tramo (SEG) ya no es elegible (va en el SCBSDOS)
         IF @aplicar_retiro = 1
             EXEC ops.sp_retiro         @id_corrida;                    -- genera también los archivos del retiro
         EXEC ops.sp_telefonos          @id_corrida;                    -- solo en asignación: CYBER purga y agrega
@@ -176,7 +176,7 @@ BEGIN
         EXEC ops.sp_act_aplicar        @id_corrida;
         EXEC ops.sp_act_pagos          @id_corrida;
         EXEC ops.sp_homologar          @id_corrida, 'dat.DAT_486';     -- estructura.prg: REE por segmento, tramo y tipo
-        EXEC ops.sp_etiqueta6_blanqueo @id_corrida;                    -- 23/11: REE (ETIQUETA6) fuera si el tramo (SEG) ya no es elegible
+        EXEC ops.sp_etiqueta6_blanqueo @id_corrida;                    -- REE (ETIQUETA6) fuera si el tramo (SEG) ya no es elegible
         IF @aplicar_retiro = 1
             EXEC ops.sp_retiro         @id_corrida;
         EXEC ops.sp_act_script_pvs_ree @id_corrida;                    -- PVS y REE a CYBER por script (ya no se arriba SCBSDOS en la actualización)
@@ -247,7 +247,7 @@ GO
                                  ha corrido hoy -> ops.sp_actualizacion_486
                               2. si la actualización de hoy terminó OK, llegó la
                                  base maestra y no ha corrido -> ops.sp_asignacion_486
-                                 Si después llega la base de otro segmento (20/11),
+                                 Si después llega la base de otro segmento,
                                  corre otra asignación solo con ese segmento.
                               3. arribo automático de cada asignación del día
                               No repite lo que ya corrió (OK, ERROR o CANCELADA).
@@ -260,7 +260,7 @@ CREATE OR ALTER PROCEDURE ops.sp_archivos_presentes
     @proceso         VARCHAR(10),
     @fecha           DATE,
     @n               INT OUTPUT,
-    @solo_pendientes BIT = 0         -- 1 = solo bases de segmentos que ninguna asignación de ese día intentó (20/11)
+    @solo_pendientes BIT = 0         -- 1 = solo bases de segmentos que ninguna asignación de ese día intentó
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -351,7 +351,7 @@ BEGIN
     /* 2. Asignación (puede no llegar) */
     IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
     BEGIN
-        /* Una asignación por segmento (20/11): si llegó la base de un segmento que ninguna asignación de hoy intentó
+        /* Una asignación por segmento: si llegó la base de un segmento que ninguna asignación de hoy intentó
            (p. ej. Consumo después de TDC), corre otra asignación solo con ese segmento */
         EXEC ops.sp_archivos_presentes @cliente, 'ASIG', @fecha, @n OUTPUT, @solo_pendientes = 1;
         IF @n > 0 AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND ESTATUS = 'EN_PROCESO')
@@ -366,7 +366,7 @@ BEGIN
         END
         ELSE
             SELECT 'DIA COMPLETO' AS RESULTADO;
-        /* 3. Arribo automático de correos y teléfonos en cuanto el operador sube SCBSDOS y SCBTEL (decisión 02/11) */
+        /* 3. Arribo automático de correos y teléfonos en cuanto el operador sube SCBSDOS y SCBTEL */
         BEGIN TRY
             EXEC ops.sp_arribo_automatico @fecha = @fecha;
         END TRY

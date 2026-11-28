@@ -148,7 +148,7 @@ END;
 GO
 
 /* =====================================================================
-   Blanqueo de ETIQUETA6 (REE) · correo "RE: Etiquetado REE" (23/11)
+   Blanqueo de ETIQUETA6 (REE) · correo "RE: Etiquetado REE"
    ---------------------------------------------------------------------
    El etiquetado sale de la base maestra (catálogos ETIQUETA6_TDC y
    ETIQUETA6_CONSUMO). El REE se quita en dos casos:
@@ -251,7 +251,7 @@ END;
 GO
 
 /* =====================================================================
-   ETIQUETA6 inicial desde CYBER (26/11)
+   ETIQUETA6 inicial desde CYBER
    ---------------------------------------------------------------------
    La migración desde FoxPro no trae ETIQUETA6: el REE lo tiene hoy CYBER
    (U1EXT2 de RCVRY.UDA1, puesto a mano por Operación). Como hay una

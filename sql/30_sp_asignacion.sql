@@ -4,7 +4,7 @@ GO
    Banbaj · 30 Asignación 486
    ---------------------------------------------------------------------
    ops.sp_asig_unir_layout    une las bases maestras recibidas en stg.LAYOUT_486 (riesgo vacío o repetido, dentro o entre bases: detiene)
-   ops.sp_asig_avisos_llave   avisos: mismo riesgo con otro RFC, cambio de segmento (20/11)
+   ops.sp_asig_avisos_llave   avisos: mismo riesgo con otro RFC, cambio de segmento
    ops.sp_asig_devolucion     cuentas del DAT que no vinieron en la base de su segmento
    ops.sp_asig_existentes     actualiza en DAT las cuentas que ya existen
    ops.sp_asig_alta           REA / NVA, folios y alta en DAT + histórico
@@ -105,7 +105,7 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Avisos de la llave por riesgo (20/11). No detienen la asignación; llegan
+   Avisos de la llave por riesgo. No detienen la asignación; llegan
    al equipo en el correo de hallazgos:
    - mismo riesgo con otro RFC que el que tiene el DAT (riesgo reutilizado o
      dato corregido por el banco);
@@ -169,7 +169,7 @@ GO
 /* ---------------------------------------------------------------------
    Devolución por segmento (asig_bases.prg): cuentas del DAT de ese
    SEGMENTO2 que no vienen en la base maestra recibida.
-   Llave por archivo en cfg.ARCHIVO.LLAVE_DAT: RIESGO en todos los segmentos (20/11; antes Consumo/Hipo DES_PROD).
+   Llave por archivo en cfg.ARCHIVO.LLAVE_DAT: RIESGO en todos los segmentos .
    Tope: si se devolvería más del TOPE_DEVOLUCION_PCT del segmento se
    detiene (una base incompleta provocaría un retiro masivo).
    --------------------------------------------------------------------- */
@@ -261,7 +261,7 @@ BEGIN
         RETURN;
     END;
 
-    /* Blanqueo de ETIQUETA6 por la base (correo 23/11): la cuenta etiquetada llega sin la leyenda de REE.
+    /* Blanqueo de ETIQUETA6 por la base: la cuenta etiquetada llega sin la leyenda de REE.
        El UPDATE de abajo deja el valor vacío; aquí queda el registro (ops.ETIQUETA6_BLANQUEO, tipo BASE). */
     DELETE FROM ops.ETIQUETA6_BLANQUEO WHERE ID_CORRIDA = @id_corrida AND TIPO = 'BASE';
     IF EXISTS (SELECT 1 FROM STRING_SPLIT(@campos, ',') WHERE LTRIM(RTRIM(value)) = 'ETIQUETA6')

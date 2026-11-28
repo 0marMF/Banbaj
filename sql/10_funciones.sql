@@ -190,7 +190,7 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Catálogos estáticos (cfg.CATALOGO, decisión 17/11)
+   Catálogos estáticos (cfg.CATALOGO)
    Etiqueta del catálogo para un valor del banco; NULL si no está.
    Compara sin acentos ni mayúsculas; el valor exacto gana sobre los patrones
    (VALOR_ORIGEN con % o [0-9]) y entre patrones gana el ORDEN menor.
@@ -230,7 +230,7 @@ BEGIN
 END;
 GO
 
-/* Patrón LIKE a partir de un encabezado tal como viene en el archivo (lo mismo que patron() de
+/* Patrón LIKE a partir de un encabezado tal como viene en el archivo (lo mismo que patron de
    tools/generar_sql_486.py): escapa [ % _, cambia las fechas DD/MM/AAAA por % y "01 ENE…" por
    "[0-9][0-9] %", para que el patrón siga sirviendo cuando cambie la fecha del encabezado. */
 CREATE OR ALTER FUNCTION cfg.fn_patron_encabezado (@encabezado NVARCHAR(200))
@@ -258,7 +258,7 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Orden del arribo de la asignación (decisión 17/11): archivos que todavía no se escriben
+   Orden del arribo de la asignación: archivos que todavía no se escriben
    ni se avisan porque esperan su paso. Con ARRIBO_AUTOMATICO = 1:
      ARCHIVOS_DESPUES_SALDOS        (GESCAR_NVA, GESCAR_REA, GESCAR_SINTEL) hasta que suben los saldos (paso ARRIBO SALDOS)
      ARCHIVOS_DESPUES_DEPURACION_TEL (SCBTEL) hasta que la depuración de teléfonos queda OK: el SCBTEL
@@ -275,7 +275,7 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'OK')
     BEGIN
         SET @r += N',' + ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL');
-        /* 19/11: el gescar sin teléfono siempre espera a los saldos, aunque el parámetro del servidor sea anterior */
+        /* el gescar sin teléfono siempre espera a los saldos, aunque el parámetro del servidor sea anterior */
         IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@r, N',') WHERE UPPER(LTRIM(RTRIM(value))) = N'GESCAR_SINTEL')
             SET @r += N',GESCAR_SINTEL';
     END;

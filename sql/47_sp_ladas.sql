@@ -1,7 +1,7 @@
 USE [BNABAJ_486];
 GO
 /* =====================================================================
-   Banbaj · 47 Ladas válidas (19/11)
+   Banbaj · 47 Ladas válidas
    ---------------------------------------------------------------------
    cfg.PHNVAL es la copia estática, en SQL Server, de la tabla PHNVAL de
    CYBER: las ladas (VTARECOD) y la longitud del número (VTLENGTH) que admite
