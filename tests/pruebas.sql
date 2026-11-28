@@ -49,12 +49,12 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486'
 /* Proceso autónomo (07/11): el arribo automático y el retiro en CYBER vienen prendidos de fábrica;
    se dejan explícitos para que las pruebas no dependan de la semilla */
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE IN ('ARRIBO_AUTOMATICO', 'RETIRO_CYBER_AUTOMATICO');
-/* Validación de datos de la entrada (17/11): el escenario trae a propósito un saldo 'abc', un correo sin arroba
-   y un crédito repetido para probar el rechazo por renglón. Esas reglas se toleran aquí; la detención se prueba aparte. */
+/* Validación de datos de la entrada: el escenario trae a propósito un saldo 'abc' y un correo sin arroba para probar
+   el rechazo por renglón. Esas reglas se toleran aquí; la detención se prueba aparte. El riesgo repetido o vacío
+   no tiene tolerancia: detiene la asignación (bloque LLAVE). */
 UPDATE cfg.VALIDACION_DATO SET PCT_MAX = 100
 WHERE CLIENTE = '486' AND ((CODIGO = 'MAESTRA_TDC' AND CAMPO = 'SDO_ACT' AND TIPO = 'IMPORTE')
-                        OR (CODIGO = 'MAESTRA_CONSUMO' AND CAMPO = 'CORREO1' AND TIPO = 'CORREO')
-                        OR (CODIGO = 'MAESTRA_CONSUMO' AND TIPO = 'LLAVE_UNICA'));
+                        OR (CODIGO = 'MAESTRA_CONSUMO' AND CAMPO = 'CORREO1' AND TIPO = 'CORREO'));
 /* 20/11: el escenario vuelve a leer los mismos archivos en varias fechas y sus saldos traen a propósito un crédito que no
    está en el DAT; ARCHIVO_IGUAL y CRUCE_DAT se prueban aparte (bloque LLAVE POR RIESGO) */
 UPDATE cfg.VALIDACION_DATO SET ACTIVO = 0 WHERE CLIENTE = '486' AND TIPO = 'ARCHIVO_IGUAL';
@@ -225,7 +225,6 @@ SET @id = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'ASIG');
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: archivos cargados' AS p, CAST(N'2' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM ops.ARCHIVO_CARGADO WHERE ID_CORRIDA = @id AND ESTATUS = 'CARGADO') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'ASIG: rechazo por saldo inválido (abc)', ISNULL(CASE WHEN EXISTS (SELECT 1 FROM ops.RECHAZO WHERE ID_CORRIDA = @id AND ORIGEN = 'MAESTRA_TDC' AND MOTIVO LIKE N'%SDO_ACT%') THEN 1 ELSE 0 END, 0), CAST(NULL AS NVARCHAR(4000));
-INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'ASIG: rechazo por cuenta duplicada', ISNULL(CASE WHEN EXISTS (SELECT 1 FROM ops.RECHAZO WHERE ID_CORRIDA = @id AND MOTIVO LIKE N'%duplicada%') THEN 1 ELSE 0 END, 0), CAST(NULL AS NVARCHAR(4000));
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'ASIG: cuenta excluida (exc486)', ISNULL(CASE WHEN EXISTS (SELECT 1 FROM ops.RECHAZO WHERE ID_CORRIDA = @id AND ORIGEN = 'EXCLUSION_CUENTAS')
            AND NOT EXISTS (SELECT 1 FROM dat.DAT_486 WHERE CUENTA = '20000008') THEN 1 ELSE 0 END, 0), CAST(NULL AS NVARCHAR(4000));
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'ASIG: alerta por saldo <= 0 en Consumo', ISNULL(CASE WHEN EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'SDO_ACT_CONSUMO_CERO') THEN 1 ELSE 0 END, 0), CAST(NULL AS NVARCHAR(4000));
@@ -1845,6 +1844,26 @@ SET @rs = CONCAT(@err, '|', (SELECT CONCAT(TIPO, ':', CAMPO, ':', ANOMALOS, ':',
                  (SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @dup AND PLANTILLA = 'VALIDACION_ENTRADA_486'));
 EXEC ops.sp_corrida_finalizar @dup, 'CANCELADA', N'Prueba de riesgo repetido entre segmentos';
 EXEC pru.sp_igual N'LLAVE: el mismo riesgo en TDC y Consumo detiene la asignación y avisa al equipo', N'50025|LLAVE_UNICA:RIESGO:1:1|1', @rs;
+
+/* Riesgo repetido dentro de una base y riesgo vacío: sin tolerancia, detienen la asignación (no van a rechazos) */
+EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2031-01-09', NULL, @dup OUTPUT;
+INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS) VALUES (@dup, @tdc_id, 'MAESTRA_TDC', N'prueba', 'CARGADO');
+INSERT INTO stg.ENT_MAESTRA_TDC (ID_CORRIDA, FILA, CUENTA, RIESGO, SEGMENTO2)
+VALUES (@dup, 2, '7000000011', '7000000011', 'TDC'), (@dup, 3, '7000000011', '7000000011', 'TDC'), (@dup, 4, '', '', 'TDC'), (@dup, 5, '7000000012', '7000000012', 'TDC');
+SET @err = 0;
+BEGIN TRY
+    EXEC ops.sp_asig_unir_layout @dup;
+END TRY
+BEGIN CATCH
+    SET @err = ERROR_NUMBER();
+END CATCH;
+SET @rs = CONCAT(@err, '|', (SELECT STRING_AGG(CONCAT(TIPO, ':', CAMPO, ':', ANOMALOS, ':', CAST(DETIENE AS INT)), ',') WITHIN GROUP (ORDER BY TIPO)
+                             FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @dup AND CODIGO = 'LAYOUT_486'), '|',
+                 (SELECT COUNT(*) FROM ops.RECHAZO WHERE ID_CORRIDA = @dup), '|',
+                 (SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @dup AND PLANTILLA = 'VALIDACION_ENTRADA_486'));
+EXEC ops.sp_corrida_finalizar @dup, 'CANCELADA', N'Prueba de riesgo repetido dentro de una base y vacío';
+EXEC pru.sp_igual N'LLAVE: riesgo repetido dentro de una base y riesgo vacío detienen la asignación, avisan y no van a rechazos',
+     N'50025|LLAVE_UNICA:RIESGO:1:1,NO_VACIO:RIESGO:1:1|0|1', @rs;
 
 /* Avisos: mismo riesgo con otro RFC y cambio de segmento (no detienen) */
 DECLARE @av INT, @t1 VARCHAR(20) = '7100000001', @c1 VARCHAR(20) = '7100000002';
