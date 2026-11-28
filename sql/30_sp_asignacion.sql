@@ -93,7 +93,8 @@ BEGIN
             VALUES (@id_corrida, 'LAYOUT_486', 'LLAVE_UNICA', N'RIESGO', N'Cada riesgo una sola vez en la asignación', @total, @rep,
                     CAST(@rep * 100.0 / NULLIF(@total, 0) AS DECIMAL(7,2)), 0, LEFT(@ej, 1000), 1);
         END;
-        EXEC ops.sp_log @id_corrida, 'ASIG UNIR LAYOUT', 'ERROR', @vacios + @rep, N'Riesgo vacío o repetido en las bases: la asignación se detiene.';
+        SET @n = @vacios + @rep;     -- EXEC no acepta expresiones como parámetro
+        EXEC ops.sp_log @id_corrida, 'ASIG UNIR LAYOUT', 'ERROR', @n, N'Riesgo vacío o repetido en las bases: la asignación se detiene.';
         EXEC ops.sp_validacion_entrada_avisar @id_corrida, @msg OUTPUT;
         THROW 50025, @msg, 1;
     END;
