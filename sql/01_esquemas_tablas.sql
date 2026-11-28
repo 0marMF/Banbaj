@@ -410,6 +410,11 @@ GO
 IF COL_LENGTH('dat.HISTORIA_FOLIO', 'CTA_BANCO') IS NULL
     ALTER TABLE dat.HISTORIA_FOLIO ADD CTA_BANCO VARCHAR(20) NULL;
 GO
+/* REUSA_FOLIO: 1 = renglón del que se toma el folio si la cuenta regresa (REA). 0 = periodo anterior del mismo riesgo
+   que vino en historia.dbf: se conserva como registro, pero nunca se usa para repartir folios. */
+IF COL_LENGTH('dat.HISTORIA_FOLIO', 'REUSA_FOLIO') IS NULL
+    ALTER TABLE dat.HISTORIA_FOLIO ADD REUSA_FOLIO BIT NOT NULL CONSTRAINT DF_HISTORIA_FOLIO_REUSA DEFAULT 1;
+GO
 /* Bases creadas antes: RIESGO en el histórico (para arribar pagos de cuentas retiradas) */
 IF COL_LENGTH('dat.HISTORIA_FOLIO', 'RIESGO') IS NULL
     ALTER TABLE dat.HISTORIA_FOLIO ADD RIESGO VARCHAR(35) NULL;

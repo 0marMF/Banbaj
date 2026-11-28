@@ -29,16 +29,22 @@ END TRY
 BEGIN CATCH INSERT INTO #r VALUES (N'Carga con @reemplazar', 0, ERROR_MESSAGE()); END CATCH;
 
 SET @o = (SELECT CONCAT(COUNT(*), '|', MAX(FOLIO), '|', SUM(CASE WHEN ETIQUETA1 IS NULL THEN 1 ELSE 0 END)) FROM dat.DAT_486);
-INSERT INTO #r VALUES (N'DAT: 2 cuentas (repetida omitida), folio sin espacios, vacío -> NULL', CASE WHEN @o = N'2|101|1' THEN 1 ELSE 0 END, @o);
+INSERT INTO #r VALUES (N'DAT: 2 cuentas, folio sin espacios, vacío -> NULL', CASE WHEN @o = N'2|101|1' THEN 1 ELSE 0 END, @o);
 SET @o = (SELECT CONCAT(SDO_ACT, '|', FE_ASIG, '|', NOMBRE1) FROM dat.DAT_486 WHERE CUENTA = '20000001');
 INSERT INTO #r VALUES (N'DAT: importe, fecha AAAA/MM/DD (como la escribe FoxPro) y texto', CASE WHEN @o = N'1500.50|2026-10-01|CLIENTE UNO' THEN 1 ELSE 0 END, @o);
-SET @o = (SELECT STRING_AGG(CONCAT(CUENTA, ':', ESTATUS, ':', SUB_CTE), ',') WITHIN GROUP (ORDER BY CUENTA) FROM dat.HISTORIA_FOLIO);
+SET @o = (SELECT STRING_AGG(CONCAT(CUENTA, ':', ESTATUS, ':', SUB_CTE), ',') WITHIN GROUP (ORDER BY CUENTA) FROM dat.HISTORIA_FOLIO WHERE CUENTA LIKE '2000%');
 INSERT INTO #r VALUES (N'HISTORIA: activas del DAT y cada asignación anterior de historia.dbf como baja',
     CASE WHEN @o = N'20000001:A:NVA,20000002:A:REA,20000007:B:NVA,20000009:B:NVA,20000009:B:REA' THEN 1 ELSE 0 END, @o);
 SET @o = (SELECT STRING_AGG(CONCAT(CUENTA, ':', FOLIO, ':', CUENTA2, ':', RIESGO, ':', FE_ALTA, ':', FE_BAJA), ',') WITHIN GROUP (ORDER BY CUENTA, FOLIO)
-          FROM dat.HISTORIA_FOLIO WHERE ESTATUS = 'B');
+          FROM dat.HISTORIA_FOLIO WHERE ESTATUS = 'B' AND CUENTA LIKE '2000%');
 INSERT INTO #r VALUES (N'HISTORIA: folio, CUENTA2 y crédito; fechas de asignación, reasignación y retiro vacías (03/11)',
     CASE WHEN @o = N'20000007:160:486-160:R7::,20000009:90:486-90:R9::,20000009:150:486-150:R9B::' THEN 1 ELSE 0 END, @o);
+SET @o = (SELECT STRING_AGG(CONCAT(FOLIO, ':', REUSA_FOLIO), ',') WITHIN GROUP (ORDER BY FOLIO) FROM dat.HISTORIA_FOLIO WHERE CUENTA = '20000009');
+INSERT INTO #r VALUES (N'HISTORIA: riesgo con dos periodos: solo el más reciente reusa folio, el otro se conserva', CASE WHEN @o = N'90:0,150:1' THEN 1 ELSE 0 END, @o);
+SET @o = (SELECT STRING_AGG(CONCAT(CUENTA, ':', FOLIO, ':', REUSA_FOLIO, ':', CTA_BANCO), ',') WITHIN GROUP (ORDER BY CUENTA, FOLIO)
+          FROM dat.HISTORIA_FOLIO WHERE CUENTA NOT LIKE '2000%');
+INSERT INTO #r VALUES (N'HISTORIA TDC: llave = riesgo, CTA_BANCO = cuenta armada, sin riesgo lo toma de otro renglón; sin de dónde, se queda',
+    CASE WHEN @o = N'40001:110:0:1234ABCD800101XYZ,40001:120:0:1234ABCD800101XYZ,40001:130:1:1234ABCD800101XYZ,9999ZZZZ800101XYZ:140:1:9999ZZZZ800101XYZ' THEN 1 ELSE 0 END, @o);
 SET @o = (SELECT MOTIVO_BAJA FROM dat.HISTORIA_FOLIO WHERE CUENTA = '20000009' AND FOLIO = 150);
 INSERT INTO #r VALUES (N'PURGA no se usa: el periodo queda con el motivo de historia y sin fecha de retiro', CASE WHEN @o = N'MIGRACION (historia.dbf)' THEN 1 ELSE 0 END, @o);
 SET @o = (SELECT CONCAT(JSON_VALUE(DATOS_BAJA, '$.SDO_ACT'), '|', JSON_VALUE(DATOS_BAJA, '$.TEL1'), '|', JSON_VALUE(DATOS_BAJA, '$.DIRECC1'), '|',
@@ -62,6 +68,15 @@ INSERT INTO #r VALUES (N'BLACKLIST (TEL, FE_AGRE, OS, SOLICITUD; sin STATUS todo
     CASE WHEN @o = N'5500000000:1:OS-1:2026-01-01:Solicita: OPERACION,5511110000:1:OS-2:2026-02-01:Lista negra de teléfonos (blacklist_486)' THEN 1 ELSE 0 END, @o);
 SET @o = (SELECT CONCAT((SELECT COUNT(*) FROM cfg.LADA), '|', (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION)));
 INSERT INTO #r VALUES (N'LADA y PNC ya no se migran', CASE WHEN @o = N'0|0' THEN 1 ELSE 0 END, @o);
+/* Llave mala (CUENTA repetida, TDC sin riesgo, riesgo repetido): no carga nada, aunque se pida @reemplazar */
+SET @err = NULL;
+BEGIN TRY EXEC ops.sp_migrar_486 @carpeta = N'/datos/migracion_llave/', @codepage = '', @confirmar = 1, @reemplazar = 1; END TRY
+BEGIN CATCH SET @err = CONCAT(ERROR_NUMBER(), '|', ERROR_MESSAGE()); END CATCH;
+INSERT INTO #r VALUES (N'Llave mala: 50913 con CUENTA repetida, TDC sin RIESGO y riesgo repetido; el DAT no cambia y no deja tablas de paso',
+    CASE WHEN @err LIKE N'50913|%' AND @err LIKE N'%CUENTA repetida en DAT.csv: 1%' AND @err LIKE N'%TDC sin RIESGO: 1%'
+              AND @err LIKE N'%Riesgo repetido (llave única): 1%'
+              AND (SELECT COUNT(*) FROM dat.DAT_486) = 2 AND NOT EXISTS (SELECT 1 FROM sys.tables WHERE name LIKE 'MIG[_]%')
+         THEN 1 ELSE 0 END, LEFT(@err, 1000));
 /* CSV que SQL Server no puede leer (comillas dobles dentro de un campo): el error dice qué ve el servidor */
 DECLARE @mala NVARCHAR(200) = N'/datos/migracion_mala/HISTORIA.csv', @res NVARCHAR(3000);
 SET @err = NULL;

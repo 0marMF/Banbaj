@@ -222,7 +222,7 @@ USE [BNABAJ_486];
 EXEC ops.sp_migrar_486 @carpeta = N'C:\MIGRA486\', @confirmar = 1;
 ```
 
-Carga todo en una sola transacción: si algo falla, no queda nada a medias. Al final pasa lo cargado a la llave por riesgo (`ops.sp_llave_riesgo_migrar`): en TDC la llave deja de ser la cuenta armada y pasa a ser el ACC_NUM; la armada queda en `CTA_BANCO`. Muestra cuántas cuentas cambiaron y cuántas se quedaron con la llave de antes (TDC sin RIESGO, con RIESGO de más de 20 caracteres o repetido). Esas no se van a reconocer en la siguiente base: revísalas.
+Carga todo en una sola transacción: si algo falla, no queda nada a medias. Al final pasa lo cargado a la llave por riesgo (`ops.sp_llave_riesgo_migrar`): en TDC la llave deja de ser la cuenta armada y pasa a ser el ACC_NUM; la armada queda en `CTA_BANCO`. Antes de cargar revisa la llave: si en el DAT hay una CUENTA vacía o repetida, o un riesgo TDC vacío, de más de 20 caracteres o repetido, no carga nada (error 50913); la revisión con `@confirmar = 0` lista esos casos para corregirlos en FoxPro. El campo REE (estructura, `U1ARCOD3`) viene del DAT de FoxPro tal cual y la primera actualización lo recalcula con las mismas reglas.
 
 La ETIQUETA6 (REE) no viene de FoxPro: al cargar se toma de CYBER (`U1EXT2`) con `ops.sp_etiqueta6_desde_cyber`. Si el servidor vinculado todavía no está, sale un aviso; córrelo a mano antes de la primera asignación (`EXEC ops.sp_etiqueta6_desde_cyber @confirmar = 1;`).
 

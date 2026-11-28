@@ -504,7 +504,7 @@ VALIDACIONES = (
      ("MAESTRA_TDC", "RIESGO", "LLAVE_UNICA", None, 0, "ACC_NUM repetido (es la llave única desde el 20/11)"),
      ("MAESTRA_TDC", "RIESGO", "DIGITOS", "1-20", 0, "ACC_NUM con letras o de más de 20 dígitos (la llave única mide 20)"),
      ("MAESTRA_TDC", "*", "ARCHIVO_IGUAL", None, 0, "Idéntico al último archivo bueno de otro día (el banco reenvió el anterior)"),
-     ("MAESTRA_TDC", "RIESGO", "NO_VACIO", None, 1, "ACC_NUM vacío"),
+     ("MAESTRA_TDC", "RIESGO", "NO_VACIO", None, 0, "ACC_NUM vacío (es la llave única: ninguno vacío)"),
      ("MAESTRA_TDC", "SDO_VDO", "NO_VACIO", None, 5, "Saldo PRIME vacío (la columna se corrió o cambió)"),
      ("MAESTRA_TDC", "SEGMENTO", "CATALOGO", "ESTATUS_TDC", 0, "Estatus que no está en el catálogo"),
      ("MAESTRA_TDC", "TRAMO", "CATALOGO", "TRAMO_TDC", 0, "Tramo que no está en el catálogo"),
@@ -517,7 +517,7 @@ VALIDACIONES = (
        ("MAESTRA_CONSUMO", "CUENTA", "DIGITOS", "1-20", 0, "Crédito con letras o de más de 20 dígitos (la llave única mide 20)"),
        ("MAESTRA_CONSUMO", "*", "ARCHIVO_IGUAL", None, 0, "Idéntico al último archivo bueno de otro día (el banco reenvió el anterior)"),
        ("MAESTRA_CONSUMO", "DES_PROD", "LLAVE_UNICA", None, 0, "Crédito CYBER repetido"),
-       ("MAESTRA_CONSUMO", "CUENTA", "NO_VACIO", None, 1, "Crédito vacío"),
+       ("MAESTRA_CONSUMO", "CUENTA", "NO_VACIO", None, 0, "Crédito vacío (es la llave única: ninguno vacío)"),
        ("MAESTRA_CONSUMO", "SDO_ACT", "NO_VACIO", None, 5, "Adeudo total vacío (la columna se corrió o cambió)"),
        ("MAESTRA_CONSUMO", "SEGMENTO", "CATALOGO", "ESTATUS_CONSUMO", 0, "Estatus que no está en el catálogo"),
        ("MAESTRA_CONSUMO", "TIPO", "CATALOGO", "CARTERA_CONSUMO", 0, "Cartera que no está en el catálogo"),
@@ -529,7 +529,7 @@ VALIDACIONES = (
        ("MAESTRA_HIPO", "CUENTA", "LLAVE_UNICA", None, 0, "Crédito repetido (es la llave única)"),
        ("MAESTRA_HIPO", "*", "ARCHIVO_IGUAL", None, 0, "Idéntico al último archivo bueno de otro día (el banco reenvió el anterior)"),
        ("MAESTRA_HIPO", "DES_PROD", "LLAVE_UNICA", None, 0, "Crédito CYBER repetido"),
-       ("MAESTRA_HIPO", "CUENTA", "NO_VACIO", None, 1, "Crédito vacío"),
+       ("MAESTRA_HIPO", "CUENTA", "NO_VACIO", None, 0, "Crédito vacío (es la llave única: ninguno vacío)"),
        ("MAESTRA_HIPO", "SDO_ACT", "NO_VACIO", None, 5, "Adeudo total vacío (la columna se corrió o cambió)"),
        ("MAESTRA_HIPO", "SEGMENTO", "CATALOGO", "TIPO_HIPO", 0, "Estatus que no está en el catálogo"),
        ("MAESTRA_HIPO", "PVS", "ENTERO", None, 0, "Días de mora que no son número")]
@@ -1045,6 +1045,9 @@ def sql_semilla(scb, dat):
                  f"INSERT INTO cfg.VALIDACION_DATO (CLIENTE, CODIGO, CAMPO, TIPO, VALOR, PCT_MAX, DESCRIPCION) VALUES ({cli}, {q(cod)}, {q(campo)}, {q(tipo_v)}, {q(valor)}, {pct}, {q(desc)});")
     L.append("/* 20/11: PRIME+4DIG ya no es llave (la llave es el riesgo); se apaga su regla de repetidos */")
     L.append(f"UPDATE cfg.VALIDACION_DATO SET ACTIVO = 0 WHERE CLIENTE = {cli} AND CODIGO = 'MAESTRA_TDC' AND CAMPO = 'PRIME4DIG' AND TIPO = 'LLAVE_UNICA' AND ACTIVO = 1;")
+    L.append("/* La llave única de las bases maestras no admite vacíos: las que tenían la tolerancia de fábrica (1 %) pasan a 0 */")
+    L.append(f"UPDATE cfg.VALIDACION_DATO SET PCT_MAX = 0 WHERE CLIENTE = {cli} AND TIPO = 'NO_VACIO' AND PCT_MAX = 1 "
+             f"AND ((CODIGO = 'MAESTRA_TDC' AND CAMPO = 'RIESGO') OR (CODIGO IN ('MAESTRA_CONSUMO', 'MAESTRA_HIPO') AND CAMPO = 'CUENTA'));")
     L.append("")
 
     L.append("/* Ladas válidas (19/11): copia inicial de PHNVAL de CYBER (tools/datos/PHNVAL.csv). Solo si cfg.PHNVAL está vacía:")

@@ -174,10 +174,17 @@ def main(destino):
     # Migración: CSV como los deja COPY TO … TYPE CSV de FoxPro (EXPORTAR_MIGRACION.prg):
     # encabezado en minúsculas, texto entre comillas sin espacios al final, fechas AAAA/MM/DD (SET DATE YMD, SET CENTURY ON).
     mig = destino / "migracion"
-    vfp(mig / "DAT.csv", ["folio", "cliente", "sub_cte", "nombre1", "cuenta", "cuenta2", "segmento2", "fe_asig", "sdo_act", "etiqueta1"], [
-        ["       100", "486", "NVA", "CLIENTE UNO", "20000001", "486-100", "CONSUMO", dt.date(2026, 10, 1), 1500.50, "MORA 1"],
-        ["       101", "486", "REA", "CLIENTE DOS", "20000002", "486-101", "TDC", dt.date(2026, 10, 2), 0, ""],
-        ["       102", "486", "NVA", "REPETIDA", "20000002", "486-102", "TDC", dt.date(2026, 10, 3), 0, ""],   # cuenta repetida: se omite
+    vfp(mig / "DAT.csv", ["folio", "cliente", "sub_cte", "nombre1", "cuenta", "cuenta2", "segmento2", "riesgo", "fe_asig", "sdo_act", "etiqueta1"], [
+        ["       100", "486", "NVA", "CLIENTE UNO", "20000001", "486-100", "CONSUMO", "20000001", dt.date(2026, 10, 1), 1500.50, "MORA 1"],
+        ["       101", "486", "REA", "CLIENTE DOS", "20000002", "486-101", "TDC", "20000002", dt.date(2026, 10, 2), 0, ""],
+    ])
+    # Llave mala: CUENTA repetida, TDC sin riesgo y riesgo repetido -> la migración no carga nada (50913)
+    vfp(destino / "migracion_llave" / "DAT.csv", ["folio", "cliente", "sub_cte", "cuenta", "cuenta2", "segmento2", "riesgo"], [
+        ["       200", "486", "NVA", "30000001", "486-200", "TDC", "R-DUP"],
+        ["       201", "486", "NVA", "30000002", "486-201", "TDC", "R-DUP"],
+        ["       202", "486", "NVA", "30000003", "486-202", "TDC", ""],
+        ["       203", "486", "NVA", "30000004", "486-203", "CONSUMO", "30000004"],
+        ["       204", "486", "NVA", "30000004", "486-204", "CONSUMO", "30000004"],
     ])
     vfp(mig / "TAB7.csv", ["folio"], [["        95"], ["       150"]])
     # Como historia.dbf: sin SUB_CTE (la primera asignación es NVA y las siguientes REA); fe_baja solo para probar si viniera
@@ -185,7 +192,12 @@ def main(destino):
         ["       160", "20000007", "R7", dt.date(2024, 5, 1), dt.date(2024, 9, 30), 1234.5, "5511112222", "CALLE 'LA FICTICIA', NO. 7", "uno@correo.com"],
         ["       150", "20000009", "R9B", dt.date(2023, 3, 1), None, None, None, None, None],   # reasignación (segunda asignación)
         ["        90", "20000009", "R9", dt.date(2019, 1, 1), dt.date(2019, 6, 1), None, None, None, None],
-        ["       100", "20000001", "R1", dt.date(2026, 10, 1), None, None, None, None, None]])  # periodo vigente: ya está en el DAT
+        ["       100", "20000001", "R1", dt.date(2026, 10, 1), None, None, None, None, None],   # periodo vigente: ya está en el DAT
+        # TDC (cuenta armada con letras): mismo riesgo en tres periodos, uno sin riesgo que se recupera, y otra cuenta sin riesgo
+        ["       120", "1234ABCD800101XYZ", "40001", dt.date(2021, 1, 1), None, None, None, None, None],
+        ["       130", "1234ABCD800101XYZ", "40001", dt.date(2024, 1, 1), None, None, None, None, None],   # el más reciente: reusa folio
+        ["       110", "1234ABCD800101XYZ", "", dt.date(2018, 1, 1), None, None, None, None, None],        # sin riesgo: toma 40001
+        ["       140", "9999ZZZZ800101XYZ", "", dt.date(2022, 1, 1), None, None, None, None, None]])       # sin riesgo y sin de dónde tomarlo
     vfp(mig / "PAGTOT.csv", ["ide", "grupo", "cuenta", "fe_pag", "mont", "segmento", "agen", "fe_reg", "tran"], [
         ["500", "1", "20000001", "10022026", "000000001000.00", "pbank", "SERTEC", "10032026", "PAGO"],
         ["500", "1", "20000001", "10022026", "000000001000.00", "pbank", "SERTEC", "10032026", "PAGO"],

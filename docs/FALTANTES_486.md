@@ -4,8 +4,7 @@ Lo que falta para cerrar el 486. Lo que ya está hecho no se lista aquí; su det
 
 ## Antes de migrar
 
-- [ ] **Riesgos duplicados en el DAT de FoxPro:** se corrigen en FoxPro y después se hace la migración.
-- [ ] **Cuentas TDC sin RIESGO:** al migrar se quedan con la llave de antes y no se reconocen en la siguiente base (salen como devolución y entran como nuevas). Revisar el resumen de `ops.sp_llave_riesgo_migrar` antes de aplicarlo.
+- [ ] **Riesgos vacíos, largos o duplicados en el DAT de FoxPro:** la migración no carga mientras existan (error 50913). Se corrigen en FoxPro con la lista que da la revisión (`@confirmar = 0`) y después se migra.
 - [ ] **Largo del ACC_NUM:** la llave mide 20. Si algún ACC_NUM real pasa de 20 dígitos o trae letras, la regla `DIGITOS` detiene la asignación; confirmar con una base real (prueba de lectura, `pruebas_entorno/05`).
 
 ## Instalación en CYBER (DBA)

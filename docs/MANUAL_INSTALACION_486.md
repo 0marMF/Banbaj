@@ -381,10 +381,11 @@ EXEC ops.sp_migrar_486 @carpeta = N'C:\MIGRA486\', @confirmar = 1;
 ```
 
 - Carga todo en una sola transacción: si algo falla, no queda nada a medias.
-- Si un destino ya tiene datos (por ejemplo, una prueba anterior), se detiene con un error 50910–50914. Para sobrescribir, agregar `@reemplazar = 1`.
+- Si un destino ya tiene datos (por ejemplo, una prueba anterior), se detiene con un error 50910–50912. Para sobrescribir, agregar `@reemplazar = 1`.
 - Para cargar solo una parte: `@solo = N'DAT,HISTORIA'` (destinos: DAT, HISTORIA, CONSECUTIVO, PAGOS, ETIQUETAS, EXCLUSIONES, LADA, PNC).
 - Las tablas temporales `stg.MIG_*` se borran al terminar, salga bien o mal.
-- Al final pasa lo cargado a la **llave por riesgo** (`ops.sp_llave_riesgo_migrar`): en TDC la llave deja de ser la cuenta armada (últimos 4 dígitos de PRIME+4DIG + RFC) y pasa a ser el ACC_NUM; la armada queda en `CTA_BANCO`, que es lo que sigue yendo a CYBER. Muestra cuántas cuentas cambiaron y cuántas se quedaron con la llave de antes (TDC sin RIESGO, con RIESGO de más de 20 caracteres o repetido). Esas no se van a reconocer en la siguiente base: revísalas.
+- Al final pasa lo cargado a la **llave por riesgo** (`ops.sp_llave_riesgo_migrar`): en TDC la llave deja de ser la cuenta armada (últimos 4 dígitos de PRIME+4DIG + RFC) y pasa a ser el ACC_NUM; la armada queda en `CTA_BANCO`, que es lo que sigue yendo a CYBER. Es parte de la migración, no un paso aparte.
+- Antes de cargar revisa la llave: si en el DAT hay una CUENTA vacía o repetida, o un riesgo TDC vacío, de más de 20 caracteres o repetido, no carga nada (error 50913); la revisión con `@confirmar = 0` lista esos casos para corregirlos en FoxPro. El campo REE (estructura, `U1ARCOD3`) viene del DAT de FoxPro tal cual y la primera actualización lo recalcula con las mismas reglas.
 
 La ETIQUETA6 (REE) no viene de FoxPro: al cargar se toma de CYBER (`U1EXT2`) con `ops.sp_etiqueta6_desde_cyber`. Si el servidor vinculado todavía no está, sale un aviso; córrelo a mano antes de la primera asignación (`EXEC ops.sp_etiqueta6_desde_cyber @confirmar = 1;`).
 
@@ -402,7 +403,7 @@ Revisar a ojo unas cuantas cuentas conocidas: saldo, folio, etiqueta y teléfono
 
 ```sql
 USE [BNABAJ_486];
-EXEC ops.sp_llave_riesgo_migrar;        -- después de migrar: todo en "SIN CAMBIO" o ya aplicado; lo que diga "se queda" hay que revisarlo
+SELECT COUNT(*) AS TDC_SIN_CTA_BANCO FROM dat.DAT_486 WHERE SEGMENTO2 = 'TDC' AND CTA_BANCO IS NULL;   -- = 0: todas pasaron a la llave por riesgo
 ```
 
 ### Paso 5. Limpiar
@@ -771,7 +772,7 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 
 - [ ] Base creada y scripts `sql/` corridos sin error
 - [ ] Pruebas de entorno (`pruebas_entorno/`) en OK y modo de prueba apagado (`CORREO_PRUEBA_PARA` vacío, `CYBER_SOLO_LECTURA = 0`)
-- [ ] Llave por riesgo aplicada (`EXEC ops.sp_llave_riesgo_migrar;` sin pendientes)
+- [ ] Llave por riesgo aplicada (ninguna cuenta TDC con `CTA_BANCO` vacío)
 - [ ] `01_configurar_servidor.sql`: OLE, xp\_cmdshell, Database Mail y correo de prueba recibido
 - [ ] 7-Zip instalado en el servidor y `RUTA_7ZIP` correcta
 - [ ] Cliente de Oracle y proveedor OraOLEDB instalados, con *Allow inprocess*
@@ -812,7 +813,8 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 | 50041–50045 | `cfg.sp_layout_cambiar` o `cfg.sp_catalogo_alta` con un archivo, campo o catálogo que no existe | Revisar los nombres en `cfg.v_LAYOUT` y `cfg.v_CATALOGO` |
 | 50300–50304 | Retroceso no permitido | Ver *Retroceso manual* |
 | 50900–50906 | A un CSV de migración le faltan columnas | Revisar la exportación de ese DBF |
-| 50910–50914 | El destino de la migración ya tiene datos | Agregar `@reemplazar = 1` si de verdad se quiere sobrescribir |
+| 50910–50912 | El destino de la migración ya tiene datos | Agregar `@reemplazar = 1` si de verdad se quiere sobrescribir |
+| 50913 | La llave (riesgo) del DAT de FoxPro viene vacía, larga o repetida | Revisar con `@confirmar = 0`, corregir en FoxPro y volver a exportar |
 | 50760–50762 | Las columnas de la remesa están mal configuradas | Revisar `CYBER_REMESA_TEL_COLUMNAS` (2 a 4 columnas) y `CYBER_REMESA_MAIL_COLUMNAS` (2 columnas): solo letras, números, `_` y comas |
 | 50763–50765 | Arribo pedido sobre una corrida que no es ASIG, con un tipo que no es CORREOS/TELEFONOS o dentro de una transacción abierta | Pasar el número de la asignación y correrlo fuera de `BEGIN TRAN` |
 | 50766–50767 | La remesa salió vacía | No se ejecuta para no inactivar todos los teléfonos o correos del 486. Revisar la asignación |

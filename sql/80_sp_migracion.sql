@@ -15,6 +15,9 @@ GO
    2. Revisar (no escribe nada):   EXEC ops.sp_migrar_486 @carpeta = N'C:\MIGRA486\';
    3. Cargar:                      EXEC ops.sp_migrar_486 @carpeta = N'C:\MIGRA486\', @confirmar = 1;
       Si los destinos ya tienen datos hay que pedir @reemplazar = 1.
+      La llave única es el riesgo: si en el DAT hay una CUENTA vacía o repetida, o un riesgo TDC vacío, de más de
+      20 caracteres o repetido, no se carga nada (error 50913). La revisión lista esos casos para corregirlos en FoxPro.
+      Al terminar, ops.sp_llave_riesgo_migrar pasa lo cargado a la llave por riesgo (en TDC, CTA_BANCO = la cuenta armada).
       @solo = N'DAT,HISTORIA,…' limita los destinos.
    4. Borrar los CSV de C:\MIGRA486 (traen datos de clientes).
 
@@ -95,7 +98,9 @@ BEGIN
 
     /* 2. Transformar a tablas temporales con la forma del destino */
     SELECT TOP (0) * INTO #d_dat FROM dat.DAT_486;
-    SELECT TOP (0) CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA INTO #d_hist FROM dat.HISTORIA_FOLIO;
+    SELECT TOP (0) CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA INTO #d_hist FROM dat.HISTORIA_FOLIO;
+    /* ORD_FECHA / ORD_FILA: fecha de asignación y renglón del archivo, solo para saber cuál periodo es el más reciente */
+    ALTER TABLE #d_hist ADD REUSA_FOLIO BIT NOT NULL DEFAULT 1, ORD_FECHA DATE NULL, ORD_FILA INT NULL;
     CREATE TABLE #d_cons (CLIENTE VARCHAR(10), ULTIMO_FOLIO INT);
     CREATE TABLE #d_pag (CLIENTE VARCHAR(10), CUENTA VARCHAR(25), FE_PAG DATE, IMPORTE DECIMAL(15,2), FE_REG DATE, ID_CORRIDA INT, ORIGEN VARCHAR(10));
     CREATE TABLE #d_eti (CLIENTE VARCHAR(10), TIPO VARCHAR(20), LLAVE VARCHAR(30), VALOR NVARCHAR(100));
@@ -103,6 +108,7 @@ BEGIN
     CREATE TABLE #d_exc (CLIENTE VARCHAR(10), TIPO VARCHAR(20), VALOR NVARCHAR(200), VALOR2 NVARCHAR(200), MOTIVO NVARCHAR(200), REQ VARCHAR(40),
                          ACTIVO BIT NOT NULL DEFAULT 1, FE_ALTA DATETIME2(0) NULL);
     CREATE TABLE #cuentas (C NVARCHAR(100) PRIMARY KEY);
+    CREATE TABLE #llave_mal (PROBLEMA NVARCHAR(100), SEGMENTO2 VARCHAR(20), CUENTA NVARCHAR(60), RIESGO NVARCHAR(60), FILAS INT);
 
     -- DAT
     IF EXISTS (SELECT 1 FROM @hay WHERE F = 'DAT')
@@ -128,8 +134,24 @@ BEGIN
         SELECT @sin_cuenta = SUM(CASE WHEN cfg.fn_texto(CUENTA) IS NULL THEN 1 ELSE 0 END),
                @repetidas = COUNT(cfg.fn_texto(CUENTA)) - COUNT(DISTINCT cfg.fn_texto(CUENTA))
         FROM stg.MIG_DAT;
-        IF @sin_cuenta > 0 INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'DAT: ', @sin_cuenta, N' registros sin CUENTA omitidos'));
-        IF @repetidas > 0 INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'DAT: ', @repetidas, N' registros con CUENTA repetida omitidos (se queda el primero)'));
+        /* Llave única = riesgo (en TDC el RIESGO; en Consumo e Hipotecario la CUENTA, que ya es el crédito).
+           No se omite ni se conserva ninguna llave mala: si hay alguna, la migración no carga (se corrige en FoxPro). */
+        INSERT INTO #llave_mal (PROBLEMA, FILAS) SELECT N'DAT sin CUENTA', @sin_cuenta WHERE @sin_cuenta > 0;
+        INSERT INTO #llave_mal (PROBLEMA, CUENTA, FILAS)
+        SELECT N'CUENTA repetida en DAT.csv', cfg.fn_enmascarar(cfg.fn_texto(CUENTA)), COUNT(*)
+        FROM stg.MIG_DAT WHERE cfg.fn_texto(CUENTA) IS NOT NULL
+        GROUP BY cfg.fn_texto(CUENTA) HAVING COUNT(*) > 1;
+        ;WITH k AS (SELECT CUENTA, SEGMENTO2, LTRIM(RTRIM(RIESGO)) AS R,
+                           CASE WHEN ISNULL(SEGMENTO2, '') = 'TDC' THEN NULLIF(LTRIM(RTRIM(RIESGO)), '') ELSE CUENTA END AS LLAVE
+                    FROM #d_dat)
+        INSERT INTO #llave_mal (PROBLEMA, SEGMENTO2, CUENTA, RIESGO, FILAS)
+        SELECT CASE WHEN LLAVE IS NULL THEN N'TDC sin RIESGO' ELSE N'TDC con RIESGO de más de 20 caracteres' END,
+               SEGMENTO2, cfg.fn_enmascarar(CUENTA), cfg.fn_enmascarar(R), 1
+        FROM k WHERE SEGMENTO2 = 'TDC' AND (LLAVE IS NULL OR LEN(LLAVE) > 20)
+        UNION ALL
+        SELECT N'Riesgo repetido (llave única)', STRING_AGG(CAST(ISNULL(SEGMENTO2, '') AS NVARCHAR(MAX)), N' y '), NULL, cfg.fn_enmascarar(LLAVE), COUNT(*)
+        FROM k WHERE LLAVE IS NOT NULL AND LEN(LLAVE) <= 20
+        GROUP BY LLAVE HAVING COUNT(*) > 1;
         INSERT INTO #aviso (TEXTO)
         SELECT CONCAT(N'DAT: columnas del archivo que no existen en dat.DAT_486 (se ignoran): ', STRING_AGG(c.name, N', '))
         FROM sys.columns c WHERE c.object_id = OBJECT_ID('stg.MIG_DAT') AND c.name <> 'FILA' AND COL_LENGTH('dat.DAT_486', c.name) IS NULL
@@ -137,9 +159,9 @@ BEGIN
         INSERT INTO #cuentas SELECT DISTINCT C FROM (SELECT CUENTA AS C FROM #d_dat UNION SELECT CUENTA2 FROM #d_dat) x WHERE C IS NOT NULL;
 
         -- HISTORIA: activas del DAT
-        INSERT INTO #d_hist (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA)
+        INSERT INTO #d_hist (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, ORD_FECHA)
         SELECT @cliente, d.CUENTA, TRY_CONVERT(INT, d.FOLIO), ISNULL(d.CUENTA2, CONCAT(@cliente, '-', TRY_CONVERT(INT, d.FOLIO))), d.SEGMENTO2, d.RIESGO,
-               CASE WHEN d.SUB_CTE IN ('NVA', 'REA') THEN d.SUB_CTE ELSE 'NVA' END, 'A', d.FE_ASIG, NULL, NULL
+               CASE WHEN d.SUB_CTE IN ('NVA', 'REA') THEN d.SUB_CTE ELSE 'NVA' END, 'A', d.FE_ASIG, NULL, NULL, d.FE_ASIG
         FROM #d_dat d WHERE TRY_CONVERT(INT, d.FOLIO) IS NOT NULL;
     END;
 
@@ -179,11 +201,11 @@ BEGIN
             u0 AS (SELECT *, ROW_NUMBER() OVER (PARTITION BY CUENTA, FOLIO, FE_ALTA ORDER BY FILA DESC) AS RN FROM h WHERE CUENTA IS NOT NULL AND FOLIO > 0),
             /* historia.dbf no trae SUB_CTE: la primera asignación de la cuenta es NVA y las siguientes son REA */
             u AS (SELECT *, COALESCE(SUB_CTE0, CASE WHEN ROW_NUMBER() OVER (PARTITION BY CUENTA, RN ORDER BY FE_ALTA, FILA) = 1 THEN ''NVA'' ELSE ''REA'' END) AS SUB_CTE FROM u0)
-            INSERT INTO #d_hist (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA)
+            INSERT INTO #d_hist (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA, ORD_FECHA, ORD_FILA)
             SELECT @cliente, u.CUENTA, u.FOLIO, ISNULL(u.CUENTA2, CONCAT(@cliente, ''-'', u.FOLIO)), u.SEGMENTO2, u.RIESGO,
                    CASE WHEN u.SUB_CTE IN (''NVA'', ''REA'') THEN u.SUB_CTE ELSE ''NVA'' END, ''B'',
-                   NULL, NULL,     -- decisión 03/11: las fechas de asignación, reasignación y retiro del histórico migrado quedan vacías
-                   ''MIGRACION (historia.dbf)'', u.DATOS
+                   NULL, NULL,     -- las fechas de asignación, reasignación y retiro del histórico migrado quedan vacías
+                   ''MIGRACION (historia.dbf)'', u.DATOS, u.FE_ALTA, u.FILA
             FROM u
             WHERE u.RN = 1
               /* el periodo vigente ya entró como activo desde el DAT */
@@ -194,6 +216,44 @@ BEGIN
         INSERT INTO #aviso (TEXTO) SELECT CONCAT(N'HISTORIA: ', @n, N' asignaciones anteriores quedan como baja en el histórico (de ', FILAS, N' renglones)') FROM #fuente WHERE FUENTE = 'HISTORIA';
         INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'HISTORIA: las fechas de asignación, reasignación y retiro de los periodos anteriores quedan vacías (', ISNULL(@h_alta, N'sin fecha'),
                                                   N' solo ordena NVA/REA) · se conservan: ', ISNULL(REPLACE(REPLACE(REPLACE(@h_json, N'cfg.fn_texto(', N''), N') AS ', N'='), N'[', N''), N'(nada)')));
+    END;
+
+    /* Llave por riesgo del histórico y folio a reutilizar. historia.dbf trae riesgos repetidos (un renglón por cada
+       asignación) y renglones sin riesgo; no se depura el DBF, se resuelve aquí:
+       - CTA_BANCO = la cuenta de FoxPro. TDC = SEGMENTO2 'TDC' o, en historia (sin SEGMENTO2), cuenta con letras (cuenta armada).
+       - TDC sin riesgo: se toma el de su cuenta armada en el DAT o en otro renglón de historia (el más reciente).
+       - Llave (CUENTA): en TDC el riesgo; en Consumo e Hipotecario la cuenta, que ya es el crédito.
+       - Por llave, solo el renglón más reciente reusa folio (el activo del DAT gana; luego fecha de asignación, folio y
+         renglón del archivo). Los demás se conservan con REUSA_FOLIO = 0 y nunca se usan para repartir folios. */
+    IF EXISTS (SELECT 1 FROM #d_hist)
+    BEGIN
+        DECLARE @h_recup INT, @h_sin INT, @h_ant INT;
+        UPDATE #d_hist SET CTA_BANCO = LEFT(CUENTA, 20), RIESGO = NULLIF(LTRIM(RTRIM(RIESGO)), '');
+        UPDATE h SET RIESGO = x.R
+        FROM #d_hist h
+        CROSS APPLY (SELECT TOP (1) c.R FROM (
+                         SELECT LTRIM(RTRIM(d.RIESGO)) AS R, 0 AS P, d.FE_ASIG AS F, 0 AS FI
+                         FROM #d_dat d WHERE d.CUENTA = h.CTA_BANCO AND NULLIF(LTRIM(RTRIM(d.RIESGO)), '') IS NOT NULL AND LEN(LTRIM(RTRIM(d.RIESGO))) <= 20
+                         UNION ALL
+                         SELECT o.RIESGO, 1, o.ORD_FECHA, o.ORD_FILA
+                         FROM #d_hist o WHERE o.CTA_BANCO = h.CTA_BANCO AND o.RIESGO IS NOT NULL AND LEN(o.RIESGO) <= 20) c
+                     ORDER BY c.P, c.F DESC, c.FI DESC) x
+        WHERE (h.RIESGO IS NULL OR LEN(h.RIESGO) > 20)
+          AND (h.SEGMENTO2 = 'TDC' OR (h.SEGMENTO2 IS NULL AND h.CTA_BANCO LIKE '%[A-Za-z]%'));
+        SET @h_recup = @@ROWCOUNT;
+        UPDATE #d_hist SET CUENTA = LEFT(RIESGO, 20)
+        WHERE RIESGO IS NOT NULL AND LEN(RIESGO) <= 20
+          AND (SEGMENTO2 = 'TDC' OR (SEGMENTO2 IS NULL AND CTA_BANCO LIKE '%[A-Za-z]%'));
+        SELECT @h_sin = COUNT(*) FROM #d_hist
+        WHERE (RIESGO IS NULL OR LEN(RIESGO) > 20) AND (SEGMENTO2 = 'TDC' OR (SEGMENTO2 IS NULL AND CTA_BANCO LIKE '%[A-Za-z]%'));
+        ;WITH r AS (SELECT REUSA_FOLIO, ROW_NUMBER() OVER (PARTITION BY CUENTA
+                                                           ORDER BY CASE WHEN ESTATUS = 'A' THEN 0 ELSE 1 END, ORD_FECHA DESC, FOLIO DESC, ORD_FILA DESC) AS RN
+                    FROM #d_hist)
+        UPDATE r SET REUSA_FOLIO = CASE WHEN RN = 1 THEN 1 ELSE 0 END;
+        SELECT @h_ant = COUNT(*) FROM #d_hist WHERE REUSA_FOLIO = 0;
+        INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'HISTORIA: ', @h_ant, N' periodos anteriores de un riesgo que ya tiene otro más reciente: se conservan, pero no se usan para repartir folios'));
+        IF @h_recup > 0 INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'HISTORIA: ', @h_recup, N' renglones TDC sin riesgo lo tomaron de su cuenta armada en el DAT o en otro renglón'));
+        IF @h_sin > 0 INSERT INTO #aviso (TEXTO) VALUES (CONCAT(N'HISTORIA: ', @h_sin, N' renglones TDC se quedan sin riesgo (llave = cuenta de FoxPro): si esa cuenta regresa, entra con folio nuevo'));
     END;
 
     -- PURGA (decisión 03/11): no se usa. No trae fecha de retiro y las fechas del histórico migrado quedan vacías;
@@ -349,11 +409,25 @@ BEGIN
         SELECT f.FUENTE, CASE WHEN f.FILAS < 0 THEN NULL ELSE f.FILAS END AS FILAS_LEIDAS FROM #fuente f ORDER BY f.FUENTE;
         SELECT DESTINO, TABLA, FILAS, FUENTES FROM #res ORDER BY ORDEN;
         SELECT TEXTO AS AVISO FROM #aviso ORDER BY ID;
-        PRINT 'Solo revisión: no se escribió nada. Ejecuta con @confirmar = 1 para cargar.';
+        IF EXISTS (SELECT 1 FROM #llave_mal)
+        BEGIN
+            SELECT PROBLEMA, SEGMENTO2, CUENTA, RIESGO, FILAS FROM #llave_mal ORDER BY PROBLEMA, RIESGO, CUENTA;
+            PRINT 'La llave (riesgo) viene vacía, larga o repetida (ver la lista): corrígelo en FoxPro y vuelve a exportar. Así no se puede cargar.';
+        END
+        ELSE
+            PRINT 'Solo revisión: no se escribió nada. Ejecuta con @confirmar = 1 para cargar.';
     END
     ELSE
     BEGIN
-        /* 4. Cargar en una sola transacción */
+        /* 4. Cargar en una sola transacción (antes, la llave debe estar limpia) */
+        IF EXISTS (SELECT 1 FROM #llave_mal)
+        BEGIN
+            SET @msg = (SELECT STRING_AGG(CAST(CONCAT(PROBLEMA, N': ', N) AS NVARCHAR(MAX)), N'; ')
+                        FROM (SELECT PROBLEMA, COUNT(*) AS N FROM #llave_mal GROUP BY PROBLEMA) x);
+            SET @msg = LEFT(CONCAT(N'No se cargó nada. La llave única (riesgo) viene mal: ', @msg,
+                                   N'. Corrígelo en FoxPro, vuelve a exportar y revisa con @confirmar = 0 para ver la lista.'), 2000);
+            THROW 50913, @msg, 1;
+        END;
         BEGIN TRANSACTION;
         IF EXISTS (SELECT 1 FROM @dest WHERE D = 'DAT') AND EXISTS (SELECT 1 FROM @hay WHERE F = 'DAT')
         BEGIN
@@ -365,8 +439,8 @@ BEGIN
         BEGIN
             IF @reemplazar = 0 AND EXISTS (SELECT 1 FROM dat.HISTORIA_FOLIO WHERE CLIENTE = @cliente) THROW 50911, 'dat.HISTORIA_FOLIO ya tiene registros; usa @reemplazar = 1. No se cargó nada.', 1;
             DELETE FROM dat.HISTORIA_FOLIO WHERE CLIENTE = @cliente;
-            INSERT INTO dat.HISTORIA_FOLIO (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA)
-            SELECT CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA FROM #d_hist;
+            INSERT INTO dat.HISTORIA_FOLIO (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, REUSA_FOLIO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA)
+            SELECT CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, REUSA_FOLIO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA FROM #d_hist;
         END;
         IF EXISTS (SELECT 1 FROM @dest WHERE D = 'CONSECUTIVO') AND EXISTS (SELECT 1 FROM #d_cons)
         BEGIN
@@ -391,7 +465,7 @@ BEGIN
             SELECT CLIENTE, TIPO, VALOR, VALOR2, MOTIVO, REQ, ACTIVO, ISNULL(FE_ALTA, SYSDATETIME()), @mig FROM #d_exc;
         END;
         COMMIT TRANSACTION;
-        /* 20/11: lo migrado trae la llave de FoxPro (en TDC la cuenta armada); pasa a la llave por riesgo */
+        /* Lo migrado trae la llave de FoxPro (en TDC la cuenta armada): pasa a la llave por riesgo (CTA_BANCO = la de antes) */
         IF EXISTS (SELECT 1 FROM @dest WHERE D IN ('DAT', 'HISTORIA'))
             EXEC ops.sp_llave_riesgo_migrar @cliente = @cliente, @confirmar = 1;
         /* 26/11: ETIQUETA6 arranca con lo que hoy tiene CYBER (U1EXT2): la primera asignación de un segmento no le quita el REE al otro */
@@ -428,19 +502,19 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Cambio de llave por riesgo (20/11). Desde esta versión la llave única del DAT y del histórico (CUENTA) es el
-   riesgo en todos los segmentos: con ella se reparten folios y se reconocen reasignadas y retiros. En Consumo e
-   Hipotecario ya lo era (CUENTA = crédito = RIESGO); en TDC era la cuenta armada (últimos 4 dígitos de
-   PRIME+4DIG + RFC), que ahora se guarda en CTA_BANCO y sigue yendo a CYBER (DMSSNUM, SCBPAG, etiquetas).
+   Llave por riesgo de lo migrado. La llave única del DAT y del histórico (CUENTA) es el riesgo en todos los
+   segmentos: con ella se reparten folios y se reconocen reasignadas y retiros. En Consumo e Hipotecario FoxPro
+   ya la tenía (CUENTA = crédito = RIESGO); en TDC era la cuenta armada (últimos 4 dígitos de PRIME+4DIG + RFC),
+   que se guarda en CTA_BANCO y sigue yendo a CYBER (DMSSNUM, SCBPAG, etiquetas).
 
-   Este procedimiento pasa a la llave nueva lo que ya está cargado (lo que tenga CTA_BANCO vacío):
-     - DAT: CTA_BANCO = la CUENTA de antes; en TDC, CUENTA = RIESGO.
+   Lo llama ops.sp_migrar_486 al terminar la carga; no es un paso aparte. Pasa a la llave por riesgo lo que tenga
+   CTA_BANCO vacío:
+     - DAT: CTA_BANCO = la CUENTA de FoxPro; en TDC, CUENTA = RIESGO.
      - Histórico: igual, renglón por renglón.
      - Último renglón de la base maestra (vistas): en Consumo e Hipotecario la llave era DES_PROD y pasa a RIESGO.
-   Una cuenta TDC sin RIESGO, con RIESGO de más de 20 caracteres o con un RIESGO que ya usa otra cuenta se queda
-   con su llave de antes (sale en el resumen): esa cuenta no se va a reconocer en la siguiente base.
-   Las corridas de antes ya no se pueden revertir (su respaldo trae la llave vieja): queda LLAVE_RIESGO_MIGRADA.
-   Se puede volver a correr: solo toma lo que falta. Lo llama ops.sp_migrar_486 al terminar.
+   La migración ya no carga un DAT con riesgo vacío, largo o repetido, así que todas las cuentas del DAT pasan.
+   El histórico migrado ya llega con la llave por riesgo y CTA_BANCO desde ops.sp_migrar_486 (aquí no se toca).
+   Si ya había corridas (no es una base nueva), esas no se pueden revertir: queda LLAVE_RIESGO_MIGRADA.
    EXEC ops.sp_llave_riesgo_migrar;                    -- revisa (no cambia nada)
    EXEC ops.sp_llave_riesgo_migrar @confirmar = 1;     -- aplica
    --------------------------------------------------------------------- */
@@ -518,13 +592,14 @@ BEGIN
         UPDATE b SET LLAVE = x.NUEVA
         FROM dat.BASE_MAESTRA_CUENTA b JOIN #bmc x ON x.CODIGO = b.CODIGO AND x.ANT = b.LLAVE
         WHERE b.CLIENTE = @cliente;
-        IF EXISTS (SELECT 1 FROM cfg.PARAMETRO WHERE CLIENTE = @cliente AND CLAVE = 'LLAVE_RIESGO_MIGRADA')
+        /* Base nueva (sin corridas): no hay respaldos con la llave de FoxPro que proteger */
+        IF @ult > 0 AND EXISTS (SELECT 1 FROM cfg.PARAMETRO WHERE CLIENTE = @cliente AND CLAVE = 'LLAVE_RIESGO_MIGRADA')
             UPDATE cfg.PARAMETRO SET VALOR = CAST(@ult AS VARCHAR(20)) WHERE CLIENTE = @cliente AND CLAVE = 'LLAVE_RIESGO_MIGRADA'
               AND ISNULL(TRY_CONVERT(INT, VALOR), 0) < @ult;
-        ELSE
+        ELSE IF @ult > 0
             INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION)
             VALUES (@cliente, 'LLAVE_RIESGO_MIGRADA', CAST(@ult AS VARCHAR(20)),
-                    N'Última corrida antes del cambio de llave por riesgo (20/11): esa y las anteriores ya no se pueden revertir. Lo escribe ops.sp_llave_riesgo_migrar');
+                    N'Última corrida antes de pasar a la llave por riesgo: esa y las anteriores ya no se pueden revertir. Lo escribe ops.sp_llave_riesgo_migrar');
     COMMIT TRANSACTION;
     IF @mostrar = 1
         SELECT 'APLICADO' AS RESULTADO,

@@ -130,7 +130,7 @@ BEGIN
     FROM stg.LAYOUT_486 l
     OUTER APPLY (SELECT TOP (1) d.SEGMENTO2 AS SEG FROM dat.DAT_486 d WHERE d.CUENTA = l.CUENTA) dd
     OUTER APPLY (SELECT TOP (1) h.SEGMENTO2 AS SEG FROM dat.HISTORIA_FOLIO h
-                 WHERE dd.SEG IS NULL AND h.CLIENTE = @cliente AND h.CUENTA = l.CUENTA ORDER BY h.FE_ALTA DESC, h.ID DESC) hh
+                 WHERE dd.SEG IS NULL AND h.CLIENTE = @cliente AND h.CUENTA = l.CUENTA ORDER BY h.REUSA_FOLIO DESC, h.FE_ALTA DESC, h.ID DESC) hh
     CROSS APPLY (SELECT ISNULL(dd.SEG, hh.SEG) AS SEG) x
     WHERE l.ID_CORRIDA = @id_corrida AND x.SEG IS NOT NULL AND x.SEG <> l.SEGMENTO2;
 
@@ -295,7 +295,7 @@ GO
 
 /* ---------------------------------------------------------------------
    Alta de cuentas nuevas.
-   REA: la cuenta tuvo folio antes (dat.HISTORIA_FOLIO) -> se reutiliza.
+   REA: la cuenta tuvo folio antes (dat.HISTORIA_FOLIO con REUSA_FOLIO = 1) -> se reutiliza.
    NVA: folio consecutivo de dat.FOLIO_CONSECUTIVO, con bloqueo para que dos
         corridas no repartan el mismo folio.
    --------------------------------------------------------------------- */
@@ -319,7 +319,7 @@ BEGIN
     UPDATE l SET l.FOLIO = CAST(h.FOLIO AS VARCHAR(10)), l.SUB_CTE = 'REA'
     FROM stg.LAYOUT_486 l
     CROSS APPLY (SELECT TOP (1) FOLIO FROM dat.HISTORIA_FOLIO h
-                 WHERE h.CLIENTE = @cliente AND h.CUENTA = l.CUENTA
+                 WHERE h.CLIENTE = @cliente AND h.CUENTA = l.CUENTA AND h.REUSA_FOLIO = 1   -- periodos anteriores del mismo riesgo: no
                  ORDER BY h.FE_ALTA DESC, h.ID DESC) h
     WHERE l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 0;
     SET @rea = @@ROWCOUNT;
