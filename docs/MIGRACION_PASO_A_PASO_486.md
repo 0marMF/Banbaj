@@ -96,7 +96,7 @@ No escribe nada. Regresa tres resultados:
 | `HISTORIA: n asignaciones anteriores quedan como baja…` | Cuántos periodos anteriores entran al histórico | Debe ser cercano a los renglones de historia.dbf |
 | `HISTORIA: n periodos anteriores de un riesgo que ya tiene otro más reciente…` | historia.dbf trae el mismo riesgo varias veces. Solo el periodo más reciente (o la cuenta activa del DAT) da el folio si la cuenta regresa; los demás se conservan con `REUSA_FOLIO = 0` | Nada, es informativo |
 | `HISTORIA: n renglones TDC sin riesgo lo tomaron de su cuenta armada…` | Renglones sin riesgo que lo recuperaron de la misma cuenta armada en el DAT o en otro renglón de historia | Nada |
-| `HISTORIA: n renglones TDC se quedan sin riesgo…` | No hay de dónde tomar su riesgo. Si esa cuenta regresa, entra con folio nuevo | Revisar si son muchos |
+| `HISTORIA: n renglones TDC se quedan sin riesgo…` | No hay de dónde tomar su riesgo. Si esa cuenta regresa, entra con folio nuevo. historia.dbf no trae segmento: un renglón cuenta como TDC si su cuenta trae letras (la cuenta armada lleva el RFC) | Revisar si son muchos |
 | `HISTORIA: las fechas de asignación, reasignación y retiro de los periodos anteriores quedan vacías … se conservan: …` | Los periodos anteriores entran sin fechas; se llenan con las corridas de Banbaj | Revisar que salgan saldos, teléfonos y dirección |
 | `PURGA: no se usa…` | La purga no aporta nada a la migración | Nada |
 | `CONSECUTIVO: TAB7 (x) es menor que el folio más alto usado (y)` | El último folio de TAB7 está atrasado | Se toma el más alto; nada que hacer |

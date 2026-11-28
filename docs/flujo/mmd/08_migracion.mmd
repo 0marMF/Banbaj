@@ -2,9 +2,11 @@ flowchart LR
     F["Visual FoxPro<br/>EXPORTAR_MIGRACION.prg"] -- "12 CSV sin comillas dobles<br/>C:\MIGRA486\" --> M["ops.sp_migrar_486<br/>@confirmar = 0: solo revisa"]
     M --> L["ops.sp_mig_leer<br/>BULK INSERT → stg.MIG_*"]
     L --> V["Avisos y conteos"]
-    V --> C{"@confirmar = 1"}
+    V --> K{"Llave (riesgo)<br/>vacía o repetida?"}
+    K -- "sí: 50913, no carga" --> X["Corregir en FoxPro"]
+    K -- "no" --> C{"@confirmar = 1"}
     C --> T1[("dat.DAT_486")]
-    C --> T2[("dat.HISTORIA_FOLIO<br/>activas del DAT + periodos anteriores<br/>sin fechas")]
+    C --> T2[("dat.HISTORIA_FOLIO<br/>llave por riesgo; un folio a reusar por riesgo<br/>periodos anteriores con REUSA_FOLIO = 0")]
     C --> T3[("dat.FOLIO_CONSECUTIVO")]
     C --> T4[("dat.PAGO_ARRIBADO")]
     C --> T5[("cfg.ETIQUETA")]

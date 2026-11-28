@@ -701,7 +701,7 @@ Si una corrida falla a la mitad, el `CATCH` del proceso hace esto:
 2. Llama `ops.sp_retroceso_automatico`, que la revierte sola.
 3. La corrida conserva su estatus ERROR (o CANCELADA) y queda marcada con `REVERTIDA_AUTO = 1`. Así el job no la reintenta en bucle.
 
-Si el retroceso también falla, queda anotado en la bitácora como `RETROCESO AUTOMATICO` con estatus ERROR, y hay que revertir a mano.
+Si el retroceso también falla, queda anotado en la bitácora como `RETROCESO AUTOMATICO` con estatus ERROR y llega un `HALLAZGO_486` al equipo de asignaciones con los comandos para revisarlo. El DAT puede estar a medias: no correr otro proceso hasta revertir a mano.
 
 Para **reintentar** después de corregir la causa (archivo mal formado, parámetro, etc.), correr el proceso a mano:
 
@@ -711,6 +711,10 @@ EXEC ops.sp_asignacion_486 @fecha = '2026-11-03';      -- o ops.sp_actualizacion
 ```
 
 Para apagar el retroceso automático: `RETROCESO_AUTOMATICO = 0`.
+
+### Una corrida a la vez
+
+La asignación, la actualización, el retiro por solicitud y el etiquetado modifican el DAT, así que nunca corren al mismo tiempo. Si uno está en proceso, el otro no arranca (error 50012) y no deja corrida; el job lo vuelve a intentar en su siguiente vuelta. Si una corrida se quedó colgada en EN\_PROCESO (por ejemplo, se reinició el servidor), cerrarla con `EXEC ops.sp_corrida_finalizar <id>, 'ERROR', N'Se quedó colgada';`.
 
 ### Retroceso manual
 
@@ -727,6 +731,7 @@ Reglas:
 - Solo se puede revertir la corrida más reciente sin revertir. Para ir más atrás, revertir de la más nueva a la más vieja (error 50304).
 - Las corridas revertidas automáticamente no estorban.
 - Una corrida en proceso no se revierte (50302).
+- Mientras otra corrida modifica el DAT, no se revierte nada (50306).
 - Sin respaldo, porque es más vieja que las 15 que se conservan, tampoco (50303).
 - Después de revertir una ACT o una ASIG, el job la vuelve a correr en su siguiente vuelta si los archivos siguen ahí.
 
@@ -811,7 +816,8 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 | 50040 | Una validación canceló la corrida | El mensaje dice cuál. Corregir el archivo y correr el proceso a mano |
 | 50025 (llega `VALIDACION_ENTRADA_486`) | La entrada no pasó la validación: falta un encabezado, un valor no está en el catálogo o una regla de datos superó su tolerancia. La corrida queda CANCELADA y el DAT no cambió | Seguir el correo: `cfg.sp_layout_cambiar`, `cfg.sp_catalogo_alta`, ajustar `cfg.VALIDACION_DATO` o pedir el archivo corregido; luego `EXEC ops.sp_asignacion_486 @fecha = '…';` o `ops.sp_actualizacion_486`. Detalle: *Flujo y diagramas*, 09 |
 | 50041–50045 | `cfg.sp_layout_cambiar` o `cfg.sp_catalogo_alta` con un archivo, campo o catálogo que no existe | Revisar los nombres en `cfg.v_LAYOUT` y `cfg.v_CATALOGO` |
-| 50300–50304 | Retroceso no permitido | Ver *Retroceso manual* |
+| 50010–50012 | Ya hay una corrida en proceso: del mismo proceso (50010) o de otro que modifica el DAT (50012); 50011 = otra sesión estaba abriendo una corrida | Esperar a que termine. Si se quedó colgada, ver *Una corrida a la vez* |
+| 50300–50306 | Retroceso no permitido | Ver *Retroceso manual* |
 | 50900–50906 | A un CSV de migración le faltan columnas | Revisar la exportación de ese DBF |
 | 50910–50912 | El destino de la migración ya tiene datos | Agregar `@reemplazar = 1` si de verdad se quiere sobrescribir |
 | 50913 | La llave (riesgo) del DAT de FoxPro viene vacía, larga o repetida | Revisar con `@confirmar = 0`, corregir en FoxPro y volver a exportar |

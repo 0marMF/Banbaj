@@ -418,7 +418,8 @@ Se mandan con `mail.sp_enviar` usando plantillas de `mail.PLANTILLA` y listas de
 
 - Antes de tocar el DAT, cada corrida guarda una foto completa del DAT y el último folio. Se conservan las últimas 15 (`RESPALDOS_A_CONSERVAR`).
 - De cada base maestra se guardan dos versiones por segmento: la vigente y la anterior (`dat.v_BASE_VIGENTE`).
-- **Retroceso automático:** si una corrida falla, se revierte sola y queda marcada (`REVERTIDA_AUTO = 1`) conservando su estatus de error, para que el job no la reintente en bucle.
+- **Retroceso automático:** si una corrida falla, se revierte sola y queda marcada (`REVERTIDA_AUTO = 1`) conservando su estatus de error, para que el job no la reintente en bucle. Si el retroceso no se puede hacer, llega un `HALLAZGO_486`.
+- **Una corrida a la vez:** la asignación, la actualización, el retiro por solicitud y el etiquetado no corren al mismo tiempo, porque todos modifican el DAT y un retroceso borraría lo que hizo el otro.
 - **Retroceso manual:** `ops.sp_revertir_corrida @id, @confirmar = 1` regresa el DAT, el histórico, los pagos, el consecutivo y la base maestra vigente. Solo la corrida más reciente.
 - Lo que ya se arribó a CYBER no se revierte.
 
