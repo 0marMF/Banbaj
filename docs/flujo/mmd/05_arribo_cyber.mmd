@@ -17,7 +17,7 @@ flowchart TD
     B2 --> TQ{"¿Hay teléfonos nuevos?"}
     TQ -- sí --> T4["Se escribe el SCBTEL (solo nuevos)<br/>ARCHIVOS_LISTOS_486: ya pueden subir el SCBTEL"]
     TQ -- no --> SB
-    B2 --> C1["Depuración de correos<br/>correos nuevos → bandera 416 → remesa → JSP_CORREOS_486"]
+    B2 --> C1["Depuración de correos<br/>correos nuevos → bandera 416 → remesa → JSP_CORREOS_486_BANBAJ"]
     T4 --> U2(["Asignaciones sube el SCBTEL<br/>(da de alta activos los nuevos)"])
     U2 --> G{"¿Ya están en PHONE_G1 los teléfonos<br/>nuevos? (≥ 95 %)"}
     G -- no --> GW["ESPERANDO SCBTEL"]
