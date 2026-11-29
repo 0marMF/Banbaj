@@ -814,6 +814,32 @@ Para revisar en cualquier momento lo que suele fallar sin avisar, abre `sql/inst
 
 Con `@escribir = 0` no escribe nada en disco; con `@cyber = 0` no consulta CYBER. Los demás bloques del script son consultas de detalle por tema (archivos generados, correo, jobs, bitácora, teléfonos). Nada toca el DAT, escribe en CYBER ni manda correos.
 
+Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para corregirlo. Los errores de conexión y de carpetas se traducen a la causa. Los más comunes:
+
+| Lo que marca | Causa | Qué hacer |
+| --- | --- | --- |
+| SQL Server Agent detenido | El servicio no está iniciado | Administrador de configuración de SQL Server → SQL Server Agent → Iniciar, y modo de inicio Automático |
+| Opción Ole Automation / xp_cmdshell / Database Mail XPs en 0 | No se activó en el servidor | `EXEC sp_configure 'show advanced options', 1; RECONFIGURE; EXEC sp_configure '<opción>', 1; RECONFIGURE;` |
+| Credencial no capturada o no se puede descifrar | Falta capturarla, o la base se restauró en otro servidor | `INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES (…);` y volver a correr `cfg.sp_cyber_conectar` / `cfg.sp_telbaj_conectar` |
+| ORA-12504 / ORA-12514 | El origen de Oracle no trae el servicio | `CYBER_ORACLE_ORIGEN` = `host:1521/SERVICIO` y `EXEC cfg.sp_cyber_conectar;` |
+| ORA-12541 / ORA-12170 | No se llega al puerto de Oracle | IP y puerto del origen; firewall al 1521 |
+| ORA-01017 / ORA-28000 / ORA-28001 | Contraseña mal, cuenta bloqueada o contraseña expirada | Recapturar `CYBER_ORACLE` o pedir al DBA que desbloquee o cambie la contraseña |
+| ORA-00942 / ORA-01031 | Falta permiso o la tabla o el store no existe | GRANT del DBA (ver *Permisos en CYBER para el arribo automático*) |
+| Proveedor de Oracle (OraOLEDB) | Falta el cliente de Oracle o *Permitir en proceso* | Ver *Proveedor de Oracle* |
+| Proveedor no registrado (MSOLEDBSQL) | El servidor no tiene ese proveedor | `TELBAJ_PROVEEDOR` = `SQLNCLI11` (o instalar MSOLEDBSQL) y `EXEC cfg.sp_telbaj_conectar;` |
+| Login failed en 192.168.50.53 | El SQL Server de CYBER rechaza el usuario | Capturar `CYBER_SQL` o dar acceso a la cuenta del servicio; `EXEC cfg.sp_telbaj_conectar;` |
+| Error de red con 192.168.50.53 | No se llega al puerto 1433 | `TELBAJ_ORIGEN` y firewall |
+| No se pudo escribir en una carpeta (permiso denegado) | La cuenta del servicio no tiene permiso | Propiedades → Seguridad (y Compartir) → Modificar para la cuenta del renglón *Cuenta del servicio* |
+| Ruta no encontrada | Se usó `Q:` o la carpeta compartida no existe | Ruta de red completa `\\192.168.50.13\q\…` |
+| 7-Zip no instalado o ZIP no terminó bien | Falta 7-Zip, ruta mal o sin permiso en `CARPETA_ZIP` | Instalar 7-Zip o corregir `RUTA_7ZIP`; Modificar en `CARPETA_ZIP` |
+| Perfil de Database Mail no existe | Falta configurar el correo | `sql/instalacion/01_configurar_servidor.sql` |
+| Correos fallidos | SMTP, puerto o relay | `msdb.dbo.sysmail_event_log`; pedir a sistemas que el SMTP acepte a este servidor |
+| Lista sin destinatarios | Nadie recibe esos correos | `EXEC mail.sp_destinatario_alta '<lista>', 'nombre@sertecdf.mx';` |
+| Job no existe o deshabilitado | No se instaló o lo apagó el modo de prueba | `sql/instalacion/02_crear_job_486.sql` o `pruebas_entorno/08` |
+| Corrida en proceso de hace más de 2 horas | Se quedó colgada y bloquea a las demás | `EXEC ops.sp_corrida_finalizar <id>, 'ERROR', N'Se quedó colgada';` |
+| Plan de numeración vacío | No se ha leído `CAT_PNM` | `EXEC ops.sp_telefonos_refrescar_cyber;` |
+| Stores que usa Banbaj no son los nuevos | Se repusieron valores viejos | Poner `CYBER_PROC_CORREOS` y `CYBER_PROC_TELEFONOS` en los stores `_BANBAJ` |
+
 ### Solución de problemas
 
 | Error | Qué significa | Qué hacer |

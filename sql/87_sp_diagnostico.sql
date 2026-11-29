@@ -19,6 +19,51 @@ GO
    CARPETA_ZIP, arma _diagnostico_banbaj.zip con 7-Zip y borra los tres al final.
    No toca el DAT, no escribe en CYBER y no manda correos.
    ===================================================================== */
+/* Traduce un mensaje de error común a qué hacer (lo usa ops.sp_diagnostico) */
+CREATE OR ALTER FUNCTION ops.fn_diagnostico_ayuda (@e NVARCHAR(4000))
+RETURNS NVARCHAR(1000)
+AS
+BEGIN
+    RETURN CASE
+        WHEN @e LIKE N'%ORA-12504%' OR @e LIKE N'%ORA-12514%' OR @e LIKE N'%ORA-12505%'
+            THEN N'Oracle no reconoce el servicio: pon CYBER_ORACLE_ORIGEN como host:1521/SERVICIO (el servicio sale del tnsnames.ora o del DBA con lsnrctl status) y corre EXEC cfg.sp_cyber_conectar;'
+        WHEN @e LIKE N'%ORA-12541%' OR @e LIKE N'%ORA-12170%' OR @e LIKE N'%ORA-12543%' OR @e LIKE N'%ORA-12545%'
+            THEN N'No se llega a Oracle: revisa la IP y el puerto de CYBER_ORACLE_ORIGEN y que el firewall deje pasar al puerto 1521 desde este servidor.'
+        WHEN @e LIKE N'%ORA-01017%'
+            THEN N'Usuario o contraseña de Oracle incorrectos: vuelve a capturar CYBER_ORACLE (INSERT INTO cfg.CAPTURA_CREDENCIAL …) y corre EXEC cfg.sp_cyber_conectar;'
+        WHEN @e LIKE N'%ORA-28000%' THEN N'La cuenta de Oracle está bloqueada: pide al DBA que la desbloquee.'
+        WHEN @e LIKE N'%ORA-28001%' THEN N'La contraseña de Oracle expiró: cámbiala con el DBA, vuelve a capturar CYBER_ORACLE y corre EXEC cfg.sp_cyber_conectar;'
+        WHEN @e LIKE N'%ORA-00942%' OR @e LIKE N'%ORA-01031%' OR @e LIKE N'%ORA-04043%'
+            THEN N'La tabla o el store no existe o el usuario de CYBER_ORACLE no tiene permiso: el DBA da el GRANT (lista en el manual, Permisos en CYBER para el arribo automático).'
+        WHEN @e LIKE N'%OraOLEDB%' OR (@e LIKE N'%7302%' AND @e LIKE N'%Oracle%')
+            THEN N'Proveedor de Oracle: instala el cliente de Oracle (OraOLEDB) en el servidor y en SSMS marca Permitir en proceso en Servidores vinculados > Proveedores > OraOLEDB.Oracle.'
+        WHEN @e LIKE N'%MSOLEDBSQL%' OR @e LIKE N'%SQLNCLI%' OR @e LIKE N'%not registered%' OR @e LIKE N'%no está registrado%'
+            THEN N'El proveedor del servidor vinculado no está instalado: pon UPDATE cfg.PARAMETRO SET VALOR = N''SQLNCLI11'' WHERE CLIENTE = ''486'' AND CLAVE = ''TELBAJ_PROVEEDOR''; (o instala MSOLEDBSQL) y corre EXEC cfg.sp_telbaj_conectar;'
+        WHEN @e LIKE N'%Login failed%' OR @e LIKE N'%Error de inicio de sesión%' OR @e LIKE N'%inicio de sesión%'
+            THEN N'El SQL Server de CYBER rechazó el usuario: captura la credencial CYBER_SQL (usuario de SQL Server con SELECT en telbaj, telbaj1, TENOVA1 y CAT_PNM) o da acceso a la cuenta del servicio, y corre EXEC cfg.sp_telbaj_conectar;'
+        WHEN @e LIKE N'%network-related%' OR @e LIKE N'%relacionado con la red%' OR @e LIKE N'%Named Pipes%' OR @e LIKE N'%TCP Provider%'
+          OR @e LIKE N'%Proveedor TCP%' OR @e LIKE N'%timeout%' OR @e LIKE N'%tiempo de espera%'
+            THEN N'No se llega al SQL Server de CYBER: revisa la dirección (TELBAJ_ORIGEN o el nombre del vínculo) y que el firewall deje pasar al puerto 1433.'
+        WHEN @e LIKE N'%Invalid object name%' OR @e LIKE N'%nombre de objeto%'
+            THEN N'La tabla no existe en el SQL Server de CYBER: revisa PNM_TABLA y TELBAJ_TABLAS (base.esquema.tabla).'
+        WHEN @e LIKE N'%DATA ACCESS%' OR @e LIKE N'%acceso a datos%'
+            THEN N'El servidor vinculado no tiene acceso a datos: vuelve a crearlo con EXEC cfg.sp_cyber_conectar; o EXEC cfg.sp_telbaj_conectar;'
+        WHEN @e LIKE N'%RPC%' THEN N'El servidor vinculado no tiene rpc out: vuelve a crearlo con EXEC cfg.sp_cyber_conectar; o EXEC cfg.sp_telbaj_conectar;'
+        WHEN @e LIKE N'%MSDTC%' OR @e LIKE N'%distributed transaction%' OR @e LIKE N'%transacción distribuida%'
+            THEN N'Pidió transacción distribuida: vuelve a crear el vínculo (lo deja con remote proc transaction promotion = false).'
+        WHEN @e LIKE N'%0x800A0046%' OR @e LIKE N'%Permission denied%' OR @e LIKE N'%Permiso denegado%' OR @e LIKE N'%Acceso denegado%' OR @e LIKE N'%Access is denied%'
+            THEN N'Sin permiso de escritura: en la carpeta, Propiedades > Seguridad (y Compartir si es de red), da Modificar a la cuenta del servicio de SQL Server (renglón Cuenta del servicio).'
+        WHEN @e LIKE N'%0x800A004C%' OR @e LIKE N'%Path not found%' OR @e LIKE N'%No se encontró la ruta%' OR @e LIKE N'%0x800A0044%'
+            THEN N'La ruta no existe para la cuenta del servicio: usa la ruta de red completa (\\192.168.50.13\q\…), no Q:, y revisa que la carpeta compartida exista.'
+        WHEN @e LIKE N'%0x80042732%' THEN N'Versión vieja de la exportación: vuelve a correr sql/52_sp_exportar.sql.'
+        WHEN @e LIKE N'%Ole Automation%' OR @e LIKE N'%sp_OACreate%'
+            THEN N'Activa Ole Automation: EXEC sp_configure ''show advanced options'', 1; RECONFIGURE; EXEC sp_configure ''Ole Automation Procedures'', 1; RECONFIGURE;'
+        WHEN @e LIKE N'%xp_cmdshell%'
+            THEN N'Activa xp_cmdshell: EXEC sp_configure ''show advanced options'', 1; RECONFIGURE; EXEC sp_configure ''xp_cmdshell'', 1; RECONFIGURE;'
+        ELSE N'' END;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE ops.sp_diagnostico
     @escribir BIT         = 1,
     @cyber    BIT         = 1,
@@ -36,10 +81,10 @@ BEGIN
     BEGIN TRY
         SELECT @v = MAX(CASE WHEN servicename LIKE N'SQL Server Agent%' THEN status_desc END) FROM sys.dm_server_services;
         INSERT INTO #r VALUES (N'Servidor', N'SQL Server Agent (corre el job)', IIF(@v = N'Running', 'OK', 'FALLA'), @v,
-                               IIF(@v = N'Running', NULL, N'Iniciar el servicio SQL Server Agent y dejarlo en automático: sin él no corre el job.'));
+                               IIF(@v = N'Running', NULL, N'Sin él no corre el job. En el servidor: Administrador de configuración de SQL Server > Servicios de SQL Server > SQL Server Agent > Iniciar; en Propiedades > Servicio, Modo de inicio = Automático (o en services.msc).'));
         SELECT @v = MAX(CASE WHEN servicename LIKE N'SQL Server (%' THEN service_account END) FROM sys.dm_server_services;
         INSERT INTO #r VALUES (N'Servidor', N'Cuenta del servicio de SQL Server (la que escribe archivos y entra a Q:)', 'OK', @v,
-                               N'Esa cuenta necesita permiso de escritura en las carpetas de salida, MIS y ZIP, y de lectura en las de entrada.');
+                               N'Esa cuenta necesita Modificar en las carpetas de salida, MIS y ZIP y Lectura en las de entrada (Propiedades > Seguridad y Compartir de cada carpeta). Si es una cuenta virtual (NT Service\…), en red se ve como la cuenta de equipo DOMINIO\SERVIDOR$.');
     END TRY
     BEGIN CATCH
         INSERT INTO #r VALUES (N'Servidor', N'Servicios de SQL Server', 'AVISO', NULL, N'Sin permiso VIEW SERVER STATE para revisarlos; córrelo con un usuario administrador.');
@@ -56,8 +101,9 @@ BEGIN
            CASE WHEN c.SISTEMA IS NOT NULL THEN 'OK' WHEN s.OBLIGATORIA = 1 THEN 'FALLA' ELSE 'AVISO' END,
            IIF(c.SISTEMA IS NULL, N'no capturada', N'capturada'),
            IIF(c.SISTEMA IS NULL, CONCAT(N'INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES (''', s.SISTEMA, N''', N''usuario'', N''contraseña'');', s.SIN), NULL)
-    FROM (VALUES ('CYBER_ORACLE', N' (Oracle de CYBER)', 1, N''), ('ZIP_RETIROS', N' (contraseña del ZIP de retiros)', 1, N''),
-                 ('CYBER_SQL', N' (SQL Server de CYBER, opcional)', 0, N' Sin ella el vínculo entra con la cuenta de Windows.')) s(SISTEMA, NOTA, OBLIGATORIA, SIN)
+    FROM (VALUES ('CYBER_ORACLE', N' (Oracle de CYBER)', 1, N' Después: EXEC cfg.sp_cyber_conectar;'),
+                 ('ZIP_RETIROS', N' (contraseña del ZIP de retiros)', 1, N' El usuario puede ser zip; la contraseña acepta {MM} y {AAAA} (ej. *Bajio{MM}{AAAA}).'),
+                 ('CYBER_SQL', N' (SQL Server de CYBER, opcional)', 0, N' Sin ella el vínculo entra con la cuenta de Windows del servicio. Después: EXEC cfg.sp_telbaj_conectar;')) s(SISTEMA, NOTA, OBLIGATORIA, SIN)
     LEFT JOIN cfg.CREDENCIAL c ON c.SISTEMA = s.SISTEMA;
     DECLARE @u NVARCHAR(128), @k NVARCHAR(256);
     BEGIN TRY
@@ -69,16 +115,16 @@ BEGIN
     END TRY
     BEGIN CATCH
         INSERT INTO #r VALUES (N'Credenciales', N'Las contraseñas se pueden descifrar en este servidor', 'FALLA', NULL,
-                               N'Pasa si la base se restauró en otro servidor: volver a capturar las credenciales.');
+                               N'Pasa si la base se restauró en otro servidor. Vuelve a capturar cada credencial con INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES (…); (reemplaza la anterior) y corre EXEC cfg.sp_cyber_conectar; y EXEC cfg.sp_telbaj_conectar;');
     END CATCH;
     SET @v = cfg.fn_param(@cliente, 'CYBER_ORACLE_ORIGEN');
     INSERT INTO #r VALUES (N'Credenciales', N'CYBER_ORACLE_ORIGEN con puerto y servicio', IIF(@v LIKE N'%:%/%' OR (@v NOT LIKE N'%[0-9].[0-9]%' AND NULLIF(@v, N'') IS NOT NULL), 'OK', 'FALLA'),
-                           NULLIF(@v, N''), IIF(@v LIKE N'%:%/%', NULL, N'Debe ser host:puerto/servicio (ej. 192.168.90.10:1521/NOMBRE_SERVICIO). Se borra al volver a correr la semilla.'));
+                           NULLIF(@v, N''), IIF(@v LIKE N'%:%/%', NULL, N'UPDATE cfg.PARAMETRO SET VALOR = N''192.168.90.10:1521/NOMBRE_SERVICIO'' WHERE CLIENTE = ''486'' AND CLAVE = ''CYBER_ORACLE_ORIGEN''; y EXEC cfg.sp_cyber_conectar; (el servicio sale del tnsnames.ora o del DBA). Se borra al volver a correr la semilla.'));
 
     /* ---------------- 3. Conexiones ---------------- */
     SET @srv = ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), N''), N'CYBER');
     IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
-        INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Servidor vinculado ', @srv, N' (Oracle de CYBER)'), 'FALLA', N'no existe', N'EXEC cfg.sp_cyber_conectar;');
+        INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Servidor vinculado ', @srv, N' (Oracle de CYBER)'), 'FALLA', N'no existe', N'Primero captura CYBER_ORACLE y pon CYBER_ORACLE_ORIGEN (renglones de arriba); luego EXEC cfg.sp_cyber_conectar;');
     ELSE IF @cyber = 1
     BEGIN
         DECLARE @c TABLE (ORDEN INT IDENTITY(1,1), REVISION NVARCHAR(200), Q NVARCHAR(2000), MINIMO BIGINT, QUE NVARCHAR(400));
@@ -101,7 +147,7 @@ BEGIN
                 INSERT INTO #r VALUES (N'Conexiones', @rev, IIF(@n >= @min, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)), IIF(@n >= @min, NULL, @que));
             END TRY
             BEGIN CATCH
-                INSERT INTO #r VALUES (N'Conexiones', @rev, 'FALLA', NULL, LEFT(CONCAT(ERROR_MESSAGE(), N' · ', @que), 2000));
+                INSERT INTO #r VALUES (N'Conexiones', @rev, 'FALLA', NULL, LEFT(CONCAT(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N' · ', @que, N' · Error: ', ERROR_MESSAGE()), 2000));
             END CATCH;
             FETCH NEXT FROM cc INTO @rev, @q, @min, @que;
         END;
@@ -130,7 +176,7 @@ BEGIN
         END TRY
         BEGIN CATCH
             INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Conexión a ', @srv, N' (SQL Server de CYBER)'), 'FALLA', NULL,
-                                   LEFT(CONCAT(ERROR_MESSAGE(), N' · Revisar TELBAJ_PROVEEDOR (MSOLEDBSQL o SQLNCLI11), TELBAJ_ORIGEN y la credencial CYBER_SQL; luego EXEC cfg.sp_telbaj_conectar;'), 2000));
+                                   LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N''), N' · Revisa TELBAJ_PROVEEDOR (MSOLEDBSQL o SQLNCLI11), TELBAJ_ORIGEN y la credencial CYBER_SQL; luego EXEC cfg.sp_telbaj_conectar; · Error: ', ERROR_MESSAGE()), 2000));
         END CATCH;
     END;
 
@@ -158,7 +204,7 @@ BEGIN
         SET @x = (SELECT TOP (1) ES_CARPETA FROM #fe);
         IF @esc = 0
             INSERT INTO #r VALUES (N'Carpetas', @rev, IIF(@x = 1, 'OK', 'AVISO'), @ruta,
-                                   IIF(@x = 1, NULL, N'No existe o la cuenta del servicio no la ve. Normal si hoy no ha llegado nada; si ya llegaron archivos, revisar permisos o la ruta en cfg.ARCHIVO.'));
+                                   IIF(@x = 1, NULL, N'Normal si hoy no ha llegado nada. Si ya llegaron archivos: la cuenta del servicio necesita Lectura en esa carpeta de red, o la ruta de cfg.ARCHIVO está mal (UPDATE cfg.ARCHIVO SET RUTA = N''…'' WHERE CLIENTE = ''486'' AND CODIGO = ''…'';).'));
         ELSE IF @escribir = 0
             INSERT INTO #r VALUES (N'Carpetas', @rev, IIF(@x = 1, 'OK', 'AVISO'), @ruta, IIF(@x = 1, NULL, N'No existe todavía (se crea al exportar) o la cuenta del servicio no la ve.'));
         ELSE
@@ -176,7 +222,7 @@ BEGIN
                 IF (SELECT TOP (1) EXISTE FROM #fe) = 1
                     INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'OK', @ruta, NULL);
                 ELSE
-                    INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, N'El archivo no quedó escrito: revisar permisos de la cuenta del servicio.');
+                    INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, N'El archivo no quedó escrito: en la carpeta, Propiedades > Seguridad (y Compartir si es de red), da Modificar a la cuenta del servicio de SQL Server.');
                 IF @rev NOT LIKE N'%CARPETA_ZIP%'          -- el de la carpeta del ZIP se usa abajo y se borra después
                 BEGIN
                     EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
@@ -186,7 +232,7 @@ BEGIN
                 END;
             END TRY
             BEGIN CATCH
-                INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, LEFT(ERROR_MESSAGE(), 2000));
+                INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N''), N' · Error: ', ERROR_MESSAGE()), 2000));
             END CATCH;
         END;
         FETCH NEXT FROM ck INTO @rev, @ruta, @esc;
@@ -199,7 +245,7 @@ BEGIN
     DELETE FROM #fe;
     BEGIN TRY INSERT INTO #fe EXEC master.dbo.xp_fileexist @siete; END TRY BEGIN CATCH END CATCH;
     SET @x = (SELECT TOP (1) EXISTE FROM #fe);
-    INSERT INTO #r VALUES (N'ZIP', N'7-Zip instalado (RUTA_7ZIP)', IIF(@x = 1, 'OK', 'FALLA'), @siete, IIF(@x = 1, NULL, N'Instalar 7-Zip en el servidor de SQL Server o corregir RUTA_7ZIP.'));
+    INSERT INTO #r VALUES (N'ZIP', N'7-Zip instalado (RUTA_7ZIP)', IIF(@x = 1, 'OK', 'FALLA'), @siete, IIF(@x = 1, NULL, N'Instala 7-Zip (64 bits, 7-zip.org) en el servidor de SQL Server, o pon su ruta: UPDATE cfg.PARAMETRO SET VALOR = N''C:\Program Files\7-Zip\7z.exe'' WHERE CLIENTE = ''486'' AND CLAVE = ''RUTA_7ZIP'';'));
     IF @escribir = 1 AND @x = 1 AND @cz IS NOT NULL
        AND (SELECT CAST(value_in_use AS INT) FROM sys.configurations WHERE name = N'xp_cmdshell') = 1
     BEGIN
@@ -214,10 +260,10 @@ BEGIN
             SET @ok = IIF((SELECT TOP (1) EXISTE FROM #fe) = 1 AND EXISTS (SELECT 1 FROM @salida WHERE LINEA LIKE N'%Everything is Ok%'), 1, 0);
             SET @msg = (SELECT STRING_AGG(CAST(LINEA AS NVARCHAR(MAX)), N' ') FROM @salida WHERE LINEA LIKE N'%ERROR%' OR LINEA LIKE N'%denied%' OR LINEA LIKE N'%no se reconoce%' OR LINEA LIKE N'%not recognized%');
             INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', IIF(@ok = 1, 'OK', 'FALLA'), @zip,
-                                   IIF(@ok = 1, NULL, LEFT(CONCAT(N'7-Zip no terminó bien. ', @msg, N' Revisar permisos de la cuenta del servicio en CARPETA_ZIP.'), 2000)));
+                                   IIF(@ok = 1, NULL, LEFT(CONCAT(N'7-Zip no terminó bien. ', NULLIF(ops.fn_diagnostico_ayuda(@msg), N''), N' Revisa que la cuenta del servicio tenga Modificar en CARPETA_ZIP. Salida: ', @msg), 2000)));
         END TRY
         BEGIN CATCH
-            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', 'FALLA', @zip, LEFT(ERROR_MESSAGE(), 2000));
+            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', 'FALLA', @zip, LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N''), N' · Error: ', ERROR_MESSAGE()), 2000));
         END CATCH;
         BEGIN TRY
             EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
@@ -237,20 +283,21 @@ BEGIN
     /* ---------------- 6. Correo ---------------- */
     INSERT INTO #r
     SELECT N'Correo', CONCAT(N'Perfil de Database Mail ', p.PERFIL), IIF(sp.name IS NOT NULL, 'OK', 'FALLA'), IIF(sp.name IS NOT NULL, N'existe', N'no existe'),
-           IIF(sp.name IS NOT NULL, NULL, N'Crear el perfil en Database Mail o corregir PERFIL_DBMAIL de mail.PLANTILLA.')
+           IIF(sp.name IS NOT NULL, NULL, N'Corre sql/instalacion/01_configurar_servidor.sql (crea la cuenta SMTP 192.168.50.7 y el perfil asig.486.cdmx y manda un correo de prueba), o si el perfil tiene otro nombre: UPDATE mail.PLANTILLA SET PERFIL_DBMAIL = N''<perfil>'';')
     FROM (SELECT DISTINCT PERFIL_DBMAIL AS PERFIL FROM mail.PLANTILLA) p
     LEFT JOIN msdb.dbo.sysmail_profile sp ON sp.name = p.PERFIL;
     SET @n = (SELECT COUNT(*) FROM msdb.dbo.sysmail_faileditems WHERE send_request_date >= DATEADD(DAY, -7, GETDATE()));
     INSERT INTO #r VALUES (N'Correo', N'Correos fallidos en Database Mail (7 días)', IIF(@n = 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)),
-                           IIF(@n = 0, NULL, N'Ver el detalle: SELECT TOP 20 * FROM msdb.dbo.sysmail_event_log ORDER BY log_date DESC;'));
+                           IIF(@n = 0, NULL, N'Detalle: SELECT TOP 20 log_date, description FROM msdb.dbo.sysmail_event_log ORDER BY log_date DESC;. Lo común: servidor SMTP o puerto mal (cuenta en sql/instalacion/01_configurar_servidor.sql), el SMTP no acepta a este servidor (pedir relay a sistemas) o un destinatario inválido.'));
     SET @n = (SELECT COUNT(*) FROM msdb.dbo.sysmail_unsentitems WHERE send_request_date < DATEADD(MINUTE, -30, GETDATE()));
     INSERT INTO #r VALUES (N'Correo', N'Correos atorados sin enviar (más de 30 min)', IIF(@n = 0, 'OK', 'AVISO'), CAST(@n AS NVARCHAR(30)),
                            IIF(@n = 0, NULL, N'Revisar que Database Mail esté iniciado: EXEC msdb.dbo.sysmail_start_sp;'));
     SET @n = (SELECT COUNT(*) FROM mail.ENVIO WHERE ESTATUS IN ('ERROR', 'SIN_DESTINO') AND FECHA >= DATEADD(DAY, -7, SYSDATETIME()));
     INSERT INTO #r VALUES (N'Correo', N'Envíos de Banbaj con ERROR o SIN_DESTINO (7 días)', IIF(@n = 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)),
-                           IIF(@n = 0, NULL, N'SELECT TOP 20 PLANTILLA, ESTATUS, ERROR, FECHA FROM mail.ENVIO WHERE ESTATUS <> ''ENVIADO'' ORDER BY ID DESC;'));
+                           IIF(@n = 0, NULL, N'SELECT TOP 20 PLANTILLA, ESTATUS, ERROR, FECHA FROM mail.ENVIO WHERE ESTATUS <> ''ENVIADO'' ORDER BY ID DESC;. SIN_DESTINO = la lista de esa plantilla no tiene destinatarios (ver abajo); ERROR = falló Database Mail (ver el renglón de correos fallidos).'));
     INSERT INTO #r
-    SELECT N'Correo', CONCAT(N'Lista sin destinatarios vigentes: ', l.CODIGO), 'AVISO', NULL, N'Dar de alta con mail.sp_destinatario_alta.'
+    SELECT N'Correo', CONCAT(N'Lista sin destinatarios vigentes: ', l.CODIGO), 'AVISO', NULL,
+           CONCAT(N'Sus correos no se mandan. EXEC mail.sp_destinatario_alta ''', l.CODIGO, N''', ''nombre@sertecdf.mx''; (@tipo = ''CC'' para copia)')
     FROM mail.LISTA l
     WHERE l.CLIENTE = @cliente AND l.ACTIVO = 1
       AND NOT EXISTS (SELECT 1 FROM mail.DESTINATARIO d WHERE d.LISTA = l.CODIGO AND d.ACTIVO = 1
@@ -267,7 +314,8 @@ BEGIN
                             ISNULL(CONCAT(N' · siguiente: ', IIF(s.SIGUIENTE > 0, CONVERT(NVARCHAR(30), msdb.dbo.agent_datetime(s.SIGUIENTE, s.HORA), 120), NULL)), N'')) END,
            CASE WHEN sj.job_id IS NULL THEN N'Correr sql/instalacion/02_crear_job_486.sql.'
                 WHEN sj.enabled = 0 OR ISNULL(s.HABILITADO, 0) = 0 THEN N'Habilitar el job y su programación (o apagar el modo de prueba, que los deshabilita).'
-                WHEN h.run_status = 0 THEN N'Ver el historial del job en SQL Server Agent.' END
+                WHEN h.run_status = 0 THEN CONCAT(N'Último error: SELECT TOP 10 step_name, message FROM msdb.dbo.sysjobhistory WHERE job_id = ''', sj.job_id,
+                                                  N''' ORDER BY instance_id DESC;. El paso del job es ops.sp_diario_486: el detalle está en la bitácora de la corrida (bloque Operación).') END
     FROM (VALUES (N'Banbaj 486 diario'), (N'Banbaj 486 ladas')) j(NOMBRE)
     LEFT JOIN msdb.dbo.sysjobs sj ON sj.name = j.NOMBRE
     OUTER APPLY (SELECT TOP (1) run_status, run_date, run_time FROM msdb.dbo.sysjobhistory WHERE job_id = sj.job_id AND step_id = 0 ORDER BY instance_id DESC) h
@@ -282,12 +330,14 @@ BEGIN
     FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS = 'EN_PROCESO';
     SET @n = (SELECT COUNT(*) FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS IN ('ERROR', 'CANCELADA') AND PROCESO <> 'PRUEBA' AND INICIO >= DATEADD(DAY, -7, SYSDATETIME()));
     INSERT INTO #r VALUES (N'Operación', N'Corridas en ERROR o CANCELADA (7 días)', IIF(@n = 0, 'OK', 'AVISO'), CAST(@n AS NVARCHAR(30)),
-                           IIF(@n = 0, NULL, N'SELECT ID_CORRIDA, PROCESO, ESTATUS, MENSAJE FROM ops.CORRIDA WHERE ESTATUS IN (''ERROR'', ''CANCELADA'') ORDER BY ID_CORRIDA DESC;'));
+                           IIF(@n = 0, NULL, N'SELECT ID_CORRIDA, PROCESO, ESTATUS, MENSAJE FROM ops.CORRIDA WHERE ESTATUS IN (''ERROR'', ''CANCELADA'') ORDER BY ID_CORRIDA DESC;. CANCELADA = la detuvo una validación: el correo VALIDACION_ENTRADA_486 dice qué corregir. ERROR = ver los pasos con error de abajo. Ya corregido, correr a mano: EXEC ops.sp_actualizacion_486 @fecha = ''AAAA-MM-DD''; o EXEC ops.sp_asignacion_486 @fecha = ''AAAA-MM-DD'';'));
     SET @n = (SELECT COUNT(*) FROM ops.BITACORA WHERE PASO = 'RETROCESO AUTOMATICO' AND ESTATUS = 'ERROR' AND FECHA >= DATEADD(DAY, -30, SYSDATETIME()));
     INSERT INTO #r VALUES (N'Operación', N'Retrocesos automáticos fallidos (30 días)', IIF(@n = 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)),
                            IIF(@n = 0, NULL, N'El DAT pudo quedar a medias: revisar y revertir a mano con ops.sp_revertir_corrida.'));
     INSERT INTO #r
-    SELECT TOP (10) N'Operación', CONCAT(N'Paso con ERROR (7 días): ', PASO), 'FALLA', CONCAT(COUNT(*), N' veces, última corrida ', MAX(ID_CORRIDA)), LEFT(MAX(MENSAJE), 2000)
+    SELECT TOP (10) N'Operación', CONCAT(N'Paso con ERROR (7 días): ', PASO), 'FALLA', CONCAT(COUNT(*), N' veces, última corrida ', MAX(ID_CORRIDA)),
+           LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(MAX(MENSAJE)), N'') + N' · ', MAX(MENSAJE),
+                       N' · Toda la corrida: SELECT PASO, ESTATUS, MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = ', MAX(ID_CORRIDA), N' ORDER BY ID;'), 2000)
     FROM ops.BITACORA b
     WHERE ESTATUS = 'ERROR' AND FECHA >= DATEADD(DAY, -7, SYSDATETIME()) AND PASO NOT IN ('RETROCESO AUTOMATICO', 'CORRIDA')
       AND EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.ID_CORRIDA = b.ID_CORRIDA AND c.CLIENTE = @cliente)
@@ -299,10 +349,10 @@ BEGIN
     FROM (VALUES
         (N'Plan de numeración (cfg.PLAN_NUMERACION, rangos)', (SELECT COUNT_BIG(*) FROM cfg.PLAN_NUMERACION), 1, 1, N'Sin plan todos los teléfonos salen como fijos: EXEC ops.sp_telefonos_refrescar_cyber;'),
         (N'Ladas válidas (cfg.PHNVAL)', (SELECT COUNT_BIG(*) FROM cfg.PHNVAL), 1, 1, N'EXEC ops.sp_phnval_actualizar; (lo hace el job de ladas el día 1).'),
-        (N'Quejas de teléfonos leídas de CYBER (cfg.TEL_QUEJA_CYBER)', (SELECT COUNT_BIG(*) FROM cfg.TEL_QUEJA_CYBER), 1, 0, N'Se llenan al refrescar desde el SQL Server de CYBER.'),
+        (N'Quejas de teléfonos leídas de CYBER (cfg.TEL_QUEJA_CYBER)', (SELECT COUNT_BIG(*) FROM cfg.TEL_QUEJA_CYBER), 1, 0, N'Con el vínculo listo: EXEC ops.sp_telefonos_refrescar_cyber;'),
         (N'Consecutivo de folios', (SELECT COUNT_BIG(*) FROM dat.FOLIO_CONSECUTIVO WHERE CLIENTE = @cliente), 1, 1, N'Sin consecutivo la asignación no corre: migrar CONSECUTIVO.'),
         (N'Cuentas en el DAT', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente), 1, 0, N'DAT vacío: falta la migración.'),
-        (N'Respaldos para el retroceso', (SELECT COUNT_BIG(*) FROM ops.RESPALDO_CONTROL WHERE CLIENTE = @cliente), 1, 0, N'Se crean con cada corrida.')) v(REVISION, N, MINIMO, GRAVE, QUE);
+        (N'Respaldos para el retroceso', (SELECT COUNT_BIG(*) FROM ops.RESPALDO_CONTROL WHERE CLIENTE = @cliente), 1, 0, N'Normal antes de la primera corrida: se crean solos con cada una.')) v(REVISION, N, MINIMO, GRAVE, QUE);
     INSERT INTO #r
     SELECT N'Datos', REVISION, IIF(N = 0, 'OK', 'FALLA'), CAST(N AS NVARCHAR(30)), IIF(N = 0, NULL, QUE)
     FROM (VALUES
@@ -321,7 +371,8 @@ BEGIN
     INSERT INTO #r
     SELECT N'Parámetros', N'Stores de CYBER que usa Banbaj', IIF(SUM(IIF(VALOR LIKE N'%BANBAJ%' OR CLAVE = 'CYBER_PROC_TEL_DEPURA', 1, 0)) = COUNT(*), 'OK', 'FALLA'),
            LEFT(STRING_AGG(CAST(CONCAT(CLAVE, N'=', VALOR) AS NVARCHAR(MAX)), N', '), 400),
-           N'Deben ser los stores nuevos de Banbaj (no los de producción): no reponer valores viejos de CYBER_PROC_CORREOS ni CYBER_PROC_TELEFONOS.'
+           IIF(SUM(IIF(VALOR LIKE N'%BANBAJ%' OR CLAVE = 'CYBER_PROC_TEL_DEPURA', 1, 0)) = COUNT(*), NULL,
+               N'Deben ser los stores nuevos de Banbaj: UPDATE cfg.PARAMETRO SET VALOR = N''RCVRY.JSP_CORREOS_486_BANBAJ'' WHERE CLIENTE = ''486'' AND CLAVE = ''CYBER_PROC_CORREOS''; UPDATE cfg.PARAMETRO SET VALOR = N''RCVRY.JSP_TEL_REMESA_486_BANBAJ'' WHERE CLIENTE = ''486'' AND CLAVE = ''CYBER_PROC_TELEFONOS'';')
     FROM cfg.PARAMETRO WHERE CLIENTE = @cliente AND CLAVE IN ('CYBER_PROC_CORREOS', 'CYBER_PROC_TELEFONOS', 'CYBER_PROC_TEL_DEPURA');
 
     SELECT AREA, REVISION, RESULTADO, VALOR, QUE_HACER FROM #r ORDER BY ORDEN;
