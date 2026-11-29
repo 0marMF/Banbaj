@@ -145,10 +145,10 @@ UPDATE cfg.PARAMETRO SET VALOR = N'192.168.90.10:1521/NOMBRE_SERVICIO' WHERE CLI
 
 Conviene cambiar la contraseña de Oracle de SACASIG y la del ZIP con el DBA y Operación. Con las nuevas:
 
-1. Edita en tu equipo `sql/instalacion/03_parametros_y_credenciales.sql`: origen con puerto y servicio, usuario, contraseña de Oracle y contraseña del ZIP.
+1. Edita en tu equipo `sql/instalacion/03_parametros_y_credenciales.sql`: origen con puerto y servicio, usuario, contraseña de Oracle, contraseña del ZIP y usuario y contraseña de SQL Server de CYBER (o vacíos).
 2. Córrelo. Al terminar, bórralo o deja otra vez los `<<…>>`; no lo subas con los valores.
 
-Ese script guarda las credenciales cifradas, corre `EXEC cfg.sp_cyber_conectar;` y baja los status como prueba. Si no quieres cambiar las contraseñas todavía, solo corre `EXEC cfg.sp_cyber_conectar;`.
+Ese script guarda las credenciales cifradas, crea los dos servidores vinculados (SQL Server de CYBER y Oracle), llena el plan de numeración y baja los status como prueba. Si no quieres cambiar las contraseñas todavía, solo corre `EXEC cfg.sp_cyber_conectar;`.
 
 Prueba la conexión y la validación de saldos:
 
@@ -162,6 +162,20 @@ SELECT FECHA, CUENTAS FROM stg.CYBER_HOSTUP ORDER BY FECHA DESC;   -- lo mismo q
 - Si sale vacío, revisa primero el paso 2: con el parámetro vacío o el procedimiento viejo no se baja nada.
 - Debe mostrar lo mismo que `val.txt`: `DMHOSTUP` es fecha sin hora y no hay que hacer nada.
 - Si `ops.sp_arribo_bajar` marcara error en `to_char`, pon `UPDATE cfg.PARAMETRO SET VALOR = N'DMHOSTUP' WHERE CLIENTE = '486' AND CLAVE = 'CYBER_HOSTUP_EXPR';` y repite (también se leen fechas `DD/MM/AA`).
+
+**SQL Server de CYBER (192.168.50.53).** Ahí están las quejas de teléfonos (telbaj, telbaj1, TENOVA1) y el plan de numeración (`CYBER.dbo.CAT_PNM`), igual que en `G4_025_TELEFONOS`. El script 03 crea el servidor vinculado con `EXEC cfg.sp_telbaj_conectar;` y llena `cfg.PLAN_NUMERACION`. En el script pon el usuario y la contraseña de SQL Server de CYBER (se guardan como credencial `CYBER_SQL`), o déjalos vacíos para entrar con la cuenta de Windows del servicio de SQL Server. Para hacerlo sin el script:
+
+```sql
+USE [BNABAJ_486];
+INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', N'usuario', N'contraseña');   -- opcional
+EXEC cfg.sp_telbaj_conectar;                                   -- crea [192.168.50.53]
+EXEC ops.sp_telefonos_refrescar_cyber;                         -- quejas y plan de numeración (mensajes en pantalla)
+SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;            -- debe ser > 0
+```
+
+- Si falla con "proveedor no registrado", el servidor no tiene MSOLEDBSQL: pon `UPDATE cfg.PARAMETRO SET VALOR = N'SQLNCLI11' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_PROVEEDOR';` y repite.
+- Si el SQL Server de CYBER se conecta por otra dirección o nombre, ponla en `TELBAJ_ORIGEN`.
+- Después, cada asignación vuelve a leer las quejas y el plan. Si el plan queda vacío, todos los teléfonos salen como fijos.
 
 ### 5. Accesos
 

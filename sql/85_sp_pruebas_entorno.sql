@@ -149,6 +149,36 @@ BEGIN
             @sql NVARCHAR(MAX), @n BIGINT;
     CREATE TABLE #r (ORDEN INT IDENTITY(1,1), PRUEBA NVARCHAR(200), RESULTADO VARCHAR(10), VALOR BIGINT NULL, DETALLE NVARCHAR(1000) NULL);
     CREATE TABLE #n (N BIGINT);
+    /* SQL Server de CYBER (TELBAJ_LINKED_SERVER): quejas de teléfonos y plan de numeración */
+    DECLARE @tsrv SYSNAME = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''),
+            @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N'');
+    IF @tsrv IS NULL OR NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @tsrv)
+        INSERT INTO #r (PRUEBA, RESULTADO, DETALLE)
+        VALUES (CONCAT(N'Servidor vinculado ', ISNULL(@tsrv, N'(TELBAJ_LINKED_SERVER vacío)'), N' (SQL Server de CYBER: quejas y plan de numeración)'), 'FALLA',
+                N'No existe: corre EXEC cfg.sp_telbaj_conectar; (paso 4 del manual).');
+    ELSE
+    BEGIN
+        DECLARE @tq TABLE (ORDEN INT IDENTITY(1,1), PRUEBA NVARCHAR(200), Q NVARCHAR(2000));
+        INSERT INTO @tq (PRUEBA, Q) VALUES (CONCAT(N'Conexión al SQL Server de CYBER (', @tsrv, N')'), N'select 1 as n');
+        IF @pnm IS NOT NULL AND OBJECT_ID(@pnm) IS NULL AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
+            INSERT INTO @tq (PRUEBA, Q) VALUES (CONCAT(N'Plan de numeración (', @pnm, N'): rangos'), CONCAT(N'select count(*) as n from ', @pnm));
+        DECLARE ct CURSOR LOCAL FAST_FORWARD FOR SELECT PRUEBA, Q FROM @tq ORDER BY ORDEN;
+        OPEN ct; FETCH NEXT FROM ct INTO @p, @q;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            BEGIN TRY
+                DELETE FROM #n;
+                SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@tsrv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+                EXEC (@sql);
+                INSERT INTO #r (PRUEBA, RESULTADO, VALOR) VALUES (@p, 'OK', (SELECT TOP (1) N FROM #n));
+            END TRY
+            BEGIN CATCH
+                INSERT INTO #r (PRUEBA, RESULTADO, DETALLE) VALUES (@p, 'FALLA', LEFT(ERROR_MESSAGE(), 1000));
+            END CATCH;
+            FETCH NEXT FROM ct INTO @p, @q;
+        END;
+        CLOSE ct; DEALLOCATE ct;
+    END;
     IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
     BEGIN
         INSERT INTO #r (PRUEBA, RESULTADO, DETALLE) VALUES (CONCAT(N'Servidor vinculado ', @srv), 'FALLA', N'No existe: corre cfg.sp_cyber_conectar (paso 4 del manual).');

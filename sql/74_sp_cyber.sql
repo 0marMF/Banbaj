@@ -49,6 +49,41 @@ BEGIN
 END;
 GO
 
+/* Servidor vinculado al SQL Server de CYBER (TELBAJ_LINKED_SERVER, de fábrica 192.168.50.53), donde viven
+   G4_025_TELEFONOS, las quejas (telbaj, telbaj1, TENOVA1) y el plan de numeración (CYBER.dbo.CAT_PNM).
+   - Origen: TELBAJ_ORIGEN; vacío = el mismo nombre del servidor (la IP).
+   - Proveedor: TELBAJ_PROVEEDOR (de fábrica MSOLEDBSQL; en servidores viejos SQLNCLI11).
+   - Credencial CYBER_SQL (usuario de SQL Server con SELECT en esas tablas). Sin ella, cada login entra con su
+     propia cuenta de Windows (la del servicio de SQL Server cuando corre el job).
+   Si ya existe se borra y se vuelve a crear. Prueba: SELECT TOP 1 * FROM OPENQUERY([192.168.50.53], 'select 1 as x');
+   Error 50812 */
+CREATE OR ALTER PROCEDURE cfg.sp_telbaj_conectar
+    @cliente VARCHAR(10) = '486'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @srv SYSNAME = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''),
+            @origen NVARCHAR(400) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_ORIGEN'))), N''),
+            @proveedor NVARCHAR(100) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_PROVEEDOR'))), N''), N'MSOLEDBSQL'),
+            @usuario NVARCHAR(128), @clave NVARCHAR(256);
+    IF @srv IS NULL THROW 50812, 'Falta el parámetro TELBAJ_LINKED_SERVER (nombre del servidor vinculado; de fábrica 192.168.50.53).', 1;
+    SET @origen = ISNULL(@origen, @srv);
+    IF EXISTS (SELECT 1 FROM cfg.CREDENCIAL WHERE SISTEMA = 'CYBER_SQL')
+        EXEC cfg.sp_credencial_leer 'CYBER_SQL', @usuario OUTPUT, @clave OUTPUT;
+
+    IF EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
+        EXEC master.dbo.sp_dropserver @server = @srv, @droplogins = 'droplogins';
+    EXEC master.dbo.sp_addlinkedserver @server = @srv, @srvproduct = N'', @provider = @proveedor, @datasrc = @origen;
+    EXEC master.dbo.sp_serveroption @server = @srv, @optname = 'rpc out', @optvalue = 'true';
+    EXEC master.dbo.sp_serveroption @server = @srv, @optname = 'remote proc transaction promotion', @optvalue = 'false';
+    IF @usuario IS NOT NULL
+        EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = @srv, @useself = 'FALSE', @locallogin = NULL, @rmtuser = @usuario, @rmtpassword = @clave;
+    ELSE
+        EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = @srv, @useself = 'TRUE', @locallogin = NULL;
+    PRINT CONCAT('Servidor vinculado ', @srv, ' listo (', @proveedor, ', ', IIF(@usuario IS NULL, 'cuenta de Windows de cada login', CONCAT('usuario ', @usuario)), ').');
+END;
+GO
+
 CREATE OR ALTER PROCEDURE ops.sp_bajar_cyber
     @que          VARCHAR(20),               -- STATUS / CORREOS / TELEFONOS / PAGOS
     @id_corrida   INT  = NULL,

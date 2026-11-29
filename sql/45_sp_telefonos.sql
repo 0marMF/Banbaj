@@ -265,18 +265,21 @@ GO
    1. Quejas: telbaj, telbaj1 y TENOVA1 del grupo (TELBAJ_GRUPO) por el
       servidor vinculado TELBAJ_LINKED_SERVER, con los últimos 10 dígitos de
       telo y telpho. Van a cfg.TEL_QUEJA_CYBER (se reemplaza completa).
-   2. Plan de numeración: PNM_TABLA (CAT_PNM de la base CYBER de la misma
-      instancia) reemplaza cfg.PLAN_NUMERACION.
+   2. Plan de numeración: PNM_TABLA (de fábrica CYBER.dbo.CAT_PNM) reemplaza
+      cfg.PLAN_NUMERACION. Si la tabla está en esta instancia se lee directo; si
+      no, se lee por el mismo servidor vinculado (TELBAJ_LINKED_SERVER), que es
+      donde vive G4_025_TELEFONOS. El vínculo lo crea cfg.sp_telbaj_conectar.
    Si algo no está disponible o falla, deja aviso en la bitácora y se sigue con
    lo último que se cargó (o lo migrado). Corre fuera de transacción para que la
    consulta al servidor vinculado no pida transacción distribuida.
    ===================================================================== */
 CREATE OR ALTER PROCEDURE ops.sp_telefonos_refrescar_cyber
-    @id_corrida INT
+    @id_corrida INT         = NULL,     -- NULL = a mano (instalación): los mensajes salen en pantalla, no en la bitácora
+    @cliente_   VARCHAR(10) = '486'
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
+    DECLARE @cliente VARCHAR(10) = ISNULL((SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida), @cliente_);
     DECLARE @srv SYSNAME = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''),
             @grupo NVARCHAR(10) = ISNULL(cfg.fn_param(@cliente, 'TELBAJ_GRUPO'), N'1'),
             @tablas NVARCHAR(400) = ISNULL(cfg.fn_param(@cliente, 'TELBAJ_TABLAS'), N'cyber.dbo.telbaj,cyber.dbo.telbaj1,tenova.dbo.TENOVA1'),
@@ -285,11 +288,11 @@ BEGIN
 
     /* 1. Quejas */
     IF @srv IS NULL
-        EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, N'Sin TELBAJ_LINKED_SERVER: se usan las quejas migradas y la última lectura.';
+        BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', N'Sin TELBAJ_LINKED_SERVER: se usan las quejas migradas y la última lectura.'); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, N'Sin TELBAJ_LINKED_SERVER: se usan las quejas migradas y la última lectura.'; END;
     ELSE IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
     BEGIN
-        SET @msg = CONCAT(N'No existe el servidor vinculado ', @srv, N': se usan las quejas migradas y la última lectura (', (SELECT COUNT(*) FROM cfg.TEL_QUEJA_CYBER), N').');
-        EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg;
+        SET @msg = CONCAT(N'No existe el servidor vinculado ', @srv, N' (créalo con EXEC cfg.sp_telbaj_conectar;): se usan las quejas migradas y la última lectura (', (SELECT COUNT(*) FROM cfg.TEL_QUEJA_CYBER), N').');
+        BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg; END;
     END
     ELSE IF @grupo LIKE N'%[^0-9]%'
         THROW 50460, 'TELBAJ_GRUPO debe ser numérico.', 1;
@@ -318,28 +321,38 @@ BEGIN
             SET @n = @@ROWCOUNT;
             COMMIT;
             SET @msg = CONCAT(N'Quejas leídas de CYBER (', @srv, N', grupo ', @grupo, N'): ', @n);
-            EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'OK', @n, @msg;
+            BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'OK: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'OK', @n, @msg; END;
         END TRY
         BEGIN CATCH
             IF @@TRANCOUNT > 0 ROLLBACK;
             SET @msg = CONCAT(N'No se pudieron leer las quejas de CYBER (se usa la última lectura): ', ERROR_MESSAGE());
-            EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg;
+            BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg; END;
         END CATCH;
     END;
 
     /* 2. Plan de numeración */
     IF @pnm IS NOT NULL
     BEGIN
-        IF OBJECT_ID(@pnm) IS NULL
+        DECLARE @pnm_sql NVARCHAR(MAX) = NULL, @pnm_de NVARCHAR(400) = @pnm;
+        IF OBJECT_ID(@pnm) IS NOT NULL                -- en esta instancia
+            SET @pnm_sql = N'INSERT INTO #p SELECT CAST(LADA AS NVARCHAR(50)), CAST(SERIE AS NVARCHAR(50)), CAST(NUMINI AS NVARCHAR(50)), CAST(NUMFIN AS NVARCHAR(50)), CAST(TIPORED AS NVARCHAR(50)) FROM '
+                         + QUOTENAME(PARSENAME(@pnm, 3)) + N'.' + QUOTENAME(ISNULL(PARSENAME(@pnm, 2), N'dbo')) + N'.' + QUOTENAME(PARSENAME(@pnm, 1)) + N';';
+        ELSE IF @srv IS NOT NULL AND EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
+                AND @pnm LIKE N'[A-Za-z0-9_]%.[A-Za-z0-9_]%.[A-Za-z0-9_]%' AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
+            SELECT @pnm_sql = N'INSERT INTO #p SELECT LADA, SERIE, NUMINI, NUMFIN, TIPORED FROM OPENQUERY(' + QUOTENAME(@srv)
+                            + N', ''select cast(LADA as varchar(50)) as LADA, cast(SERIE as varchar(50)) as SERIE, cast(NUMINI as varchar(50)) as NUMINI,'
+                            + N' cast(NUMFIN as varchar(50)) as NUMFIN, cast(TIPORED as varchar(50)) as TIPORED from ' + @pnm + N''');',
+                   @pnm_de = CONCAT(@pnm, N' en ', @srv);
+        IF @pnm_sql IS NULL
         BEGIN
-            SET @msg = CONCAT(N'No existe ', @pnm, N': se usa el plan de numeración cargado (', (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION), N' rangos).');
-            EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg;
+            SET @msg = CONCAT(N'No existe ', @pnm, N' en esta instancia ni el servidor vinculado ', ISNULL(@srv, N'(sin TELBAJ_LINKED_SERVER)'),
+                              N' (créalo con EXEC cfg.sp_telbaj_conectar;): se usa el plan de numeración cargado (', (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION), N' rangos).');
+            BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg; END;
         END
         ELSE
         BEGIN
             CREATE TABLE #p (LADA NVARCHAR(50), SERIE NVARCHAR(50), N_INI NVARCHAR(50), N_FIN NVARCHAR(50), TIPORED NVARCHAR(50));
-            SET @sql = N'INSERT INTO #p SELECT CAST(LADA AS NVARCHAR(50)), CAST(SERIE AS NVARCHAR(50)), CAST(NUMINI AS NVARCHAR(50)), CAST(NUMFIN AS NVARCHAR(50)), CAST(TIPORED AS NVARCHAR(50)) FROM '
-                     + QUOTENAME(PARSENAME(@pnm, 3)) + N'.' + QUOTENAME(ISNULL(PARSENAME(@pnm, 2), N'dbo')) + N'.' + QUOTENAME(PARSENAME(@pnm, 1)) + N';';
+            SET @sql = @pnm_sql;
             BEGIN TRY
                 EXEC (@sql);
                 ;WITH x AS (
@@ -356,8 +369,8 @@ BEGIN
                 SELECT LADA, SERIE, N_INI, N_FIN, TIPORED INTO #p2 FROM y WHERE RN = 1;
                 IF NOT EXISTS (SELECT 1 FROM #p2)
                 BEGIN
-                    SET @msg = CONCAT(@pnm, N' no trajo rangos válidos: se conserva el plan cargado.');
-                    EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg;
+                    SET @msg = CONCAT(@pnm_de, N' no trajo rangos válidos: se conserva el plan cargado.');
+                    BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg; END;
                 END
                 ELSE
                 BEGIN
@@ -366,14 +379,14 @@ BEGIN
                     INSERT INTO cfg.PLAN_NUMERACION (LADA, SERIE, N_INI, N_FIN, TIPORED) SELECT LADA, SERIE, N_INI, N_FIN, TIPORED FROM #p2;
                     SET @n = @@ROWCOUNT;
                     COMMIT;
-                    SET @msg = CONCAT(N'Plan de numeración tomado de ', @pnm, N': ', @n, N' rangos');
-                    EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'OK', @n, @msg;
+                    SET @msg = CONCAT(N'Plan de numeración tomado de ', @pnm_de, N': ', @n, N' rangos');
+                    BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'OK: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'OK', @n, @msg; END;
                 END;
             END TRY
             BEGIN CATCH
                 IF @@TRANCOUNT > 0 ROLLBACK;
-                SET @msg = CONCAT(N'No se pudo leer ', @pnm, N' (se usa el plan cargado): ', ERROR_MESSAGE());
-                EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg;
+                SET @msg = CONCAT(N'No se pudo leer ', @pnm_de, N' (se usa el plan cargado): ', ERROR_MESSAGE());
+                BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg; END;
             END CATCH;
         END;
     END;

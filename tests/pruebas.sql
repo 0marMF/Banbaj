@@ -1101,6 +1101,21 @@ SET @o = (SELECT CONCAT(STRING_AGG(CONCAT(CUENTA, '|', TELEFONO), ',') WITHIN GR
        + ISNULL((SELECT TOP (1) CONCAT(' [', LEFT(MENSAJE, 300), ']') FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS CYBER' AND ESTATUS = 'AVISO'), '');
 EXEC pru.sp_igual N'TEL CYBER: quejas del grupo 1 por el servidor vinculado (últimos 10 dígitos de telo y telpho)',
      N'486-200|5511112222,486-201|5533334444', @o;
+/* A mano, sin corrida (instalación): también llena el plan; los mensajes salen en pantalla */
+DELETE FROM cfg.PLAN_NUMERACION;
+EXEC ops.sp_telefonos_refrescar_cyber;
+SET @o = (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION);
+EXEC pru.sp_igual N'TEL CYBER: a mano (sin corrida) llena el plan de numeración', N'3', @o;
+/* cfg.sp_telbaj_conectar crea el servidor vinculado al SQL Server de CYBER */
+UPDATE cfg.PARAMETRO SET VALOR = 'PRU_TELBAJ' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_LINKED_SERVER';
+UPDATE cfg.PARAMETRO SET VALOR = 'localhost' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_ORIGEN';
+SET @err = NULL;
+BEGIN TRY EXEC cfg.sp_telbaj_conectar; END TRY BEGIN CATCH SET @err = ERROR_MESSAGE(); END CATCH;
+SET @o = CONCAT((SELECT CONCAT(provider, '|', data_source, '|', CAST(is_rpc_out_enabled AS INT)) FROM sys.servers WHERE name = 'PRU_TELBAJ'),
+                NULLIF(CONCAT(' (', @err, ')'), ' ()'));
+EXEC pru.sp_igual N'TEL CYBER: cfg.sp_telbaj_conectar crea el servidor vinculado (proveedor, origen, rpc out)', N'MSOLEDBSQL|localhost|1', @o;
+IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'PRU_TELBAJ') EXEC sp_dropserver 'PRU_TELBAJ', 'droplogins';
+UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_ORIGEN';
 /* Sin servidor vinculado ni tabla: avisa y conserva lo cargado */
 UPDATE cfg.PARAMETRO SET VALOR = 'NO_EXISTE' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_LINKED_SERVER';
 UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.NO_EXISTE' WHERE CLIENTE = '486' AND CLAVE = 'PNM_TABLA';

@@ -488,6 +488,7 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 |---|---|---|
 | **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (= `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
+| **Entrada.** Quejas de teléfonos (telbaj, telbaj1, TENOVA1) y plan de numeración (`CYBER.dbo.CAT_PNM`) | Servidor vinculado `[192.168.50.53]` (SQL Server de CYBER) | `TELBAJ_LINKED_SERVER`, `PNM_TABLA`, `cfg.sp_telbaj_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
 | **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
@@ -805,6 +806,8 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 | 50470-50472 | Ladas: tabla inválida, sin servidor vinculado o PHNVAL llegó con muy pocos renglones | La copia `cfg.PHNVAL` se queda como estaba. Ver *Teléfonos: ladas válidas* |
 | 50830-50839 | Vistas de usuarios: columna, vista o login inválido, o `DELQMST` no regresó cuentas | Ver *Flujo y diagramas*, sección 10. Si CYBER falló, las tablas de los usuarios se quedan con lo último que bajó |
 | 50823 | No existe el servidor vinculado CYBER | Capturar la credencial CYBER\_ORACLE y correr `EXEC cfg.sp_cyber_conectar;` |
+| Aviso `No existe el servidor vinculado 192.168.50.53` o `cfg.PLAN_NUMERACION está vacío` | Falta el vínculo al SQL Server de CYBER (quejas y plan de numeración) | `EXEC cfg.sp_telbaj_conectar;` y `EXEC ops.sp_telefonos_refrescar_cyber;` (ver *Actualizar servidor*, paso 4) |
+| 50812 | Falta `TELBAJ_LINKED_SERVER` | Ponerlo (de fábrica 192.168.50.53) y volver a correr `EXEC cfg.sp_telbaj_conectar;` |
 | 50801 | No hay credencial para ese sistema | `INSERT INTO cfg.CAPTURA_CREDENCIAL …` |
 | 50802 | La contraseña guardada no se puede descifrar | Pasa si la base se restauró en otro servidor. Volver a capturar la credencial |
 | 50850 | No se pudo crear la carpeta o escribir un archivo (OLE) | Revisar que la ruta exista para el servidor (UNC, no Q:), los permisos de la cuenta del servicio y que *Ole Automation Procedures* esté activo |

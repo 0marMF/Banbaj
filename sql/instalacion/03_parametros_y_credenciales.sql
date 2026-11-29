@@ -11,9 +11,12 @@ SET NOCOUNT ON;
 DECLARE @oracle        NVARCHAR(400) = N'<<host:1521/servicio>>',          -- Oracle de CYBER
         @usuario_ora   NVARCHAR(128) = N'<<usuario Oracle>>',
         @clave_ora     NVARCHAR(256) = N'<<contraseña Oracle>>',
-        @clave_zip     NVARCHAR(256) = N'<<contraseña ZIP, ej. *Bajio{MM}{AAAA}>>';
+        @clave_zip     NVARCHAR(256) = N'<<contraseña ZIP, ej. *Bajio{MM}{AAAA}>>',
+        /* SQL Server de CYBER (192.168.50.53: quejas y plan de numeración). Vacíos = entra con la cuenta de Windows */
+        @usuario_sql   NVARCHAR(128) = N'<<usuario SQL Server de CYBER, o vacío>>',
+        @clave_sql     NVARCHAR(256) = N'<<contraseña SQL Server de CYBER, o vacío>>';
 
-IF CONCAT(@oracle, @usuario_ora, @clave_ora, @clave_zip) LIKE N'%<<%'
+IF CONCAT(@oracle, @usuario_ora, @clave_ora, @clave_zip, @usuario_sql, @clave_sql) LIKE N'%<<%'
     THROW 50999, 'Faltan valores <<…>> por reemplazar en este script.', 1;
 
 /* La unidad Q: ya viene en la semilla como \\192.168.50.13\q (cfg.ARCHIVO.RUTA y RUTA_MIS) */
@@ -22,6 +25,15 @@ UPDATE cfg.PARAMETRO SET VALOR = @oracle WHERE CLIENTE = '486' AND CLAVE = 'CYBE
 /* Credenciales (se cifran al guardarse) */
 INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_ORACLE', @usuario_ora, @clave_ora);
 INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('ZIP_RETIROS', N'zip', @clave_zip);
+
+IF NULLIF(@usuario_sql, N'') IS NOT NULL
+    INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', @usuario_sql, @clave_sql);
+
+/* Servidor vinculado al SQL Server de CYBER (quejas y plan de numeración) y llenado del plan */
+EXEC cfg.sp_telbaj_conectar;
+SELECT TOP (1) 1 AS CONEXION_SQL_CYBER FROM OPENQUERY([192.168.50.53], 'select 1 as x');   -- si falla: proveedor (TELBAJ_PROVEEDOR) o permisos
+EXEC ops.sp_telefonos_refrescar_cyber;                       -- quejas y plan de numeración (CAT_PNM); los mensajes salen en pantalla
+SELECT COUNT(*) AS RANGOS_PLAN_NUMERACION FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 
 /* Servidor vinculado a CYBER y prueba */
 EXEC cfg.sp_cyber_conectar;
