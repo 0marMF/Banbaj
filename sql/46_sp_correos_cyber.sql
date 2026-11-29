@@ -5,7 +5,7 @@ GO
    ---------------------------------------------------------------------
    ops.sp_correos arma, en la asignación, los correos del DAT (CORREO1 y
    CORREO2) para la remesa de CYBER: sub_mail.TXT (CUENTA2|CORREO), que se
-   carga en RCVRY.JSP_TAB_MAIL_REMESA_486; luego RCVRY.JSP_CORREOS_486 purga
+   carga en RCVRY.JSP_TAB_MAIL_REMESA_486; luego RCVRY.JSP_CORREOS_486_BANBAJ purga
    y agrega (caja negra, como los teléfonos).
 
    Reglas de email.PRG:
@@ -21,7 +21,7 @@ GO
       ops.sp_bajar_cyber 'CORREOS' baja lo que ya tiene CYBER a stg.CYBER_CORREO
       y ops.sp_correos_nuevos arma los INSERT (MAIL_INSERTA_NUEVOS).
    2. Depuración (act_mail.prg): bandera de CYBER encendida, se vacía la
-      remesa, se carga sub_mail.TXT, RCVRY.JSP_CORREOS_486 purga lo que ya no
+      remesa, se carga sub_mail.TXT, RCVRY.JSP_CORREOS_486_BANBAJ purga lo que ya no
       llega y se apaga la bandera (MAIL_ACTIVA_BANDERA … MAIL_INACTIVA_BANDERA).
    ===================================================================== */
 SET NOCOUNT ON;
@@ -89,7 +89,7 @@ BEGIN
     VALUES (@id_corrida, 'MAIL_BORRA', 1, N'TRUNCATE TABLE RCVRY.JSP_TAB_MAIL_REMESA_486;'),
            (@id_corrida, 'MAIL_BORRA', 2, N'COMMIT;'),
            (@id_corrida, 'MAIL_BORRA', 3, N'EXIT;'),
-           (@id_corrida, 'MAIL_ACTUALIZA', 1, CONCAT(N'EXECUTE ', ISNULL(cfg.fn_param(@cliente, 'CYBER_PROC_CORREOS'), N'RCVRY.JSP_CORREOS_486'), N';')),
+           (@id_corrida, 'MAIL_ACTUALIZA', 1, CONCAT(N'EXECUTE ', ISNULL(cfg.fn_param(@cliente, 'CYBER_PROC_CORREOS'), N'RCVRY.JSP_CORREOS_486_BANBAJ'), N';')),
            (@id_corrida, 'MAIL_ACTUALIZA', 2, N'COMMIT;'),
            (@id_corrida, 'MAIL_ACTUALIZA', 3, N'exit;');
 END;

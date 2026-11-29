@@ -1,6 +1,10 @@
 --------------------------------------------------------
---  Banbaj · Propuesta de RCVRY.JSP_CORREOS_486 (02/11/2026)
---  Sustituye a la versión actual (JSP_CORREOS_486_actual.sql).
+--  Banbaj · RCVRY.JSP_CORREOS_486_BANBAJ (store nuevo)
+--  NO reemplaza a RCVRY.JSP_CORREOS_486, que usa producción y se queda
+--  igual (JSP_CORREOS_486_actual.sql). No crea ni cambia tablas: usa las
+--  mismas de hoy (JSP_TAB_MAIL_REMESA_486, JSP_TAB_MAIL_NOREMESA_486,
+--  ADDRESS, DELQMST). Banbaj lo llama con el parámetro CYBER_PROC_CORREOS.
+--     GRANT EXECUTE ON RCVRY.JSP_CORREOS_486_BANBAJ TO <usuario de CYBER_ORACLE>;
 --
 --  Cambio: correos y domicilios se tratan por separado.
 --  * Correos (adtype 3): igual que hoy. Activo = viene en la remesa
@@ -15,14 +19,14 @@
 --  * Solo cuentas activas del 486 (dmstatus nulo), grupo 1.
 --  * Optimizado: la lista de correos fuera de remesa se arma sin duplicados en una
 --    sola sentencia y las cuentas activas se revisan con EXISTS.
---  Índice recomendado: JSP_TAB_MAIL_REMESA_486 (CUENTA).
+--  No se crean índices: las tablas se quedan como están.
 --
---  Confirmado (03/11): DELQMST.DMADDR1 es la columna donde
+--  DELQMST.DMADDR1 es la columna donde
 --  queda el domicilio del SCBSDOS (campo DMADDR1 del layout).
 --------------------------------------------------------
 set define off;
 
-CREATE OR REPLACE PROCEDURE "RCVRY"."JSP_CORREOS_486" AS
+CREATE OR REPLACE PROCEDURE "RCVRY"."JSP_CORREOS_486_BANBAJ" AS
 BEGIN
 
     /* ---------------------------------------------------------------
@@ -102,5 +106,5 @@ BEGIN
           );
     COMMIT;
 
-END JSP_CORREOS_486;
+END JSP_CORREOS_486_BANBAJ;
 /

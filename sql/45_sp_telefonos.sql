@@ -11,7 +11,7 @@ GO
    solo van los que tienen AREA + longitud en cfg.PHNVAL (las ladas que admite
    el cargador; copia mensual de PHNVAL de CYBER, sql/47_sp_ladas.sql).
    Con TEL_DEPURACION = ACTUAL se mandan completos (sub_mst.TXT, CUENTA|AREA|TELEFONO|TIPOTEL) y el
-   procedimiento de CYBER (RCVRY.JSP_TELEFONOS_REMESA_486) purga y agrega. Con DIFERENCIA se
+   procedimiento de CYBER (RCVRY.JSP_TEL_REMESA_486_BANBAJ) purga y agrega. Con DIFERENCIA se
    comparan aquí contra una foto de PHONE y a CYBER solo sube lo que cambia (ops.sp_tel_depura_calcular).
 
    Reglas de telbnx.prg (validadas contra TELSAN real: mismas 15,353 líneas):
@@ -143,7 +143,7 @@ BEGIN
     INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
     VALUES (@id_corrida, 'TEL_BORRA', 1, N'TRUNCATE TABLE RCVRY.JSP_TAB_TEL_REMESA_486;');
     /* Renglón del día en RCVRY.JSP_VALIDADOR_TELEFONOS con el total que mandamos (antes lo insertaba FoxPro).
-       JSP_TELEFONOS_REMESA_486 lo completa al final (diferencia contra lo cargado, activos, inactivos, nuevos). */
+       JSP_TEL_REMESA_486_BANBAJ lo completa al final (diferencia contra lo cargado, activos, inactivos, nuevos). */
     IF ISNULL(cfg.fn_param(@cliente, 'CYBER_VALIDADOR_TELEFONOS'), '1') = '1'
         INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
         VALUES (@id_corrida, 'TEL_BORRA', 2, CONCAT(N'INSERT INTO RCVRY.JSP_VALIDADOR_TELEFONOS (CLIENTE, FECHA, TOTAL_TELS) SELECT ''', @cliente, N''', SYSDATE, ', @n,
@@ -152,7 +152,7 @@ BEGIN
     VALUES (@id_corrida, 'TEL_BORRA', 3, N'COMMIT;'),
            (@id_corrida, 'TEL_BORRA', 4, N'EXIT;');
     INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
-    VALUES (@id_corrida, 'TEL_ACTUALIZA', 1, CONCAT(N'EXECUTE ', ISNULL(cfg.fn_param(@cliente, 'CYBER_PROC_TELEFONOS'), N'RCVRY.JSP_TELEFONOS_REMESA_486'), N';')),
+    VALUES (@id_corrida, 'TEL_ACTUALIZA', 1, CONCAT(N'EXECUTE ', ISNULL(cfg.fn_param(@cliente, 'CYBER_PROC_TELEFONOS'), N'RCVRY.JSP_TEL_REMESA_486_BANBAJ'), N';')),
            (@id_corrida, 'TEL_ACTUALIZA', 2, N'COMMIT;'),
            (@id_corrida, 'TEL_ACTUALIZA', 3, N'exit;');
     /* Bandera de CYBER: TEL_ACTIVA_BANDERA / TEL_INACTIVA_BANDERA */

@@ -201,8 +201,8 @@ BEGIN
         (N'JSP_TAB_TEL_DEPURA_486 (depuración por diferencia; falla si el DBA no la ha creado)', N'select count(*) from RCVRY.jsp_tab_tel_depura_486'),
         (N'JSP_TAB_MAIL_REMESA_486 (remesa de correos)', N'select count(*) from RCVRY.jsp_tab_mail_remesa_486'),
         (N'JSP_VALIDADOR_TELEFONOS', N'select count(*) from RCVRY.jsp_validador_telefonos'),
-        (N'Stores instalados y válidos (de 3: JSP_TELEFONOS_REMESA_486, JSP_TELEFONOS_DEPURA_486, JSP_CORREOS_486)',
-         N'select count(*) from all_objects where owner = ''RCVRY'' and object_type = ''PROCEDURE'' and status = ''VALID'' and object_name in (''JSP_TELEFONOS_REMESA_486'', ''JSP_TELEFONOS_DEPURA_486'', ''JSP_CORREOS_486'')');
+        (N'Stores instalados y válidos (de 3: JSP_TEL_REMESA_486_BANBAJ, JSP_TELEFONOS_DEPURA_486, JSP_CORREOS_486_BANBAJ)',
+         N'select count(*) from all_objects where owner = ''RCVRY'' and object_type = ''PROCEDURE'' and status = ''VALID'' and object_name in (''JSP_TEL_REMESA_486_BANBAJ'', ''JSP_TELEFONOS_DEPURA_486'', ''JSP_CORREOS_486_BANBAJ'')');
     DECLARE cc CURSOR LOCAL FAST_FORWARD FOR SELECT PRUEBA, Q FROM @c ORDER BY ORDEN;
     OPEN cc; FETCH NEXT FROM cc INTO @p, @q;
     WHILE @@FETCH_STATUS = 0

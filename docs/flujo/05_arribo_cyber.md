@@ -20,7 +20,7 @@ Fuente: [`mmd/05_arribo_cyber.mmd`](mmd/05_arribo_cyber.mmd) · Código: `sql/76
 - **Bandera:** toda la depuración corre con la bandera de CYBER encendida (`CYBER_BANDERA_TELEFONOS`, 416, la misma de correos) en `RPT_LOG_CYBER_REG` y su bitácora `RPT_LOG_CYBER`. El store deja ahí cada etapa. Se apaga al terminar o si algo falla.
 - Si no hay cambios, no se sube nada ni se ejecuta el store. Si no hay nuevos, no sale SCBTEL.
 
-Mientras el DBA no instale la tabla y el store, `TEL_DEPURACION = ACTUAL` sube la remesa completa a `JSP_TAB_TEL_REMESA_486` y ejecuta `JSP_TELEFONOS_REMESA_486`, con el SCBTEL completo (también con la bandera). `NUEVOS` se toma como `DIFERENCIA`.
+Mientras el DBA no instale la tabla y el store, `TEL_DEPURACION = ACTUAL` sube la remesa completa a `JSP_TAB_TEL_REMESA_486` y ejecuta `JSP_TEL_REMESA_486_BANBAJ`, con el SCBTEL completo (también con la bandera). `NUEVOS` se toma como `DIFERENCIA`.
 
 **Gescar sin teléfono.** Después de la depuración, lo activo en CYBER es lo de `ops.TELEFONO`. Por eso `SCBACTH_SINTEL.TXT` sale de nuestros teléfonos: las cuentas nuevas y reasignadas sin renglón en `ops.TELEFONO`, incluidas las que solo tenían un teléfono de queja. Se genera con la asignación y se escribe y avisa junto con los gescar de nuevas y reasignadas cuando suben los saldos.
 | # | Paso del job | Cuándo | Bitácora |
@@ -28,7 +28,7 @@ Mientras el DBA no instale la tabla y el store, `TEL_DEPURACION = ACTUAL` sube l
 | 0 | Al terminar la asignación se escribe el SCBSDOS y se avisa (`ARCHIVOS_LISTOS_486`). El SCBTEL y los gescar todavía no (`ops.fn_archivos_diferidos`) | Corrida OK | `EXPORTAR AUTOMATICO` |
 | 1 | Se marcan los saldos arriba y se escriben y avisan los gescar de nuevas, reasignadas y sin teléfono | Cuentas con `DMHOSTUP` del día = cuentas del SCBSDOS | `ARRIBO SALDOS`, `GESCAR SIN TELEFONO` |
 | 2 | **Depuración de teléfonos** (con la bandera): foto de `PHONE`, diferencia, solo los cambios a `JSP_TAB_TEL_DEPURA_486`; si cuadran, `JSP_TELEFONOS_DEPURA_486`. Luego escribe el SCBTEL (solo nuevos; si no hay, no sale) y avisa que ya se puede subir | Saldos arriba | `CYBER EJECUTA`, `TEL DIFERENCIA`, `TEL REMESA VALIDADA`, `ARRIBO TELEFONOS` |
-| 3 | **Depuración de correos:** correos nuevos en `ADDRESS`, bandera 416, remesa y `JSP_CORREOS_486` | Depuración de teléfonos OK | `ARRIBO CORREOS` |
+| 3 | **Depuración de correos:** correos nuevos en `ADDRESS`, bandera 416, remesa y `JSP_CORREOS_486_BANBAJ` | Depuración de teléfonos OK | `ARRIBO CORREOS` |
 | 4 | **SCBTEL arriba:** los teléfonos nuevos ya están en `PHONE_G1` | Teléfonos OK en una vuelta anterior y ≥ `ARRIBO_MIN_PCT` de los nuevos en `PHONE_G1` (sin nuevos, de inmediato) | `ARRIBO SCBTEL` |
 
 **Foto de pendientes** (`ops.sp_arribo_base`, al terminar la asignación). Compara lo que se manda con lo que CYBER ya tiene y guarda en `ops.ARRIBO_PENDIENTE` lo que falta:

@@ -1,7 +1,12 @@
 --------------------------------------------------------
---  Banbaj · Versión optimizada de RCVRY.JSP_TELEFONOS_REMESA_486 (02/11/2026)
---  Sustituye a la versión actual (JSP_TELEFONOS_REMESA_486_actual.sql, 27/12/2025).
---  Hace lo mismo, con menos lecturas de PHONE y de DELQMST:
+--  Banbaj · RCVRY.JSP_TEL_REMESA_486_BANBAJ (store nuevo)
+--  NO reemplaza a RCVRY.JSP_TELEFONOS_REMESA_486, que usa producción y se
+--  queda igual (JSP_TELEFONOS_REMESA_486_actual.sql). No crea ni cambia
+--  tablas: usa las mismas de hoy (JSP_TAB_TEL_REMESA_486, PHONE, PHONE_G1,
+--  DELQMST, JSP_VALIDADOR_TELEFONOS, RPT_LOG_CYBER). Banbaj lo llama con el
+--  parámetro CYBER_PROC_TELEFONOS.
+--     GRANT EXECUTE ON RCVRY.JSP_TEL_REMESA_486_BANBAJ TO <usuario de CYBER_ORACLE>;
+--  Hace lo mismo que el de producción, con menos lecturas de PHONE y de DELQMST:
 --
 --  1. Teléfonos nuevos: los de la remesa que están en PHONE_G1 (arribo del
 --     SCBTEL) y no en PHONE se insertan en PHONE. Antes se copiaba todo
@@ -19,13 +24,11 @@
 --     script TEL_BORRA de Banbaj con el total enviado; si no existe, lo crea).
 --  6. Si algo falla, deja el error en la bitácora de CYBER y regresa el error.
 --
---  Índices recomendados (si no existen):
---     JSP_TAB_TEL_REMESA_486 (CUENTA, AREA, TELEFONO)
---     PHONE_G1 (PHACCT, PHAREACODE, PHPHONE)
+--  No se crean índices: las tablas se quedan como están.
 --------------------------------------------------------
 set define off;
 
-CREATE OR REPLACE PROCEDURE "RCVRY"."JSP_TELEFONOS_REMESA_486" AS
+CREATE OR REPLACE PROCEDURE "RCVRY"."JSP_TEL_REMESA_486_BANBAJ" AS
     c_proc     CONSTANT NUMBER       := 376;
     c_grupo    CONSTANT VARCHAR2(5)  := '1';
     c_cliente  CONSTANT VARCHAR2(5)  := '486';
@@ -149,5 +152,5 @@ EXCEPTION
         INSERT INTO RPT_LOG_CYBER VALUES (c_proc, 99, SYSDATE, 'PRODUCCION', SUBSTR('ERROR: ' || SQLERRM, 1, 200));
         COMMIT;
         RAISE;
-END JSP_TELEFONOS_REMESA_486;
+END JSP_TEL_REMESA_486_BANBAJ;
 /

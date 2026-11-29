@@ -15,10 +15,10 @@ GO
           DIFERENCIA = baja la foto de PHONE de las cuentas activas, la compara aquí con nuestros teléfonos y a
                        CYBER solo sube lo que cambia (RCVRY.JSP_TAB_TEL_DEPURA_486: I inactivar, A activar, N nuevo);
                        si cuadra, ejecuta JSP_TELEFONOS_DEPURA_486. El SCBTEL lleva solo los nuevos.
-          ACTUAL     = remesa completa (RCVRY.JSP_TAB_TEL_REMESA_486) y JSP_TELEFONOS_REMESA_486.
+          ACTUAL     = remesa completa (RCVRY.JSP_TAB_TEL_REMESA_486) y JSP_TEL_REMESA_486_BANBAJ.
         Se apaga la bandera, se escribe el SCBTEL (si hay nuevos) y se avisa a asignaciones que ya lo puede subir.
      3. Depuración de correos (con la de teléfonos OK): correos nuevos en ADDRESS, bandera 416,
-        remesa y JSP_CORREOS_486, bandera apagada.
+        remesa y JSP_CORREOS_486_BANBAJ, bandera apagada.
      4. Asignaciones sube el SCBTEL: los nuevos llegan a PHONE_G1.
      5. Blanqueo de status y confirmación de la asignación (ops.sp_arribo_posterior).
 
@@ -263,7 +263,7 @@ END;
 GO
 
 /* Lo que quedó en CYBER tiene que tener los mismos renglones que lo que mandamos antes de ejecutar el store:
-   con ACTUAL, RCVRY.JSP_TAB_TEL_REMESA_486 contra ops.TELEFONO (si no, JSP_TELEFONOS_REMESA_486 inactivaría teléfonos
+   con ACTUAL, RCVRY.JSP_TAB_TEL_REMESA_486 contra ops.TELEFONO (si no, JSP_TEL_REMESA_486_BANBAJ inactivaría teléfonos
    buenos); con DIFERENCIA (@depura = 1), RCVRY.JSP_TAB_TEL_DEPURA_486 contra ops.TEL_DEPURA.
    @conteo_cyber sirve para probar sin servidor vinculado. */
 CREATE OR ALTER PROCEDURE ops.sp_tel_remesa_validar
@@ -353,9 +353,9 @@ BEGIN
     BEGIN TRY
         IF @que = 'CORREOS'
         BEGIN
-            /* Sin remesa, JSP_CORREOS_486 inactivaría todos los correos del 486 */
+            /* Sin remesa, JSP_CORREOS_486_BANBAJ inactivaría todos los correos del 486 */
             IF NOT EXISTS (SELECT 1 FROM ops.CORREO WHERE ID_CORRIDA = @id_corrida)
-                THROW 50766, 'La corrida no tiene correos para la remesa; no se ejecuta JSP_CORREOS_486.', 1;
+                THROW 50766, 'La corrida no tiene correos para la remesa; no se ejecuta JSP_CORREOS_486_BANBAJ.', 1;
             IF @solo_mostrar = 0 EXEC ops.sp_bajar_cyber 'CORREOS', @id_corrida = @id_corrida;   -- arma MAIL_INSERTA_NUEVOS
             EXEC ops.sp_cyber_remesa @id_corrida, 'MAIL', @n OUTPUT;
             EXEC ops.sp_cyber_ejecutar @id_corrida, 'MAIL_INSERTA_NUEVOS', @solo_mostrar;
@@ -374,7 +374,7 @@ BEGIN
             /* Sin teléfonos nuestros, cualquiera de los dos stores inactivaría todos los teléfonos del 486 */
             IF NOT EXISTS (SELECT 1 FROM ops.TELEFONO WHERE ID_CORRIDA = @id_corrida)
                 THROW 50767, 'La corrida no tiene teléfonos; no se ejecuta la depuración de teléfonos en CYBER.', 1;
-            /* Modo (TEL_DEPURACION): ACTUAL = remesa completa y JSP_TELEFONOS_REMESA_486; DIFERENCIA = foto de PHONE,
+            /* Modo (TEL_DEPURACION): ACTUAL = remesa completa y JSP_TEL_REMESA_486_BANBAJ; DIFERENCIA = foto de PHONE,
                comparación aquí y a CYBER solo lo que cambia (JSP_TELEFONOS_DEPURA_486). NUEVOS se toma como DIFERENCIA. */
             SET @cli = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
             SET @modo = UPPER(ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cli, 'TEL_DEPURACION'))), N''), N'ACTUAL'));
@@ -389,7 +389,7 @@ BEGIN
             BEGIN
                 UPDATE ops.CYBER_SCRIPT SET SENTENCIA = N'TRUNCATE TABLE RCVRY.JSP_TAB_TEL_REMESA_486;'
                 WHERE ID_CORRIDA = @id_corrida AND SCRIPT = 'TEL_BORRA' AND NUM = 1;
-                UPDATE ops.CYBER_SCRIPT SET SENTENCIA = CONCAT(N'EXECUTE ', ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_TELEFONOS'), N''), N'RCVRY.JSP_TELEFONOS_REMESA_486'), N';')
+                UPDATE ops.CYBER_SCRIPT SET SENTENCIA = CONCAT(N'EXECUTE ', ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_TELEFONOS'), N''), N'RCVRY.JSP_TEL_REMESA_486_BANBAJ'), N';')
                 WHERE ID_CORRIDA = @id_corrida AND SCRIPT = 'TEL_ACTUALIZA' AND NUM = 1;
                 EXEC ops.sp_cyber_remesa @id_corrida, 'TEL', @n OUTPUT;
                 EXEC ops.sp_cyber_ejecutar @id_corrida, 'TEL_BORRA', @solo_mostrar;
@@ -569,7 +569,7 @@ GO
                       SCBSDOS. Con CYBER_HOSTUP_EXPR vacío: al menos ARRIBO_MIN_PCT % de las cuentas y domicilios
                       pendientes ya están en DELQMST.
      SCBTEL subido  = al menos ARRIBO_MIN_PCT % de los teléfonos pendientes ya están en PHONE_G1, y las cuentas
-                      pendientes ya están activas (JSP_TELEFONOS_REMESA_486 solo trabaja cuentas activas).
+                      pendientes ya están activas (JSP_TEL_REMESA_486_BANBAJ solo trabaja cuentas activas).
      Sin pendientes = CYBER ya tiene todo lo que necesita el procedimiento: se arriba en la siguiente vuelta.
    EXEC ops.sp_marcar_arribo <corrida>, 'FIN' da todo por subido. */
 CREATE OR ALTER PROCEDURE ops.sp_arribo_automatico

@@ -9,8 +9,10 @@ Lo que falta para cerrar el 486. Lo que ya está hecho no se lista aquí; su det
 
 ## Instalación en CYBER (DBA)
 
-- [ ] Instalar `cyber/486/oracle/JSP_CORREOS_486.sql`.
-- [ ] Instalar `cyber/486/oracle/JSP_TELEFONOS_REMESA_486.sql`.
+Banbaj usa stores propios en CYBER. Los que usa hoy producción (`JSP_CORREOS_486`, `JSP_TELEFONOS_REMESA_486`) y las tablas de CYBER se quedan igual; solo se crean stores nuevos.
+
+- [ ] Instalar `cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql` (store nuevo) y dar `EXECUTE` al usuario de `CYBER_ORACLE`.
+- [ ] Instalar `cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql` (store nuevo) y dar `EXECUTE` al usuario de `CYBER_ORACLE`.
 - [ ] Instalar `cyber/486/oracle/JSP_TELEFONOS_DEPURA_486.sql` (tabla `RCVRY.JSP_TAB_TEL_DEPURA_486` y store) y dar `SELECT` en `RCVRY.PHONE` al usuario de `CYBER_ORACLE`. Mientras tanto, `TEL_DEPURACION = ACTUAL`.
 - [ ] Confirmar que `RCVRY.PHNVAL` es el esquema que copia el job (`CYBER_TABLA_LADAS`) y que el usuario de `CYBER_ORACLE` tiene `SELECT`.
 - [ ] Confirmar que `RCVRY.JSP_VALIDADOR_TELEFONOS` no tiene más columnas obligatorias que CLIENTE, FECHA y TOTAL_TELS.

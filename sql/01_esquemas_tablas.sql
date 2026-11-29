@@ -204,7 +204,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_PAGO_ARRIBADO_CORRIDA'
     CREATE INDEX IX_PAGO_ARRIBADO_CORRIDA ON dat.PAGO_ARRIBADO (ID_CORRIDA);
 GO
 /* Teléfonos que se arriban a CYBER en la asignación (antes TELSAN.DBF): uno por
-   cuenta + área + teléfono. CYBER (RCVRY.JSP_TELEFONOS_REMESA_486) purga y agrega. */
+   cuenta + área + teléfono. CYBER (RCVRY.JSP_TEL_REMESA_486_BANBAJ) purga y agrega. */
 IF OBJECT_ID('ops.TELEFONO') IS NULL
 CREATE TABLE ops.TELEFONO (
     ID_CORRIDA  INT          NOT NULL,
@@ -245,7 +245,7 @@ CREATE TABLE ops.TEL_DEPURA (
 );
 GO
 /* Correos que se arriban a CYBER en la asignación (antes email.PRG -> sub_mail.TXT).
-   CYBER (RCVRY.JSP_CORREOS_486) purga y agrega. */
+   CYBER (RCVRY.JSP_CORREOS_486_BANBAJ) purga y agrega. */
 IF OBJECT_ID('ops.CORREO') IS NULL
 CREATE TABLE ops.CORREO (
     ID_CORRIDA  INT           NOT NULL,

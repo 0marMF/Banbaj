@@ -255,7 +255,7 @@ El usuario de Oracle de la credencial `CYBER_ORACLE` necesita, en el esquema `RC
 | `ADDRESS` | `INSERT` (correos nuevos) |
 | `JSP_VALIDADOR_TELEFONOS` | `INSERT` |
 | `RPT_LOG_CYBER_REG`, `RPT_LOG_CYBER` | `UPDATE` / `INSERT` (bandera 416 de correos y teléfonos) |
-| `JSP_TELEFONOS_REMESA_486`, `JSP_TELEFONOS_DEPURA_486`, `JSP_CORREOS_486` | `EXECUTE` |
+| `JSP_TEL_REMESA_486_BANBAJ`, `JSP_TELEFONOS_DEPURA_486`, `JSP_CORREOS_486_BANBAJ` | `EXECUTE` |
 | `DELQMST` | `SELECT` (detectar el arribo, status) y `UPDATE` (retiro, saldos, vencido, blanqueo) |
 | `UDA1` | `UPDATE` (pago mínimo, PVS y REE) |
 | `PMTFIL` | `SELECT` (cuadre de pagos) |
@@ -433,8 +433,8 @@ Cada 30 minutos el job llama `ops.sp_diario_486`. Esto es lo que hace:
    - Con más de 100 cuentas nuevas avisa con ALERTA\_NUEVAS\_486.
 4. Si llega la base de un segmento que ese día no se asignó (por ejemplo Consumo después de TDC), corre otra asignación solo con ese segmento. Si la ACT y las ASIG del día ya están hechas, contesta "DIA COMPLETO" y no repite nada. En ese momento revisa el **arribo automático a CYBER** (`ops.sp_arribo_automatico`, `ARRIBO_AUTOMATICO = 1`):
    - **Saldos:** en cuanto detecta que el operador ya subió el SCBSDOS (cuentas con `DMHOSTUP` del día = cuentas del SCBSDOS), escribe y avisa los gescar de nuevas, reasignadas y sin teléfono (este último sale de nuestro archivo de teléfonos).
-   - **Teléfonos:** enseguida enciende la bandera 416. Con `TEL_DEPURACION = DIFERENCIA` baja la foto de `PHONE`, la compara con nuestro archivo y sube solo los cambios; si quedaron completos en CYBER, ejecuta `JSP_TELEFONOS_DEPURA_486` (con `ACTUAL`: remesa completa y `JSP_TELEFONOS_REMESA_486`). Apaga la bandera, escribe y avisa el SCBTEL. Si no cuadra (50776) o se inactivaría demasiado (50779), no se toca CYBER, no sale el SCBTEL, se apaga la bandera y llega un hallazgo.
-   - **Correos:** con los teléfonos OK, inserta los correos nuevos en `ADDRESS`, enciende la bandera 416, carga la remesa, ejecuta `JSP_CORREOS_486` y apaga la bandera.
+   - **Teléfonos:** enseguida enciende la bandera 416. Con `TEL_DEPURACION = DIFERENCIA` baja la foto de `PHONE`, la compara con nuestro archivo y sube solo los cambios; si quedaron completos en CYBER, ejecuta `JSP_TELEFONOS_DEPURA_486` (con `ACTUAL`: remesa completa y `JSP_TEL_REMESA_486_BANBAJ`). Apaga la bandera, escribe y avisa el SCBTEL. Si no cuadra (50776) o se inactivaría demasiado (50779), no se toca CYBER, no sale el SCBTEL, se apaga la bandera y llega un hallazgo.
+   - **Correos:** con los teléfonos OK, inserta los correos nuevos en `ADDRESS`, enciende la bandera 416, carga la remesa, ejecuta `JSP_CORREOS_486_BANBAJ` y apaga la bandera.
    - **SCBTEL arriba:** en cuanto detecta que los teléfonos nuevos ya están en `PHONE_G1`, marca `ARRIBO SCBTEL` y manda la confirmación.
    - Cada uno corre una sola vez por corrida. Si falla queda `ERROR` en la bitácora y no se reintenta solo.
 
@@ -785,7 +785,7 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 - [ ] `03_parametros_y_credenciales.sql`: origen de Oracle, credenciales y prueba de STATUS OK
 - [ ] La cuenta del servicio de SQL Server llega a `\\192.168.50.13\q`
 - [ ] La cuenta del servicio de SQL Server puede leer las carpetas de entrada y escribir en la salida, en MIS y en C:\\
-- [ ] Nuevas versiones instaladas en CYBER: `RCVRY.JSP_CORREOS_486` (`cyber/486/oracle/JSP_CORREOS_486.sql`: solo queda activo el domicilio de la última base maestra) y `RCVRY.JSP_TELEFONOS_REMESA_486` (`cyber/486/oracle/JSP_TELEFONOS_REMESA_486.sql`: optimizado, misma lógica)
+- [ ] Stores nuevos de Banbaj instalados en CYBER (los de producción, `JSP_CORREOS_486` y `JSP_TELEFONOS_REMESA_486`, y las tablas no se tocan): `RCVRY.JSP_CORREOS_486_BANBAJ` (`cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql`: solo queda activo el domicilio de la última base maestra) y `RCVRY.JSP_TEL_REMESA_486_BANBAJ` (`cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql`: optimizado, misma lógica)
 - [ ] Usuario de Oracle con los permisos del arribo automático (ver *Permisos en CYBER para el arribo automático*) y columnas de las remesas confirmadas contra los `.CTL`
 - [ ] Durante el paralelo, en 0 todo lo que escribe en CYBER o manda correos: `ARRIBO_AUTOMATICO`, `RETIRO_AUTOMATICO`, `RETIRO_CYBER_AUTOMATICO`, `ACT_CYBER_AUTOMATICO`, `BLANQUEO_AUTOMATICO`, `CONFIRMACION_AUTOMATICA` y `CUADRE_AUTOMATICO`; al salir a producción, todos en 1 (proceso autónomo)
 - [ ] Copia de `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` a mano en cada retiro (el servidor no tiene acceso)

@@ -131,6 +131,7 @@ ORDER BY a.CLAVE;
 
 - Repón siempre `CYBER_ORACLE_ORIGEN`, con puerto y servicio: `192.168.90.10:1521/NOMBRE_SERVICIO` (sale del `tnsnames.ora` de la PC donde corre sqlldr, o te lo da el DBA con `lsnrctl status`).
 - Repón también cualquier otro parámetro que hayas ajustado a mano, como rutas o tu correo de prueba.
+- **No** repongas `CYBER_PROC_CORREOS` ni `CYBER_PROC_TELEFONOS`: ahora apuntan a los stores nuevos de Banbaj (`RCVRY.JSP_CORREOS_486_BANBAJ`, `RCVRY.JSP_TEL_REMESA_486_BANBAJ`); los de producción no se tocan.
 - **No** repongas `ARRIBO_AUTOMATICO`, `ACT_CYBER_AUTOMATICO`, `RETIRO_CYBER_AUTOMATICO`, `BLANQUEO_AUTOMATICO`, `CONFIRMACION_AUTOMATICA` ni `RUTA_DEVOLUCION_CYBER`: sus valores de la semilla (1, 1, 1, 1, 1 y vacío) son el proceso autónomo.
 - `VALIDAR_LAYOUT` y `VALIDAR_DATOS` vienen en 1. No escriben en CYBER, solo detienen y avisan al equipo de asignaciones, así que conviene dejarlos prendidos también durante el paralelo.
 - Lo que cambies en `cfg.ARCHIVO` (carpeta, nombre), en `cfg.ARCHIVO_COLUMNA` (encabezados), en los catálogos y en las reglas de datos se conserva cuando vuelvas a correr la semilla. Si habías cambiado la carpeta de entrada de algún archivo, vuelve a dejar la de fábrica: `\\192.168.50.13\q\CYBER\C_486\{AAAA}\{MES}\{DD}\`.

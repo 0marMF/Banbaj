@@ -19,8 +19,8 @@ Diagrama: `docs/flujo/05_arribo_cyber.md` (y su imagen en `docs/flujo/img/`).
 | Aviso de archivos listos | **Job** | ARCHIVOS_LISTOS_486 a asignaciones |
 | Subir SCBSDOS, SCBTEL, SCBPAG y gescar | Asignaciones | Cargador de CYBER |
 | Gescar de nuevas, reasignadas y sin teléfono (escribir y avisar) | **Job** | En cuanto detecta que subió el SCBSDOS |
-| Depuración de teléfonos con la bandera 416 (con `DIFERENCIA`: foto de `PHONE`, solo los cambios a `JSP_TAB_TEL_DEPURA_486` y `JSP_TELEFONOS_DEPURA_486`; con `ACTUAL`: remesa completa y `JSP_TELEFONOS_REMESA_486`) y después escribir y avisar el SCBTEL | **Job** | En cuanto detecta que subió el SCBSDOS |
-| Depuración de correos (correos nuevos, bandera 416, remesa, `JSP_CORREOS_486`) | **Job** | Después de la depuración de teléfonos OK |
+| Depuración de teléfonos con la bandera 416 (con `DIFERENCIA`: foto de `PHONE`, solo los cambios a `JSP_TAB_TEL_DEPURA_486` y `JSP_TELEFONOS_DEPURA_486`; con `ACTUAL`: remesa completa y `JSP_TEL_REMESA_486_BANBAJ`) y después escribir y avisar el SCBTEL | **Job** | En cuanto detecta que subió el SCBSDOS |
+| Depuración de correos (correos nuevos, bandera 416, remesa, `JSP_CORREOS_486_BANBAJ`) | **Job** | Después de la depuración de teléfonos OK |
 | Blanqueo de status (días 1 a 10) | **Job** | Después de la depuración de correos |
 | Fin del arribo y `CONFIRMACION_ASIG_486` | **Job** | Con correos y teléfonos OK, el gescar sin teléfono hecho y el SCBTEL arriba |
 | Scripts de la actualización (`ACT_*`) | **Job** | Al terminar la actualización |
@@ -46,7 +46,9 @@ Para volver a correr todo a mano: `UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CL
 
 
 
-**Permisos del usuario de Oracle** (el de la credencial `CYBER_ORACLE`): `TRUNCATE`/`INSERT`/`SELECT` en `RCVRY.JSP_TAB_TEL_REMESA_486` (el `SELECT` cuenta la remesa antes de la depuración) y `RCVRY.JSP_TAB_MAIL_REMESA_486`, `INSERT` en `RCVRY.ADDRESS` y `RCVRY.JSP_VALIDADOR_TELEFONOS`, `UPDATE` en `RCVRY.RPT_LOG_CYBER_REG` y `EXECUTE` de `RCVRY.JSP_TELEFONOS_REMESA_486` y `RCVRY.JSP_CORREOS_486`. Sin ellos el arribo queda en `ERROR` con el mensaje de Oracle.
+**Stores de Banbaj:** son nuevos (`JSP_CORREOS_486_BANBAJ`, `JSP_TEL_REMESA_486_BANBAJ`, `JSP_TELEFONOS_DEPURA_486`). Los que usa hoy producción (`JSP_CORREOS_486`, `JSP_TELEFONOS_REMESA_486`) y las tablas de CYBER no se modifican; sus versiones vigentes quedan de referencia en `cyber/486/oracle/*_actual.sql`.
+
+**Permisos del usuario de Oracle** (el de la credencial `CYBER_ORACLE`): `TRUNCATE`/`INSERT`/`SELECT` en `RCVRY.JSP_TAB_TEL_REMESA_486` (el `SELECT` cuenta la remesa antes de la depuración) y `RCVRY.JSP_TAB_MAIL_REMESA_486`, `INSERT` en `RCVRY.ADDRESS` y `RCVRY.JSP_VALIDADOR_TELEFONOS`, `UPDATE` en `RCVRY.RPT_LOG_CYBER_REG` y `EXECUTE` de `RCVRY.JSP_TEL_REMESA_486_BANBAJ` y `RCVRY.JSP_CORREOS_486_BANBAJ`. Sin ellos el arribo queda en `ERROR` con el mensaje de Oracle.
 
 ## Asignación (`ops.sp_asignacion_486`)
 
@@ -66,10 +68,10 @@ Con `ACTUAL` se mandan todos los del DAT; CYBER purga y agrega. El orden es el d
 1. Que ya hayan subido los saldos (SCBSDOS).
 2. `cyber\TEL_ACTIVA_BANDERA.sql` y `cyber\TEL_BORRA.sql` (vacía la remesa).
 3. Cargar `sub_mst.TXT` en `RCVRY.JSP_TAB_TEL_REMESA_486` con `LOAD_TEL_REMESA.CTL` (sqlldr, igual que hoy) y revisar que la tabla tenga **los mismos renglones que `sub_mst.TXT`**. Si no, no seguir.
-4. Ejecutar `cyber\TEL_ACTUALIZA.sql` (`EXECUTE RCVRY.JSP_TELEFONOS_REMESA_486`) y `cyber\TEL_INACTIVA_BANDERA.sql`.
+4. Ejecutar `cyber\TEL_ACTUALIZA.sql` (`EXECUTE RCVRY.JSP_TEL_REMESA_486_BANBAJ`) y `cyber\TEL_INACTIVA_BANDERA.sql`.
 5. Subir `SCBTEL.TXT`: activa nuestros teléfonos, también los nuevos. Después, los correos.
 
-Qué hace el procedimiento de CYBER (la versión optimizada para instalar está en `cyber/486/oracle/JSP_TELEFONOS_REMESA_486.sql`):
+Qué hace el procedimiento de CYBER (la versión optimizada para instalar está en `cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql`):
 - Inserta en `PHONE` los teléfonos de la remesa que están en `PHONE_G1` y no en `PHONE`, solo de cuentas activas del 486 (`dmstatus` nulo).
 - **Inactiva** (`HIAS`) los teléfonos activos del 486 que no vienen en la remesa, salvo los marcados con gestor de queja (`HOMS`, `HPHPI`, `BLACK`, `ZZZTE`).
 - **Activa** (`HAAS`) los teléfonos de la remesa que estaban inactivos, salvo esos mismos gestores de queja: aunque Banbaj mandara un teléfono con queja, CYBER no lo reactiva.
@@ -77,11 +79,11 @@ Qué hace el procedimiento de CYBER (la versión optimizada para instalar está 
 - Al final completa el renglón del día de `RCVRY.JSP_VALIDADOR_TELEFONOS`. Ese renglón lo inserta `cyber\TEL_BORRA.sql` con el total de teléfonos que mandó Banbaj (parámetro `CYBER_VALIDADOR_TELEFONOS`), así que la diferencia contra lo que cargó sqlldr sigue sirviendo.
 
 **Correos (solo en la asignación).** Como hoy (email.PRG + act_mail.prg):
-1. `EXEC ops.sp_bajar_cyber 'CORREOS', @id_corrida = <ID>;` baja los correos que ya tiene CYBER y arma `cyber\MAIL_INSERTA_NUEVOS.sql`; volver a exportar la corrida. **No es opcional:** `JSP_CORREOS_486` solo activa e inactiva correos que ya existen en `ADDRESS`; los correos nuevos solo entran con este INSERT.
+1. `EXEC ops.sp_bajar_cyber 'CORREOS', @id_corrida = <ID>;` baja los correos que ya tiene CYBER y arma `cyber\MAIL_INSERTA_NUEVOS.sql`; volver a exportar la corrida. **No es opcional:** `JSP_CORREOS_486_BANBAJ` solo activa e inactiva correos que ya existen en `ADDRESS`; los correos nuevos solo entran con este INSERT.
 2. Correr `cyber\MAIL_INSERTA_NUEVOS.sql` (INSERT en `RCVRY.ADDRESS` de los nuevos).
-3. Depuración: `cyber\MAIL_ACTIVA_BANDERA.sql` → `cyber\MAIL_BORRA.sql` → cargar `sub_mail.TXT` con `LOAD_MAIL_REMESA.CTL` → revisar la tabla → `cyber\MAIL_ACTUALIZA.sql` (`JSP_CORREOS_486` purga lo que ya no llega) → `cyber\MAIL_INACTIVA_BANDERA.sql`.
+3. Depuración: `cyber\MAIL_ACTIVA_BANDERA.sql` → `cyber\MAIL_BORRA.sql` → cargar `sub_mail.TXT` con `LOAD_MAIL_REMESA.CTL` → revisar la tabla → `cyber\MAIL_ACTUALIZA.sql` (`JSP_CORREOS_486_BANBAJ` purga lo que ya no llega) → `cyber\MAIL_INACTIVA_BANDERA.sql`.
 
-Qué hace `JSP_CORREOS_486`: inactiva (`HIAS`) lo que está en `ADDRESS` de cuentas activas del 486 y no viene en la remesa, y activa (`HAAS`) lo de la remesa que estaba inactivo, salvo gestores `HOMS` y `HPHPI`. Solo queda activo el domicilio de la última base maestra: el de `DELQMST.DMADDR1`, que sube con el SCBSDOS. **Antes de la primera corrida hay que instalar en CYBER `cyber/486/oracle/JSP_CORREOS_486.sql`.**
+Qué hace `JSP_CORREOS_486_BANBAJ`: inactiva (`HIAS`) lo que está en `ADDRESS` de cuentas activas del 486 y no viene en la remesa, y activa (`HAAS`) lo de la remesa que estaba inactivo, salvo gestores `HOMS` y `HPHPI`. Solo queda activo el domicilio de la última base maestra: el de `DELQMST.DMADDR1`, que sube con el SCBSDOS. **Antes de la primera corrida hay que instalar en CYBER `cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql`.**
 
 **Gescar de cuentas sin teléfono.** Sale de nuestro archivo de teléfonos (las nuevas y reasignadas sin renglón en `ops.TELEFONO`), así que no hay que esperar al SCBTEL: se genera con la asignación y el job lo escribe junto con los gescar de nuevas y reasignadas al subir los saldos. A mano: `EXEC ops.sp_arribo_gescar_sintel <ID>;` (lo vuelve a generar, lo escribe y avisa).
 
