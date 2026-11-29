@@ -51,7 +51,7 @@ CREATE OR ALTER PROCEDURE ops.sp_crear_carpeta
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @fso INT, @hr INT, @existe INT, @i INT, @parcial NVARCHAR(400);
+    DECLARE @fso INT, @hr INT, @existe INT, @i INT, @parcial NVARCHAR(400), @carpeta INT;
     SET @ruta = RTRIM(@ruta);
     IF RIGHT(@ruta, 1) <> N'\' SET @ruta += N'\';
     -- la primera carpeta que se puede crear va después de "C:\" o de "\\servidor\recurso\"
@@ -63,7 +63,14 @@ BEGIN
     BEGIN
         SET @parcial = LEFT(@ruta, @i);
         EXEC @hr = sp_OAMethod @fso, 'FolderExists', @existe OUT, @parcial;
-        IF @hr = 0 AND @existe = 0 EXEC @hr = sp_OAMethod @fso, 'CreateFolder', NULL, @parcial;
+        /* CreateFolder regresa un objeto Folder: se recibe en @carpeta y se libera. Con NULL, SQL Server intenta
+           mandarlo como resultado y falla (0x80042732 Output values of type Object are not allowed in result sets). */
+        IF @hr = 0 AND @existe = 0
+        BEGIN
+            SET @carpeta = NULL;
+            EXEC @hr = sp_OAMethod @fso, 'CreateFolder', @carpeta OUT, @parcial;
+            IF @carpeta IS NOT NULL EXEC sp_OADestroy @carpeta;
+        END;
         IF @hr <> 0 EXEC ops.sp_oa_error @fso, @hr, N'crear la carpeta';
         SET @i = CHARINDEX(N'\', @ruta, @i + 1);
     END;
