@@ -29,10 +29,11 @@ Para instalar en el servidor, migrar desde FoxPro y operar día a día, sigue el
 | `60_sp_orquestadores.sql` | `ops.sp_asignacion_486` y `ops.sp_actualizacion_486` |
 | `70_sp_procesos_manuales.sql` | Etiquetado del DAT, SCBSDOS fuera de proceso, blanqueo de status, exclusiones, avisos a Operación |
 | `80_sp_migracion.sql` | Migración desde FoxPro (`ops.sp_migrar_486`) y cambio de llave por riesgo (`ops.sp_llave_riesgo_migrar`). Con `MIGRACION_LIMPIA = 1` no crea nada |
+| `87_sp_diagnostico.sql` | `ops.sp_diagnostico`: revisión del entorno (servidor, credenciales, conexiones, carpetas y escritura, ZIP, correo, jobs, corridas y configuración) con OK / AVISO / FALLA y qué hacer. Lo usa `instalacion/07_diagnostico.sql` |
 | `85_sp_pruebas_entorno.sql` | Pruebas de entorno: modo prueba, CYBER, correo, archivos, lectura y asignación de prueba (los llaman los scripts de `pruebas_entorno/`). Con `PRUEBAS_LIMPIAS = 1` no crea nada |
 | `90_semilla_486.sql` | Configuración del 486 (generada con `tools/generar_sql_486.py`) |
 
-En `instalacion/` (a mano, no van en el ciclo de `sql/`): `01` configuración del servidor, `02` job, `03` parámetros y credenciales, `04` accesos, y ya en producción `05_limpiar_migracion.sql` y `06_limpiar_pruebas.sql` (borran lo de la migración y lo de las pruebas de entorno; primero con `@confirmar = 0`).
+En `instalacion/` (a mano, no van en el ciclo de `sql/`): `01` configuración del servidor, `02` job, `03` parámetros y credenciales, `04` accesos, `07_diagnostico.sql` (cuando quieras: resumen y consultas de detalle), y ya en producción `05_limpiar_migracion.sql` y `06_limpiar_pruebas.sql` (borran lo de la migración y lo de las pruebas de entorno; primero con `@confirmar = 0`).
 
 Con `sqlcmd` usar siempre `-I` (QUOTED_IDENTIFIER ON) y `-f 65001` (los scripts están en UTF-8; sin esto los acentos de la semilla se dañan). SSMS ya maneja ambos.
 

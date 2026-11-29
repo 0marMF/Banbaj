@@ -211,7 +211,7 @@ Cambiar uno: `UPDATE cfg.PARAMETRO SET VALOR = N'…' WHERE CLIENTE = '486' AND 
 En cada asignación, antes de armar los teléfonos, `ops.sp_telefonos_refrescar_cyber` trae lo vigente de CYBER, igual que `G4_025_TELEFONOS`:
 
 - **Quejas:** lee `telbaj`, `telbaj1` y `TENOVA1` del grupo 1 por el servidor vinculado `[192.168.50.53]` y toma los últimos 10 dígitos de `telo` y `telpho`. Se guardan en `cfg.TEL_QUEJA_CYBER` y se quitan de esa cuenta, además de las quejas migradas.
-- **Plan de numeración:** reemplaza `cfg.PLAN_NUMERACION` con `CYBER.dbo.CAT_PNM` de la misma instancia.
+- **Plan de numeración:** reemplaza `cfg.PLAN_NUMERACION` con `CYBER.dbo.CAT_PNM`: si la tabla está en esta instancia la lee directo; si no, por el mismo servidor vinculado `[192.168.50.53]`. El vínculo se crea con `EXEC cfg.sp_telbaj_conectar;` (script 03) y el plan se puede llenar en cualquier momento con `EXEC ops.sp_telefonos_refrescar_cyber;`.
 
 Si el servidor vinculado o la tabla no están disponibles, deja un aviso en la bitácora (paso `TELEFONOS CYBER`) y sigue con la última lectura.
 
@@ -798,6 +798,21 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 - [ ] Procesos 486 de FoxPro apagados
 - [ ] Contraseñas rotadas: `sa` de CYBER y usuario de Oracle que aparecían en los .prg
 - [ ] Repo JSON\_FILE hecho privado
+
+### Diagnóstico del entorno
+
+Para revisar en cualquier momento lo que suele fallar sin avisar, abre `sql/instalacion/07_diagnostico.sql`. El primer bloque corre `EXEC ops.sp_diagnostico;` y regresa una tabla con OK / AVISO / FALLA y qué hacer en cada caso:
+
+- **Servidor:** SQL Server Agent, cuenta del servicio, Ole Automation, xp_cmdshell y Database Mail.
+- **Credenciales y conexiones:** que estén capturadas y se puedan descifrar, el origen de Oracle, los dos servidores vinculados (CYBER Oracle y SQL Server de CYBER), los stores de Banbaj instalados, PHNVAL y `CAT_PNM`.
+- **Carpetas:** las de entrada de hoy y las de salida, MIS y ZIP. En estas últimas escribe un archivo de prueba y lo borra.
+- **ZIP:** 7-Zip instalado y un ZIP con contraseña de prueba en `CARPETA_ZIP` (se borra).
+- **Correo:** perfil de Database Mail, correos fallidos o atorados, envíos con error y listas sin destinatarios.
+- **Jobs:** que existan, estén habilitados, su última ejecución y la siguiente.
+- **Operación:** corridas colgadas o con error, retrocesos fallidos y pasos con error de la última semana.
+- **Datos y parámetros:** plan de numeración, ladas, quejas, consecutivo, llave del DAT, modo de prueba, procesos automáticos y stores que usa Banbaj.
+
+Con `@escribir = 0` no escribe nada en disco; con `@cyber = 0` no consulta CYBER. Los demás bloques del script son consultas de detalle por tema (archivos generados, correo, jobs, bitácora, teléfonos). Nada toca el DAT, escribe en CYBER ni manda correos.
 
 ### Solución de problemas
 

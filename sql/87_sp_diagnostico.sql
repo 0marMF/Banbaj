@@ -1,0 +1,330 @@
+USE [BNABAJ_486];
+GO
+/* =====================================================================
+   ops.sp_diagnostico: revisión del entorno para el equipo de asignaciones
+   ---------------------------------------------------------------------
+   Una tabla con lo que suele fallar sin avisar: servicios y opciones del
+   servidor, conexiones (CYBER Oracle y SQL Server de CYBER), credenciales,
+   carpetas de entrada y salida, escritura de archivos, ZIP con 7-Zip,
+   Database Mail, jobs, corridas colgadas o con error, y datos de
+   configuración (plan de numeración, ladas, consecutivo, llave del DAT).
+   Cada renglón: AREA, REVISION, RESULTADO (OK / AVISO / FALLA), VALOR y
+   QUE_HACER. Nunca regresa datos de clientes.
+
+     EXEC ops.sp_diagnostico;                  -- todo, con prueba real de escritura y ZIP
+     EXEC ops.sp_diagnostico @escribir = 0;    -- sin escribir nada en disco
+     EXEC ops.sp_diagnostico @cyber = 0;       -- sin consultar CYBER (si el servidor vinculado tarda)
+
+   Con @escribir = 1 escribe _diagnostico_banbaj.txt en RUTA_SALIDA, RUTA_MIS y
+   CARPETA_ZIP, arma _diagnostico_banbaj.zip con 7-Zip y borra los tres al final.
+   No toca el DAT, no escribe en CYBER y no manda correos.
+   ===================================================================== */
+CREATE OR ALTER PROCEDURE ops.sp_diagnostico
+    @escribir BIT         = 1,
+    @cyber    BIT         = 1,
+    @cliente  VARCHAR(10) = '486'
+AS
+BEGIN
+    SET NOCOUNT ON;
+    CREATE TABLE #r (ORDEN INT IDENTITY(1,1), AREA NVARCHAR(40), REVISION NVARCHAR(200), RESULTADO VARCHAR(10),
+                     VALOR NVARCHAR(400) NULL, QUE_HACER NVARCHAR(2000) NULL);
+    CREATE TABLE #n (N BIGINT NULL);
+    CREATE TABLE #fe (EXISTE INT, ES_CARPETA INT, PADRE INT);
+    DECLARE @v NVARCHAR(400), @n BIGINT, @sql NVARCHAR(MAX), @srv SYSNAME, @x INT, @ok BIT, @msg NVARCHAR(2000);
+
+    /* ---------------- 1. Servidor ---------------- */
+    BEGIN TRY
+        SELECT @v = MAX(CASE WHEN servicename LIKE N'SQL Server Agent%' THEN status_desc END) FROM sys.dm_server_services;
+        INSERT INTO #r VALUES (N'Servidor', N'SQL Server Agent (corre el job)', IIF(@v = N'Running', 'OK', 'FALLA'), @v,
+                               IIF(@v = N'Running', NULL, N'Iniciar el servicio SQL Server Agent y dejarlo en automático: sin él no corre el job.'));
+        SELECT @v = MAX(CASE WHEN servicename LIKE N'SQL Server (%' THEN service_account END) FROM sys.dm_server_services;
+        INSERT INTO #r VALUES (N'Servidor', N'Cuenta del servicio de SQL Server (la que escribe archivos y entra a Q:)', 'OK', @v,
+                               N'Esa cuenta necesita permiso de escritura en las carpetas de salida, MIS y ZIP, y de lectura en las de entrada.');
+    END TRY
+    BEGIN CATCH
+        INSERT INTO #r VALUES (N'Servidor', N'Servicios de SQL Server', 'AVISO', NULL, N'Sin permiso VIEW SERVER STATE para revisarlos; córrelo con un usuario administrador.');
+    END CATCH;
+    INSERT INTO #r
+    SELECT N'Servidor', CONCAT(N'Opción ', name), IIF(CAST(value_in_use AS INT) = 1, 'OK', 'FALLA'), CAST(value_in_use AS NVARCHAR(10)),
+           IIF(CAST(value_in_use AS INT) = 1, NULL, CONCAT(N'EXEC sp_configure ''show advanced options'', 1; RECONFIGURE; EXEC sp_configure ''', name, N''', 1; RECONFIGURE; (',
+               CASE name WHEN N'Ole Automation Procedures' THEN N'escribir archivos)' WHEN N'xp_cmdshell' THEN N'ZIP de retiros con 7-Zip)' ELSE N'correos)' END))
+    FROM sys.configurations WHERE name IN (N'Ole Automation Procedures', N'xp_cmdshell', N'Database Mail XPs');
+
+    /* ---------------- 2. Credenciales ---------------- */
+    INSERT INTO #r
+    SELECT N'Credenciales', CONCAT(N'Credencial ', s.SISTEMA, s.NOTA),
+           CASE WHEN c.SISTEMA IS NOT NULL THEN 'OK' WHEN s.OBLIGATORIA = 1 THEN 'FALLA' ELSE 'AVISO' END,
+           IIF(c.SISTEMA IS NULL, N'no capturada', N'capturada'),
+           IIF(c.SISTEMA IS NULL, CONCAT(N'INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES (''', s.SISTEMA, N''', N''usuario'', N''contraseña'');', s.SIN), NULL)
+    FROM (VALUES ('CYBER_ORACLE', N' (Oracle de CYBER)', 1, N''), ('ZIP_RETIROS', N' (contraseña del ZIP de retiros)', 1, N''),
+                 ('CYBER_SQL', N' (SQL Server de CYBER, opcional)', 0, N' Sin ella el vínculo entra con la cuenta de Windows.')) s(SISTEMA, NOTA, OBLIGATORIA, SIN)
+    LEFT JOIN cfg.CREDENCIAL c ON c.SISTEMA = s.SISTEMA;
+    DECLARE @u NVARCHAR(128), @k NVARCHAR(256);
+    BEGIN TRY
+        IF EXISTS (SELECT 1 FROM cfg.CREDENCIAL WHERE SISTEMA = 'CYBER_ORACLE')
+        BEGIN
+            EXEC cfg.sp_credencial_leer 'CYBER_ORACLE', @u OUTPUT, @k OUTPUT;
+            INSERT INTO #r VALUES (N'Credenciales', N'Las contraseñas se pueden descifrar en este servidor', 'OK', NULL, NULL);
+        END;
+    END TRY
+    BEGIN CATCH
+        INSERT INTO #r VALUES (N'Credenciales', N'Las contraseñas se pueden descifrar en este servidor', 'FALLA', NULL,
+                               N'Pasa si la base se restauró en otro servidor: volver a capturar las credenciales.');
+    END CATCH;
+    SET @v = cfg.fn_param(@cliente, 'CYBER_ORACLE_ORIGEN');
+    INSERT INTO #r VALUES (N'Credenciales', N'CYBER_ORACLE_ORIGEN con puerto y servicio', IIF(@v LIKE N'%:%/%' OR (@v NOT LIKE N'%[0-9].[0-9]%' AND NULLIF(@v, N'') IS NOT NULL), 'OK', 'FALLA'),
+                           NULLIF(@v, N''), IIF(@v LIKE N'%:%/%', NULL, N'Debe ser host:puerto/servicio (ej. 192.168.90.10:1521/NOMBRE_SERVICIO). Se borra al volver a correr la semilla.'));
+
+    /* ---------------- 3. Conexiones ---------------- */
+    SET @srv = ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), N''), N'CYBER');
+    IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
+        INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Servidor vinculado ', @srv, N' (Oracle de CYBER)'), 'FALLA', N'no existe', N'EXEC cfg.sp_cyber_conectar;');
+    ELSE IF @cyber = 1
+    BEGIN
+        DECLARE @c TABLE (ORDEN INT IDENTITY(1,1), REVISION NVARCHAR(200), Q NVARCHAR(2000), MINIMO BIGINT, QUE NVARCHAR(400));
+        INSERT INTO @c (REVISION, Q, MINIMO, QUE) VALUES
+            (CONCAT(N'Conexión a ', @srv, N' (Oracle)'), N'select 1 from dual', 1, N'Revisar origen, credencial y que el servidor llegue al puerto de Oracle.'),
+            (N'Cuentas activas del 486 en DELQMST', CONCAT(N'select count(*) from RCVRY.delqmst where dmacctg = ''1'' and dmcompany = ''', @cliente, N''' and dmstatus is null'), 1, N'Sin cuentas activas: revisar permisos SELECT en DELQMST.'),
+            (N'Stores de Banbaj instalados y válidos (de 3)', N'select count(*) from all_objects where owner = ''RCVRY'' and object_type = ''PROCEDURE'' and status = ''VALID'' and object_name in (''JSP_CORREOS_486_BANBAJ'', ''JSP_TEL_REMESA_486_BANBAJ'', ''JSP_TELEFONOS_DEPURA_486'')', 3,
+             N'El DBA instala cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql, JSP_TEL_REMESA_486_BANBAJ.sql y JSP_TELEFONOS_DEPURA_486.sql (stores nuevos; los de producción no se tocan) y da EXECUTE.'),
+            (N'Ladas válidas en PHNVAL', CONCAT(N'select count(*) from ', ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_TABLA_LADAS'), N''), N'RCVRY.PHNVAL')), 1, N'Revisar CYBER_TABLA_LADAS y el permiso SELECT.');
+        DECLARE @rev NVARCHAR(200), @q NVARCHAR(2000), @min BIGINT, @que NVARCHAR(400);
+        DECLARE cc CURSOR LOCAL FAST_FORWARD FOR SELECT REVISION, Q, MINIMO, QUE FROM @c ORDER BY ORDEN;
+        OPEN cc; FETCH NEXT FROM cc INTO @rev, @q, @min, @que;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            BEGIN TRY
+                DELETE FROM #n;
+                SET @sql = N'INSERT INTO #n (N) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+                EXEC (@sql);
+                SET @n = (SELECT TOP (1) N FROM #n);
+                INSERT INTO #r VALUES (N'Conexiones', @rev, IIF(@n >= @min, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)), IIF(@n >= @min, NULL, @que));
+            END TRY
+            BEGIN CATCH
+                INSERT INTO #r VALUES (N'Conexiones', @rev, 'FALLA', NULL, LEFT(CONCAT(ERROR_MESSAGE(), N' · ', @que), 2000));
+            END CATCH;
+            FETCH NEXT FROM cc INTO @rev, @q, @min, @que;
+        END;
+        CLOSE cc; DEALLOCATE cc;
+    END;
+    SET @srv = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N'');
+    IF @srv IS NULL OR NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
+        INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Servidor vinculado ', ISNULL(@srv, N'(TELBAJ_LINKED_SERVER vacío)'), N' (SQL Server de CYBER: quejas y plan de numeración)'), 'FALLA', N'no existe',
+                               N'EXEC cfg.sp_telbaj_conectar; y después EXEC ops.sp_telefonos_refrescar_cyber;');
+    ELSE IF @cyber = 1
+    BEGIN
+        DECLARE @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N'');
+        BEGIN TRY
+            DELETE FROM #n;
+            SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''select 1 as n'');';
+            EXEC (@sql);
+            INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Conexión a ', @srv, N' (SQL Server de CYBER)'), 'OK', NULL, NULL);
+            IF @pnm IS NOT NULL AND OBJECT_ID(@pnm) IS NULL AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
+            BEGIN
+                DELETE FROM #n;
+                SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''select count(*) as n from ' + @pnm + N''');';
+                EXEC (@sql);
+                SET @n = (SELECT TOP (1) N FROM #n);
+                INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Plan de numeración en ', @pnm), IIF(@n > 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)), IIF(@n > 0, NULL, N'La tabla está vacía en CYBER.'));
+            END;
+        END TRY
+        BEGIN CATCH
+            INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Conexión a ', @srv, N' (SQL Server de CYBER)'), 'FALLA', NULL,
+                                   LEFT(CONCAT(ERROR_MESSAGE(), N' · Revisar TELBAJ_PROVEEDOR (MSOLEDBSQL o SQLNCLI11), TELBAJ_ORIGEN y la credencial CYBER_SQL; luego EXEC cfg.sp_telbaj_conectar;'), 2000));
+        END CATCH;
+    END;
+
+    /* ---------------- 4. Carpetas ---------------- */
+    DECLARE @carpetas TABLE (ORDEN INT IDENTITY(1,1), REVISION NVARCHAR(200), RUTA NVARCHAR(400), ESCRIBIR BIT);
+    INSERT INTO @carpetas (REVISION, RUTA, ESCRIBIR)
+    SELECT CONCAT(N'Carpeta de salida (', CLAVE, N')'), VALOR, 1 FROM cfg.PARAMETRO
+    WHERE CLIENTE = @cliente AND CLAVE IN ('RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP') AND NULLIF(VALOR, N'') IS NOT NULL;
+    INSERT INTO @carpetas (REVISION, RUTA, ESCRIBIR)
+    SELECT CONCAT(N'Carpeta de entrada de hoy (', STRING_AGG(CAST(CODIGO AS NVARCHAR(MAX)), N', '), N')'), R, 0
+    FROM (SELECT DISTINCT CODIGO, cfg.fn_ruta(RUTA, CAST(GETDATE() AS DATE)) AS R FROM cfg.ARCHIVO WHERE CLIENTE = @cliente AND ACTIVO = 1) a
+    GROUP BY R;
+    DECLARE @ruta NVARCHAR(400), @esc BIT, @archivo NVARCHAR(400), @fso INT, @hr INT;
+    DECLARE ck CURSOR LOCAL FAST_FORWARD FOR SELECT REVISION, RUTA, ESCRIBIR FROM @carpetas ORDER BY ORDEN;
+    OPEN ck; FETCH NEXT FROM ck INTO @rev, @ruta, @esc;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        IF RIGHT(@ruta, 1) <> N'\' SET @ruta += N'\';
+        DELETE FROM #fe;
+        BEGIN TRY
+            INSERT INTO #fe EXEC master.dbo.xp_fileexist @ruta;
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+        SET @x = (SELECT TOP (1) ES_CARPETA FROM #fe);
+        IF @esc = 0
+            INSERT INTO #r VALUES (N'Carpetas', @rev, IIF(@x = 1, 'OK', 'AVISO'), @ruta,
+                                   IIF(@x = 1, NULL, N'No existe o la cuenta del servicio no la ve. Normal si hoy no ha llegado nada; si ya llegaron archivos, revisar permisos o la ruta en cfg.ARCHIVO.'));
+        ELSE IF @escribir = 0
+            INSERT INTO #r VALUES (N'Carpetas', @rev, IIF(@x = 1, 'OK', 'AVISO'), @ruta, IIF(@x = 1, NULL, N'No existe todavía (se crea al exportar) o la cuenta del servicio no la ve.'));
+        ELSE
+        BEGIN
+            /* Prueba real: crear la carpeta, escribir un archivo, comprobarlo y borrarlo */
+            SET @archivo = @ruta + N'_diagnostico_banbaj.txt';
+            BEGIN TRY
+                EXEC ops.sp_crear_carpeta @ruta;
+                IF OBJECT_ID('tempdb..#archivo_lineas') IS NOT NULL DROP TABLE #archivo_lineas;
+                CREATE TABLE #archivo_lineas (NUM INT NOT NULL, LINEA NVARCHAR(4000) NOT NULL);
+                INSERT INTO #archivo_lineas VALUES (1, CONCAT(N'Banbaj diagnóstico ', CONVERT(CHAR(19), SYSDATETIME(), 120), N' · se borra solo'));
+                EXEC ops.sp_escribir_archivo @archivo;
+                DELETE FROM #fe;
+                INSERT INTO #fe EXEC master.dbo.xp_fileexist @archivo;
+                IF (SELECT TOP (1) EXISTE FROM #fe) = 1
+                    INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'OK', @ruta, NULL);
+                ELSE
+                    INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, N'El archivo no quedó escrito: revisar permisos de la cuenta del servicio.');
+                IF @rev NOT LIKE N'%CARPETA_ZIP%'          -- el de la carpeta del ZIP se usa abajo y se borra después
+                BEGIN
+                    EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
+                    IF @hr = 0 EXEC sp_OAMethod @fso, 'DeleteFile', NULL, @archivo;
+                    IF @fso IS NOT NULL EXEC sp_OADestroy @fso;
+                    SET @fso = NULL;
+                END;
+            END TRY
+            BEGIN CATCH
+                INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, LEFT(ERROR_MESSAGE(), 2000));
+            END CATCH;
+        END;
+        FETCH NEXT FROM ck INTO @rev, @ruta, @esc;
+    END;
+    CLOSE ck; DEALLOCATE ck;
+
+    /* ---------------- 5. ZIP con 7-Zip ---------------- */
+    DECLARE @siete NVARCHAR(400) = ISNULL(NULLIF(cfg.fn_param(@cliente, 'RUTA_7ZIP'), N''), N'C:\Program Files\7-Zip\7z.exe'),
+            @cz NVARCHAR(400) = NULLIF(cfg.fn_param(@cliente, 'CARPETA_ZIP'), N''), @zip NVARCHAR(400), @cmd NVARCHAR(4000);
+    DELETE FROM #fe;
+    BEGIN TRY INSERT INTO #fe EXEC master.dbo.xp_fileexist @siete; END TRY BEGIN CATCH END CATCH;
+    SET @x = (SELECT TOP (1) EXISTE FROM #fe);
+    INSERT INTO #r VALUES (N'ZIP', N'7-Zip instalado (RUTA_7ZIP)', IIF(@x = 1, 'OK', 'FALLA'), @siete, IIF(@x = 1, NULL, N'Instalar 7-Zip en el servidor de SQL Server o corregir RUTA_7ZIP.'));
+    IF @escribir = 1 AND @x = 1 AND @cz IS NOT NULL
+       AND (SELECT CAST(value_in_use AS INT) FROM sys.configurations WHERE name = N'xp_cmdshell') = 1
+    BEGIN
+        IF RIGHT(@cz, 1) <> N'\' SET @cz += N'\';
+        SELECT @archivo = @cz + N'_diagnostico_banbaj.txt', @zip = @cz + N'_diagnostico_banbaj.zip';
+        SET @cmd = N'""' + @siete + N'" a -tzip -mem=ZipCrypto -pdiagnostico -y "' + @zip + N'" "' + @archivo + N'""';
+        DECLARE @salida TABLE (LINEA NVARCHAR(4000) NULL);
+        BEGIN TRY
+            INSERT INTO @salida EXEC master.dbo.xp_cmdshell @cmd;
+            DELETE FROM #fe;
+            INSERT INTO #fe EXEC master.dbo.xp_fileexist @zip;
+            SET @ok = IIF((SELECT TOP (1) EXISTE FROM #fe) = 1 AND EXISTS (SELECT 1 FROM @salida WHERE LINEA LIKE N'%Everything is Ok%'), 1, 0);
+            SET @msg = (SELECT STRING_AGG(CAST(LINEA AS NVARCHAR(MAX)), N' ') FROM @salida WHERE LINEA LIKE N'%ERROR%' OR LINEA LIKE N'%denied%' OR LINEA LIKE N'%no se reconoce%' OR LINEA LIKE N'%not recognized%');
+            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', IIF(@ok = 1, 'OK', 'FALLA'), @zip,
+                                   IIF(@ok = 1, NULL, LEFT(CONCAT(N'7-Zip no terminó bien. ', @msg, N' Revisar permisos de la cuenta del servicio en CARPETA_ZIP.'), 2000)));
+        END TRY
+        BEGIN CATCH
+            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', 'FALLA', @zip, LEFT(ERROR_MESSAGE(), 2000));
+        END CATCH;
+        BEGIN TRY
+            EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
+            IF @hr = 0
+            BEGIN
+                EXEC sp_OAMethod @fso, 'FileExists', @x OUT, @zip;      IF @x = 1 EXEC sp_OAMethod @fso, 'DeleteFile', NULL, @zip;
+                EXEC sp_OAMethod @fso, 'FileExists', @x OUT, @archivo;  IF @x = 1 EXEC sp_OAMethod @fso, 'DeleteFile', NULL, @archivo;
+                EXEC sp_OADestroy @fso;
+            END;
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+    END
+    ELSE IF @escribir = 1
+        INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP', 'AVISO', NULL, N'No se probó: falta 7-Zip, CARPETA_ZIP o xp_cmdshell (ver arriba).');
+
+    /* ---------------- 6. Correo ---------------- */
+    INSERT INTO #r
+    SELECT N'Correo', CONCAT(N'Perfil de Database Mail ', p.PERFIL), IIF(sp.name IS NOT NULL, 'OK', 'FALLA'), IIF(sp.name IS NOT NULL, N'existe', N'no existe'),
+           IIF(sp.name IS NOT NULL, NULL, N'Crear el perfil en Database Mail o corregir PERFIL_DBMAIL de mail.PLANTILLA.')
+    FROM (SELECT DISTINCT PERFIL_DBMAIL AS PERFIL FROM mail.PLANTILLA) p
+    LEFT JOIN msdb.dbo.sysmail_profile sp ON sp.name = p.PERFIL;
+    SET @n = (SELECT COUNT(*) FROM msdb.dbo.sysmail_faileditems WHERE send_request_date >= DATEADD(DAY, -7, GETDATE()));
+    INSERT INTO #r VALUES (N'Correo', N'Correos fallidos en Database Mail (7 días)', IIF(@n = 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)),
+                           IIF(@n = 0, NULL, N'Ver el detalle: SELECT TOP 20 * FROM msdb.dbo.sysmail_event_log ORDER BY log_date DESC;'));
+    SET @n = (SELECT COUNT(*) FROM msdb.dbo.sysmail_unsentitems WHERE send_request_date < DATEADD(MINUTE, -30, GETDATE()));
+    INSERT INTO #r VALUES (N'Correo', N'Correos atorados sin enviar (más de 30 min)', IIF(@n = 0, 'OK', 'AVISO'), CAST(@n AS NVARCHAR(30)),
+                           IIF(@n = 0, NULL, N'Revisar que Database Mail esté iniciado: EXEC msdb.dbo.sysmail_start_sp;'));
+    SET @n = (SELECT COUNT(*) FROM mail.ENVIO WHERE ESTATUS IN ('ERROR', 'SIN_DESTINO') AND FECHA >= DATEADD(DAY, -7, SYSDATETIME()));
+    INSERT INTO #r VALUES (N'Correo', N'Envíos de Banbaj con ERROR o SIN_DESTINO (7 días)', IIF(@n = 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)),
+                           IIF(@n = 0, NULL, N'SELECT TOP 20 PLANTILLA, ESTATUS, ERROR, FECHA FROM mail.ENVIO WHERE ESTATUS <> ''ENVIADO'' ORDER BY ID DESC;'));
+    INSERT INTO #r
+    SELECT N'Correo', CONCAT(N'Lista sin destinatarios vigentes: ', l.CODIGO), 'AVISO', NULL, N'Dar de alta con mail.sp_destinatario_alta.'
+    FROM mail.LISTA l
+    WHERE l.CLIENTE = @cliente AND l.ACTIVO = 1
+      AND NOT EXISTS (SELECT 1 FROM mail.DESTINATARIO d WHERE d.LISTA = l.CODIGO AND d.ACTIVO = 1
+                        AND d.VIGENTE_DESDE <= CAST(GETDATE() AS DATE) AND (d.VIGENTE_HASTA IS NULL OR d.VIGENTE_HASTA >= CAST(GETDATE() AS DATE)));
+
+    /* ---------------- 7. Jobs ---------------- */
+    INSERT INTO #r
+    SELECT N'Jobs', CONCAT(N'Job ', j.NOMBRE),
+           CASE WHEN sj.job_id IS NULL OR sj.enabled = 0 THEN 'FALLA' WHEN h.run_status = 0 THEN 'FALLA' WHEN ISNULL(s.HABILITADO, 0) = 0 THEN 'FALLA' ELSE 'OK' END,
+           CASE WHEN sj.job_id IS NULL THEN N'no existe'
+                ELSE CONCAT(IIF(sj.enabled = 1, N'habilitado', N'DESHABILITADO'), N' · última: ',
+                            ISNULL(CASE h.run_status WHEN 1 THEN N'OK' WHEN 0 THEN N'ERROR' WHEN 3 THEN N'cancelada' ELSE N'—' END, N'nunca'),
+                            ISNULL(CONCAT(N' ', msdb.dbo.agent_datetime(h.run_date, h.run_time)), N''),
+                            ISNULL(CONCAT(N' · siguiente: ', IIF(s.SIGUIENTE > 0, CONVERT(NVARCHAR(30), msdb.dbo.agent_datetime(s.SIGUIENTE, s.HORA), 120), NULL)), N'')) END,
+           CASE WHEN sj.job_id IS NULL THEN N'Correr sql/instalacion/02_crear_job_486.sql.'
+                WHEN sj.enabled = 0 OR ISNULL(s.HABILITADO, 0) = 0 THEN N'Habilitar el job y su programación (o apagar el modo de prueba, que los deshabilita).'
+                WHEN h.run_status = 0 THEN N'Ver el historial del job en SQL Server Agent.' END
+    FROM (VALUES (N'Banbaj 486 diario'), (N'Banbaj 486 ladas')) j(NOMBRE)
+    LEFT JOIN msdb.dbo.sysjobs sj ON sj.name = j.NOMBRE
+    OUTER APPLY (SELECT TOP (1) run_status, run_date, run_time FROM msdb.dbo.sysjobhistory WHERE job_id = sj.job_id AND step_id = 0 ORDER BY instance_id DESC) h
+    OUTER APPLY (SELECT MAX(CAST(sc.enabled AS INT)) AS HABILITADO, MAX(js.next_run_date) AS SIGUIENTE, MAX(js.next_run_time) AS HORA
+                 FROM msdb.dbo.sysjobschedules js JOIN msdb.dbo.sysschedules sc ON sc.schedule_id = js.schedule_id WHERE js.job_id = sj.job_id) s;
+
+    /* ---------------- 8. Operación ---------------- */
+    INSERT INTO #r
+    SELECT N'Operación', CONCAT(N'Corrida ', ID_CORRIDA, N' (', PROCESO, N') en proceso desde ', CONVERT(NVARCHAR(16), INICIO, 120)),
+           IIF(DATEDIFF(MINUTE, INICIO, SYSDATETIME()) > 120, 'FALLA', 'AVISO'), NULL,
+           N'Si se quedó colgada, bloquea los demás procesos del DAT: EXEC ops.sp_corrida_finalizar <id>, ''ERROR'', N''Se quedó colgada'';'
+    FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS = 'EN_PROCESO';
+    SET @n = (SELECT COUNT(*) FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS IN ('ERROR', 'CANCELADA') AND PROCESO <> 'PRUEBA' AND INICIO >= DATEADD(DAY, -7, SYSDATETIME()));
+    INSERT INTO #r VALUES (N'Operación', N'Corridas en ERROR o CANCELADA (7 días)', IIF(@n = 0, 'OK', 'AVISO'), CAST(@n AS NVARCHAR(30)),
+                           IIF(@n = 0, NULL, N'SELECT ID_CORRIDA, PROCESO, ESTATUS, MENSAJE FROM ops.CORRIDA WHERE ESTATUS IN (''ERROR'', ''CANCELADA'') ORDER BY ID_CORRIDA DESC;'));
+    SET @n = (SELECT COUNT(*) FROM ops.BITACORA WHERE PASO = 'RETROCESO AUTOMATICO' AND ESTATUS = 'ERROR' AND FECHA >= DATEADD(DAY, -30, SYSDATETIME()));
+    INSERT INTO #r VALUES (N'Operación', N'Retrocesos automáticos fallidos (30 días)', IIF(@n = 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)),
+                           IIF(@n = 0, NULL, N'El DAT pudo quedar a medias: revisar y revertir a mano con ops.sp_revertir_corrida.'));
+    INSERT INTO #r
+    SELECT TOP (10) N'Operación', CONCAT(N'Paso con ERROR (7 días): ', PASO), 'FALLA', CONCAT(COUNT(*), N' veces, última corrida ', MAX(ID_CORRIDA)), LEFT(MAX(MENSAJE), 2000)
+    FROM ops.BITACORA b
+    WHERE ESTATUS = 'ERROR' AND FECHA >= DATEADD(DAY, -7, SYSDATETIME()) AND PASO NOT IN ('RETROCESO AUTOMATICO', 'CORRIDA')
+      AND EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.ID_CORRIDA = b.ID_CORRIDA AND c.CLIENTE = @cliente)
+    GROUP BY PASO ORDER BY COUNT(*) DESC;
+
+    /* ---------------- 9. Configuración y datos ---------------- */
+    INSERT INTO #r
+    SELECT N'Datos', REVISION, IIF(N >= MINIMO, 'OK', CASE WHEN GRAVE = 1 THEN 'FALLA' ELSE 'AVISO' END), CAST(N AS NVARCHAR(30)), IIF(N >= MINIMO, NULL, QUE)
+    FROM (VALUES
+        (N'Plan de numeración (cfg.PLAN_NUMERACION, rangos)', (SELECT COUNT_BIG(*) FROM cfg.PLAN_NUMERACION), 1, 1, N'Sin plan todos los teléfonos salen como fijos: EXEC ops.sp_telefonos_refrescar_cyber;'),
+        (N'Ladas válidas (cfg.PHNVAL)', (SELECT COUNT_BIG(*) FROM cfg.PHNVAL), 1, 1, N'EXEC ops.sp_phnval_actualizar; (lo hace el job de ladas el día 1).'),
+        (N'Quejas de teléfonos leídas de CYBER (cfg.TEL_QUEJA_CYBER)', (SELECT COUNT_BIG(*) FROM cfg.TEL_QUEJA_CYBER), 1, 0, N'Se llenan al refrescar desde el SQL Server de CYBER.'),
+        (N'Consecutivo de folios', (SELECT COUNT_BIG(*) FROM dat.FOLIO_CONSECUTIVO WHERE CLIENTE = @cliente), 1, 1, N'Sin consecutivo la asignación no corre: migrar CONSECUTIVO.'),
+        (N'Cuentas en el DAT', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente), 1, 0, N'DAT vacío: falta la migración.'),
+        (N'Respaldos para el retroceso', (SELECT COUNT_BIG(*) FROM ops.RESPALDO_CONTROL WHERE CLIENTE = @cliente), 1, 0, N'Se crean con cada corrida.')) v(REVISION, N, MINIMO, GRAVE, QUE);
+    INSERT INTO #r
+    SELECT N'Datos', REVISION, IIF(N = 0, 'OK', 'FALLA'), CAST(N AS NVARCHAR(30)), IIF(N = 0, NULL, QUE)
+    FROM (VALUES
+        (N'Cuentas del DAT sin riesgo (llave)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND NULLIF(LTRIM(RTRIM(CUENTA)), '') IS NULL), N'La llave única no puede estar vacía.'),
+        (N'Riesgos repetidos en el DAT', (SELECT COUNT_BIG(*) FROM (SELECT CUENTA FROM dat.DAT_486 WHERE CLIENTE = @cliente GROUP BY CUENTA HAVING COUNT(*) > 1) x), N'La llave única no puede repetirse.'),
+        (N'Cuentas TDC sin CTA_BANCO (no pasaron a la llave por riesgo)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND SEGMENTO2 = 'TDC' AND CTA_BANCO IS NULL), N'EXEC ops.sp_llave_riesgo_migrar @confirmar = 1;')) v(REVISION, N, QUE);
+    INSERT INTO #r
+    SELECT N'Parámetros', CONCAT(N'Modo de prueba: ', CLAVE), IIF(NULLIF(VALOR, N'') IS NULL OR VALOR = N'0', 'OK', 'AVISO'), NULLIF(VALOR, N''),
+           IIF(NULLIF(VALOR, N'') IS NULL OR VALOR = N'0', NULL, N'Encendido: los correos van solo a la dirección de prueba y/o no se escribe en CYBER. Apagar con pruebas_entorno/08 al terminar las pruebas.')
+    FROM cfg.PARAMETRO WHERE CLIENTE = @cliente AND CLAVE IN ('CORREO_PRUEBA_PARA', 'CYBER_SOLO_LECTURA');
+    INSERT INTO #r
+    SELECT N'Parámetros', N'Procesos automáticos encendidos (1) y apagados (0)', 'OK',
+           LEFT(STRING_AGG(CAST(CONCAT(CLAVE, N'=', VALOR) AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY CLAVE), 400),
+           N'En el paralelo, en 0 lo que escribe en CYBER; en producción, todos en 1.'
+    FROM cfg.PARAMETRO WHERE CLIENTE = @cliente AND CLAVE LIKE N'%AUTOMATIC%';
+    INSERT INTO #r
+    SELECT N'Parámetros', N'Stores de CYBER que usa Banbaj', IIF(SUM(IIF(VALOR LIKE N'%BANBAJ%' OR CLAVE = 'CYBER_PROC_TEL_DEPURA', 1, 0)) = COUNT(*), 'OK', 'FALLA'),
+           LEFT(STRING_AGG(CAST(CONCAT(CLAVE, N'=', VALOR) AS NVARCHAR(MAX)), N', '), 400),
+           N'Deben ser los stores nuevos de Banbaj (no los de producción): no reponer valores viejos de CYBER_PROC_CORREOS ni CYBER_PROC_TELEFONOS.'
+    FROM cfg.PARAMETRO WHERE CLIENTE = @cliente AND CLAVE IN ('CYBER_PROC_CORREOS', 'CYBER_PROC_TELEFONOS', 'CYBER_PROC_TEL_DEPURA');
+
+    SELECT AREA, REVISION, RESULTADO, VALOR, QUE_HACER FROM #r ORDER BY ORDEN;
+    SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') AS RESUMEN FROM #r;
+END;
+GO

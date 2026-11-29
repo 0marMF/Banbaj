@@ -2051,6 +2051,12 @@ SET @rs = CONCAT(@rs, '|', @res);
 EXEC pru.sp_igual N'PRUEBA ENTORNO: con el modo de prueba encendido la corrida queda anotada al iniciar; con el modo apagado no; @anotar_corrida inválida 50856', N'ACT|0|50856', @rs;
 GO
 
+/* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
+DECLARE @dg NVARCHAR(4000) = N'OK';
+BEGIN TRY EXEC ops.sp_diagnostico @escribir = 0, @cyber = 0; END TRY BEGIN CATCH SET @dg = CONCAT(ERROR_NUMBER(), N' ', ERROR_MESSAGE()); END CATCH;
+EXEC pru.sp_igual N'DIAGNOSTICO: ops.sp_diagnostico corre sin errores (sin escribir ni consultar CYBER)', N'OK', @dg;
+GO
+
 /* ---------------------------------------------------------------------
    Resultado
    --------------------------------------------------------------------- */

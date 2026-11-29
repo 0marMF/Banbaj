@@ -277,6 +277,15 @@ Corre en SSMS, en orden, los scripts de `pruebas_entorno/` (ver su `LEEME.md`). 
 
 ### 9. Verificar
 
+Primero el diagnóstico completo, que revisa conexiones, carpetas, escritura de archivos, ZIP, correo, jobs y configuración (ver *Diagnóstico del entorno* en el manual). Lo que salga en FALLA trae en `QUE_HACER` el comando para corregirlo:
+
+```sql
+USE [BNABAJ_486];
+EXEC ops.sp_diagnostico;
+```
+
+El script `sql/instalacion/07_diagnostico.sql` trae además consultas de detalle por tema.
+
 ```sql
 USE [BNABAJ_486];
 SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
