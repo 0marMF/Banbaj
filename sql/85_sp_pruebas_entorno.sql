@@ -151,31 +151,39 @@ BEGIN
     CREATE TABLE #n (N BIGINT);
     /* SQL Server de CYBER (TELBAJ_LINKED_SERVER): quejas de teléfonos y plan de numeración */
     DECLARE @tsrv SYSNAME = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''),
-            @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N'');
+            @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N''),
+            @tqry NVARCHAR(MAX) = ops.fn_telbaj_consulta(ISNULL(cfg.fn_param(@cliente, 'TELBAJ_TABLAS'), N'cyber.dbo.telbaj,cyber.dbo.telbaj1,tenova.dbo.TENOVA1'),
+                                                         ISNULL(cfg.fn_param(@cliente, 'TELBAJ_GRUPO'), N'1'));
+    DECLARE @psrv SYSNAME = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_LINKED_SERVER'))), N''), @tsrv);
     IF @tsrv IS NULL OR NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @tsrv)
         INSERT INTO #r (PRUEBA, RESULTADO, DETALLE)
         VALUES (CONCAT(N'Servidor vinculado ', ISNULL(@tsrv, N'(TELBAJ_LINKED_SERVER vacío)'), N' (SQL Server de CYBER: quejas y plan de numeración)'), 'FALLA',
                 N'No existe: corre EXEC cfg.sp_telbaj_conectar; (paso 4 del manual).');
     ELSE
     BEGIN
-        DECLARE @tq TABLE (ORDEN INT IDENTITY(1,1), PRUEBA NVARCHAR(200), Q NVARCHAR(2000));
-        INSERT INTO @tq (PRUEBA, Q) VALUES (CONCAT(N'Conexión al SQL Server de CYBER (', @tsrv, N')'), N'select 1 as n');
+        DECLARE @tq TABLE (ORDEN INT IDENTITY(1,1), SRV SYSNAME NULL, PRUEBA NVARCHAR(200), Q NVARCHAR(MAX));
+        DECLARE @tqq NVARCHAR(MAX), @tqs SYSNAME;
+        INSERT INTO @tq (SRV, PRUEBA, Q) VALUES (@tsrv, CONCAT(N'Conexión al SQL Server de CYBER (', @tsrv, N', quejas)'), N'select 1 as n'),
+                                               (@tsrv, N'Quejas (telbaj, telbaj1, TENOVA1) se leen juntas', N'select count(*) as n from (' + @tqry + N') x');
         IF @pnm IS NOT NULL AND OBJECT_ID(@pnm) IS NULL AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
-            INSERT INTO @tq (PRUEBA, Q) VALUES (CONCAT(N'Plan de numeración (', @pnm, N'): rangos'), CONCAT(N'select count(*) as n from ', @pnm));
-        DECLARE ct CURSOR LOCAL FAST_FORWARD FOR SELECT PRUEBA, Q FROM @tq ORDER BY ORDEN;
-        OPEN ct; FETCH NEXT FROM ct INTO @p, @q;
+            INSERT INTO @tq (SRV, PRUEBA, Q) VALUES (@psrv, CONCAT(N'Plan de numeración (', @pnm, N' en ', @psrv, N'): rangos'), CONCAT(N'select count(*) as n from ', @pnm));
+        DECLARE ct CURSOR LOCAL FAST_FORWARD FOR SELECT SRV, PRUEBA, Q FROM @tq ORDER BY ORDEN;
+        OPEN ct; FETCH NEXT FROM ct INTO @tqs, @p, @tqq;
         WHILE @@FETCH_STATUS = 0
         BEGIN
             BEGIN TRY
+                IF @tqq IS NULL THROW 50461, 'TELBAJ_TABLAS no tiene tablas válidas (base.esquema.tabla).', 1;
+                IF @tqs IS NULL OR NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @tqs)
+                    THROW 50812, 'No existe el servidor vinculado: corre EXEC cfg.sp_telbaj_conectar; (crea 192.168.50.53 y 192.168.50.51).', 1;
                 DELETE FROM #n;
-                SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@tsrv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+                SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@tqs) + N', ''' + REPLACE(@tqq, N'''', N'''''') + N''');';
                 EXEC (@sql);
                 INSERT INTO #r (PRUEBA, RESULTADO, VALOR) VALUES (@p, 'OK', (SELECT TOP (1) N FROM #n));
             END TRY
             BEGIN CATCH
                 INSERT INTO #r (PRUEBA, RESULTADO, DETALLE) VALUES (@p, 'FALLA', LEFT(ERROR_MESSAGE(), 1000));
             END CATCH;
-            FETCH NEXT FROM ct INTO @p, @q;
+            FETCH NEXT FROM ct INTO @tqs, @p, @tqq;
         END;
         CLOSE ct; DEALLOCATE ct;
     END;

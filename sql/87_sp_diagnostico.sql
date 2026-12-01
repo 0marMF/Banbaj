@@ -153,32 +153,56 @@ BEGIN
         END;
         CLOSE cc; DEALLOCATE cc;
     END;
-    SET @srv = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N'');
-    IF @srv IS NULL OR NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
-        INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Servidor vinculado ', ISNULL(@srv, N'(TELBAJ_LINKED_SERVER vacío)'), N' (SQL Server de CYBER: quejas y plan de numeración)'), 'FALLA', N'no existe',
-                               N'EXEC cfg.sp_telbaj_conectar; y después EXEC ops.sp_telefonos_refrescar_cyber;');
-    ELSE IF @cyber = 1
+    /* SQL Server de CYBER: quejas (TELBAJ_LINKED_SERVER) y plan de numeración (PNM_LINKED_SERVER) */
+    DECLARE @tsrv SYSNAME = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''),
+            @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N''),
+            @tq NVARCHAR(MAX) = ops.fn_telbaj_consulta(ISNULL(cfg.fn_param(@cliente, 'TELBAJ_TABLAS'), N'cyber.dbo.telbaj,cyber.dbo.telbaj1,tenova.dbo.TENOVA1'),
+                                                       ISNULL(cfg.fn_param(@cliente, 'TELBAJ_GRUPO'), N'1'));
+    DECLARE @psrv SYSNAME = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_LINKED_SERVER'))), N''), @tsrv);
+    DECLARE @s TABLE (ORDEN INT IDENTITY(1,1), SRV SYSNAME NULL, PARAMETRO NVARCHAR(40), REVISION NVARCHAR(200), Q NVARCHAR(MAX) NULL, MINIMO BIGINT, QUE NVARCHAR(600));
+    INSERT INTO @s (SRV, PARAMETRO, REVISION, Q, MINIMO, QUE) VALUES
+        (@tsrv, N'TELBAJ_LINKED_SERVER', CONCAT(N'Conexión a ', @tsrv, N' (quejas de teléfonos)'), N'select 1 as n', 1, N''),
+        (@tsrv, N'TELBAJ_LINKED_SERVER', N'Quejas (telbaj, telbaj1, TENOVA1) se leen juntas', N'select count(*) as n from (' + @tq + N') x', 0,
+         N'Revisa TELBAJ_TABLAS (base.esquema.tabla) y el permiso SELECT en cada tabla.');
+    IF @pnm IS NOT NULL AND OBJECT_ID(@pnm) IS NULL AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
     BEGIN
-        DECLARE @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N'');
-        BEGIN TRY
-            DELETE FROM #n;
-            SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''select 1 as n'');';
-            EXEC (@sql);
-            INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Conexión a ', @srv, N' (SQL Server de CYBER)'), 'OK', NULL, NULL);
-            IF @pnm IS NOT NULL AND OBJECT_ID(@pnm) IS NULL AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
-            BEGIN
+        IF ISNULL(@psrv, N'') <> ISNULL(@tsrv, N'')
+            INSERT INTO @s (SRV, PARAMETRO, REVISION, Q, MINIMO, QUE) VALUES (@psrv, N'PNM_LINKED_SERVER', CONCAT(N'Conexión a ', @psrv, N' (plan de numeración)'), N'select 1 as n', 1, N'');
+        INSERT INTO @s (SRV, PARAMETRO, REVISION, Q, MINIMO, QUE) VALUES
+            (@psrv, N'PNM_LINKED_SERVER', CONCAT(N'Plan de numeración en ', @pnm, N' (', @psrv, N')'), CONCAT(N'select count(*) as n from ', @pnm), 1,
+             N'Revisa PNM_TABLA (base.esquema.tabla) y que tenga las columnas LADA, SERIE, NUMINI, NUMFIN y TIPORED.');
+    END;
+    DECLARE @ss SYSNAME, @sp NVARCHAR(40), @sr NVARCHAR(200), @sq NVARCHAR(MAX), @smin BIGINT, @sque NVARCHAR(600);
+    DECLARE cs CURSOR LOCAL FAST_FORWARD FOR SELECT SRV, PARAMETRO, REVISION, Q, MINIMO, QUE FROM @s ORDER BY ORDEN;
+    OPEN cs; FETCH NEXT FROM cs INTO @ss, @sp, @sr, @sq, @smin, @sque;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        IF @ss IS NULL OR NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @ss)
+        BEGIN
+            IF @sq = N'select 1 as n'
+                INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Servidor vinculado ', ISNULL(@ss, CONCAT(N'(', @sp, N' vacío)'))), 'FALLA', N'no existe',
+                                       N'EXEC cfg.sp_telbaj_conectar; (crea los vínculos a 192.168.50.53 y 192.168.50.51) y después EXEC ops.sp_telefonos_refrescar_cyber;');
+        END
+        ELSE IF @cyber = 1
+        BEGIN
+            BEGIN TRY
+                IF @sq IS NULL THROW 50461, 'TELBAJ_TABLAS no tiene tablas válidas (base.esquema.tabla).', 1;
                 DELETE FROM #n;
-                SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''select count(*) as n from ' + @pnm + N''');';
+                SET @sql = N'INSERT INTO #n (N) SELECT n FROM OPENQUERY(' + QUOTENAME(@ss) + N', ''' + REPLACE(@sq, N'''', N'''''') + N''');';
                 EXEC (@sql);
                 SET @n = (SELECT TOP (1) N FROM #n);
-                INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Plan de numeración en ', @pnm), IIF(@n > 0, 'OK', 'FALLA'), CAST(@n AS NVARCHAR(30)), IIF(@n > 0, NULL, N'La tabla está vacía en CYBER.'));
-            END;
-        END TRY
-        BEGIN CATCH
-            INSERT INTO #r VALUES (N'Conexiones', CONCAT(N'Conexión a ', @srv, N' (SQL Server de CYBER)'), 'FALLA', NULL,
-                                   LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N''), N' · Revisa TELBAJ_PROVEEDOR (MSOLEDBSQL o SQLNCLI11), TELBAJ_ORIGEN y la credencial CYBER_SQL; luego EXEC cfg.sp_telbaj_conectar; · Error: ', ERROR_MESSAGE()), 2000));
-        END CATCH;
+                INSERT INTO #r VALUES (N'Conexiones', @sr, IIF(@n >= @smin, 'OK', 'FALLA'), IIF(@sq = N'select 1 as n', NULL, CAST(@n AS NVARCHAR(30))),
+                                       IIF(@n >= @smin, NULL, N'La tabla está vacía.'));
+            END TRY
+            BEGIN CATCH
+                INSERT INTO #r VALUES (N'Conexiones', @sr, 'FALLA', NULL,
+                                       LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N'') + N' · ', NULLIF(@sque, N'') + N' · ',
+                                                   N'Revisa TELBAJ_PROVEEDOR, el origen y la credencial CYBER_SQL; luego EXEC cfg.sp_telbaj_conectar; · Error: ', ERROR_MESSAGE()), 2000));
+            END CATCH;
+        END;
+        FETCH NEXT FROM cs INTO @ss, @sp, @sr, @sq, @smin, @sque;
     END;
+    CLOSE cs; DEALLOCATE cs;
 
     /* ---------------- 4. Carpetas ---------------- */
     DECLARE @carpetas TABLE (ORDEN INT IDENTITY(1,1), REVISION NVARCHAR(200), RUTA NVARCHAR(400), ESCRIBIR BIT);

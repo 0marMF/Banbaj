@@ -258,6 +258,26 @@ BEGIN
 END;
 GO
 
+/* Consulta de quejas que corre en el SQL Server de CYBER (mismas reglas que G4_025_TELEFONOS): cuenta y los
+   últimos 10 dígitos de telo y telpho de cada tabla de TELBAJ_TABLAS, del grupo dado. Las tablas tienen distinta
+   intercalación (Modern_Spanish_CI_AS y SQL_Latin1_General_CP1_CI_AS): cada columna se lleva a la misma
+   (collate database_default) para que el union no falle. NULL = ninguna tabla válida (base.esquema.tabla).
+   La usan ops.sp_telefonos_refrescar_cyber y ops.sp_diagnostico. */
+CREATE OR ALTER FUNCTION ops.fn_telbaj_consulta (@tablas NVARCHAR(400), @grupo NVARCHAR(10))
+RETURNS NVARCHAR(MAX)
+AS
+BEGIN
+    RETURN (SELECT STRING_AGG(CAST(
+                   N'select cuenta collate database_default as cuenta, right(rtrim(' + c.campo + N'), 10) collate database_default as tel from ' + LTRIM(RTRIM(t.value))
+                 + N' where grupo = ''' + @grupo + N''' and cuenta <> '''' and len(cuenta) > 3 and left(cuenta, 1) not in (''X'', ''#'')'
+                 + N' and len(rtrim(' + c.campo + N')) >= 10' AS NVARCHAR(MAX)), N' union ')
+            FROM STRING_SPLIT(@tablas, N',') t
+            CROSS JOIN (VALUES (N'telo'), (N'telpho')) c(campo)
+            WHERE LTRIM(RTRIM(t.value)) LIKE N'[A-Za-z0-9_]%.[A-Za-z0-9_]%.[A-Za-z0-9_]%' AND LTRIM(RTRIM(t.value)) NOT LIKE N'%[^A-Za-z0-9_.]%'
+              AND @grupo NOT LIKE N'%[^0-9]%');
+END;
+GO
+
 /* =====================================================================
    ops.sp_telefonos_refrescar_cyber (como CYBER.dbo.G4_025_TELEFONOS)
    ---------------------------------------------------------------------
@@ -267,8 +287,8 @@ GO
       telo y telpho. Van a cfg.TEL_QUEJA_CYBER (se reemplaza completa).
    2. Plan de numeración: PNM_TABLA (de fábrica CYBER.dbo.CAT_PNM) reemplaza
       cfg.PLAN_NUMERACION. Si la tabla está en esta instancia se lee directo; si
-      no, se lee por el mismo servidor vinculado (TELBAJ_LINKED_SERVER), que es
-      donde vive G4_025_TELEFONOS. El vínculo lo crea cfg.sp_telbaj_conectar.
+      no, por PNM_LINKED_SERVER (de fábrica 192.168.50.51; vacío = el mismo de
+      las quejas). Los vínculos los crea cfg.sp_telbaj_conectar.
    Si algo no está disponible o falla, deja aviso en la bitácora y se sigue con
    lo último que se cargó (o lo migrado). Corre fuera de transacción para que la
    consulta al servidor vinculado no pida transacción distribuida.
@@ -284,6 +304,7 @@ BEGIN
             @grupo NVARCHAR(10) = ISNULL(cfg.fn_param(@cliente, 'TELBAJ_GRUPO'), N'1'),
             @tablas NVARCHAR(400) = ISNULL(cfg.fn_param(@cliente, 'TELBAJ_TABLAS'), N'cyber.dbo.telbaj,cyber.dbo.telbaj1,tenova.dbo.TENOVA1'),
             @pnm NVARCHAR(300) = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_TABLA'))), N''),
+            @psrv SYSNAME,
             @q NVARCHAR(MAX), @sql NVARCHAR(MAX), @n INT, @msg NVARCHAR(4000);
 
     /* 1. Quejas */
@@ -298,14 +319,8 @@ BEGIN
         THROW 50460, 'TELBAJ_GRUPO debe ser numérico.', 1;
     ELSE
     BEGIN
-        /* Consulta que corre en el servidor remoto (mismas reglas que G4_025_TELEFONOS) */
-        SELECT @q = STRING_AGG(CAST(
-                   N'select cuenta, right(rtrim(' + c.campo + N'), 10) as tel from ' + LTRIM(RTRIM(t.value))
-                 + N' where grupo = ''' + @grupo + N''' and cuenta <> '''' and len(cuenta) > 3 and left(cuenta, 1) not in (''X'', ''#'')'
-                 + N' and len(rtrim(' + c.campo + N')) >= 10' AS NVARCHAR(MAX)), N' union ')
-        FROM STRING_SPLIT(@tablas, N',') t
-        CROSS JOIN (VALUES (N'telo'), (N'telpho')) c(campo)
-        WHERE LTRIM(RTRIM(t.value)) LIKE N'[A-Za-z0-9_]%.[A-Za-z0-9_]%.[A-Za-z0-9_]%' AND LTRIM(RTRIM(t.value)) NOT LIKE N'%[^A-Za-z0-9_.]%';
+        /* Consulta que corre en el servidor remoto (ops.fn_telbaj_consulta, con la intercalación unificada) */
+        SET @q = ops.fn_telbaj_consulta(@tablas, @grupo);
         IF @q IS NULL THROW 50461, 'TELBAJ_TABLAS no tiene tablas válidas (base.esquema.tabla).', 1;
 
         CREATE TABLE #q (CUENTA NVARCHAR(100) NULL, TEL NVARCHAR(100) NULL);
@@ -330,22 +345,23 @@ BEGIN
         END CATCH;
     END;
 
-    /* 2. Plan de numeración */
+    /* 2. Plan de numeración: en su propio servidor (PNM_LINKED_SERVER, de fábrica 192.168.50.51); vacío = el de las quejas */
+    SET @psrv = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_LINKED_SERVER'))), N''), @srv);
     IF @pnm IS NOT NULL
     BEGIN
         DECLARE @pnm_sql NVARCHAR(MAX) = NULL, @pnm_de NVARCHAR(400) = @pnm;
         IF OBJECT_ID(@pnm) IS NOT NULL                -- en esta instancia
             SET @pnm_sql = N'INSERT INTO #p SELECT CAST(LADA AS NVARCHAR(50)), CAST(SERIE AS NVARCHAR(50)), CAST(NUMINI AS NVARCHAR(50)), CAST(NUMFIN AS NVARCHAR(50)), CAST(TIPORED AS NVARCHAR(50)) FROM '
                          + QUOTENAME(PARSENAME(@pnm, 3)) + N'.' + QUOTENAME(ISNULL(PARSENAME(@pnm, 2), N'dbo')) + N'.' + QUOTENAME(PARSENAME(@pnm, 1)) + N';';
-        ELSE IF @srv IS NOT NULL AND EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
+        ELSE IF @psrv IS NOT NULL AND EXISTS (SELECT 1 FROM sys.servers WHERE name = @psrv)
                 AND @pnm LIKE N'[A-Za-z0-9_]%.[A-Za-z0-9_]%.[A-Za-z0-9_]%' AND @pnm NOT LIKE N'%[^A-Za-z0-9_.]%'
-            SELECT @pnm_sql = N'INSERT INTO #p SELECT LADA, SERIE, NUMINI, NUMFIN, TIPORED FROM OPENQUERY(' + QUOTENAME(@srv)
+            SELECT @pnm_sql = N'INSERT INTO #p SELECT LADA, SERIE, NUMINI, NUMFIN, TIPORED FROM OPENQUERY(' + QUOTENAME(@psrv)
                             + N', ''select cast(LADA as varchar(50)) as LADA, cast(SERIE as varchar(50)) as SERIE, cast(NUMINI as varchar(50)) as NUMINI,'
                             + N' cast(NUMFIN as varchar(50)) as NUMFIN, cast(TIPORED as varchar(50)) as TIPORED from ' + @pnm + N''');',
-                   @pnm_de = CONCAT(@pnm, N' en ', @srv);
+                   @pnm_de = CONCAT(@pnm, N' en ', @psrv);
         IF @pnm_sql IS NULL
         BEGIN
-            SET @msg = CONCAT(N'No existe ', @pnm, N' en esta instancia ni el servidor vinculado ', ISNULL(@srv, N'(sin TELBAJ_LINKED_SERVER)'),
+            SET @msg = CONCAT(N'No existe ', @pnm, N' en esta instancia ni el servidor vinculado ', ISNULL(@psrv, N'(sin PNM_LINKED_SERVER)'),
                               N' (créalo con EXEC cfg.sp_telbaj_conectar;): se usa el plan de numeración cargado (', (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION), N' rangos).');
             BEGIN IF @id_corrida IS NULL PRINT CONCAT(N'AVISO: ', @msg); ELSE EXEC ops.sp_log @id_corrida, 'TELEFONOS CYBER', 'AVISO', NULL, @msg; END;
         END

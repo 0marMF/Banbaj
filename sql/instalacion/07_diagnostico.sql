@@ -31,7 +31,8 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('CYBER_LINKED_SERVER', 'CYBER_ORACLE_ORIGEN', 'CYBER_ORACLE_PROVEEDOR', 'TELBAJ_LINKED_SERVER', 'TELBAJ_ORIGEN', 'TELBAJ_PROVEEDOR', 'PNM_TABLA', 'TELBAJ_TABLAS');
 -- Probar a mano (cada línea por separado):
 -- EXEC ('select count(*) from RCVRY.delqmst where dmcompany = ''486'' and dmstatus is null') AT [CYBER];
--- SELECT * FROM OPENQUERY([192.168.50.53], 'select count(*) as rangos from CYBER.dbo.CAT_PNM');
+-- SELECT * FROM OPENQUERY([192.168.50.51], 'select count(*) as rangos from CYBER.dbo.CAT_PNM');   -- la tabla de PNM_TABLA
+-- SELECT TOP 5 * FROM OPENQUERY([192.168.50.51], 'select top 5 * from CYBER.dbo.CAT_PNM');          -- ver sus columnas
 -- EXEC ops.sp_telefonos_refrescar_cyber;          -- vuelve a leer quejas y plan de numeración (mensajes en pantalla)
 
 

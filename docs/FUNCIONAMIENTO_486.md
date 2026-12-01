@@ -49,7 +49,7 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 | Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, llama `ops.sp_diario_486` |
 | Servidor vinculado `[CYBER]` | Oracle de CYBER (proveedor OraOLEDB). Usuario y contraseña cifrados en la base |
 | Servidor vinculado `[192.168.50.53]` | SQL Server de CYBER donde están `telbaj`, `telbaj1` y `TENOVA1` |
-| `CYBER.dbo.CAT_PNM` | Plan de numeración en la misma instancia |
+| `PNM_TABLA` en `[192.168.50.51]` | Plan de numeración (servidor vinculado `PNM_LINKED_SERVER`) |
 | Database Mail, perfil `asig.486.cdmx` | Envío de correos |
 | Automatización OLE | Escritura de archivos en disco |
 | `xp_cmdshell` + 7-Zip | ZIP con contraseña de los retiros |

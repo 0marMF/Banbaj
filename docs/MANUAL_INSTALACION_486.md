@@ -211,7 +211,7 @@ Cambiar uno: `UPDATE cfg.PARAMETRO SET VALOR = N'…' WHERE CLIENTE = '486' AND 
 En cada asignación, antes de armar los teléfonos, `ops.sp_telefonos_refrescar_cyber` trae lo vigente de CYBER, igual que `G4_025_TELEFONOS`:
 
 - **Quejas:** lee `telbaj`, `telbaj1` y `TENOVA1` del grupo 1 por el servidor vinculado `[192.168.50.53]` y toma los últimos 10 dígitos de `telo` y `telpho`. Se guardan en `cfg.TEL_QUEJA_CYBER` y se quitan de esa cuenta, además de las quejas migradas.
-- **Plan de numeración:** reemplaza `cfg.PLAN_NUMERACION` con `CYBER.dbo.CAT_PNM`: si la tabla está en esta instancia la lee directo; si no, por el mismo servidor vinculado `[192.168.50.53]`. El vínculo se crea con `EXEC cfg.sp_telbaj_conectar;` (script 03) y el plan se puede llenar en cualquier momento con `EXEC ops.sp_telefonos_refrescar_cyber;`.
+- **Plan de numeración:** reemplaza `cfg.PLAN_NUMERACION` con `CYBER.dbo.CAT_PNM`: si la tabla está en esta instancia la lee directo; si no, por el servidor vinculado `[192.168.50.51]` (`PNM_LINKED_SERVER`). Los dos vínculos (50.53 de quejas y 50.51 del plan) se crean con `EXEC cfg.sp_telbaj_conectar;` (script 03) y el plan se puede llenar en cualquier momento con `EXEC ops.sp_telefonos_refrescar_cyber;`.
 
 Si el servidor vinculado o la tabla no están disponibles, deja un aviso en la bitácora (paso `TELEFONOS CYBER`) y sigue con la última lectura.
 
@@ -488,7 +488,8 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 |---|---|---|
 | **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (= `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
-| **Entrada.** Quejas de teléfonos (telbaj, telbaj1, TENOVA1) y plan de numeración (`CYBER.dbo.CAT_PNM`) | Servidor vinculado `[192.168.50.53]` (SQL Server de CYBER) | `TELBAJ_LINKED_SERVER`, `PNM_TABLA`, `cfg.sp_telbaj_conectar` |
+| **Entrada.** Quejas de teléfonos (telbaj, telbaj1, TENOVA1) | Servidor vinculado `[192.168.50.53]` (SQL Server de CYBER) | `TELBAJ_LINKED_SERVER`, `TELBAJ_TABLAS`, `cfg.sp_telbaj_conectar` |
+| **Entrada.** Plan de numeración | Servidor vinculado `[192.168.50.51]` | `PNM_LINKED_SERVER`, `PNM_TABLA`, `cfg.sp_telbaj_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
 | **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
@@ -828,7 +829,8 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | Proveedor de Oracle (OraOLEDB) | Falta el cliente de Oracle o *Permitir en proceso* | Ver *Proveedor de Oracle* |
 | Proveedor no registrado (MSOLEDBSQL) | El servidor no tiene ese proveedor | `TELBAJ_PROVEEDOR` = `SQLNCLI11` (o instalar MSOLEDBSQL) y `EXEC cfg.sp_telbaj_conectar;` |
 | Login failed en 192.168.50.53 | El SQL Server de CYBER rechaza el usuario | Capturar `CYBER_SQL` o dar acceso a la cuenta del servicio; `EXEC cfg.sp_telbaj_conectar;` |
-| Error de red con 192.168.50.53 | No se llega al puerto 1433 | `TELBAJ_ORIGEN` y firewall |
+| Error de red con 192.168.50.53 o 192.168.50.51 | No se llega al puerto 1433 | `TELBAJ_ORIGEN` / `PNM_ORIGEN` y firewall |
+| Cannot resolve the collation conflict | Versión vieja de la lectura de quejas | Volver a correr `sql/45_sp_telefonos.sql` |
 | No se pudo escribir en una carpeta (permiso denegado) | La cuenta del servicio no tiene permiso | Propiedades → Seguridad (y Compartir) → Modificar para la cuenta del renglón *Cuenta del servicio* |
 | Ruta no encontrada | Se usó `Q:` o la carpeta compartida no existe | Ruta de red completa `\\192.168.50.13\q\…` |
 | 7-Zip no instalado o ZIP no terminó bien | Falta 7-Zip, ruta mal o sin permiso en `CARPETA_ZIP` | Instalar 7-Zip o corregir `RUTA_7ZIP`; Modificar en `CARPETA_ZIP` |
@@ -837,7 +839,7 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | Lista sin destinatarios | Nadie recibe esos correos | `EXEC mail.sp_destinatario_alta '<lista>', 'nombre@sertecdf.mx';` |
 | Job no existe o deshabilitado | No se instaló o lo apagó el modo de prueba | `sql/instalacion/02_crear_job_486.sql` o `pruebas_entorno/08` |
 | Corrida en proceso de hace más de 2 horas | Se quedó colgada y bloquea a las demás | `EXEC ops.sp_corrida_finalizar <id>, 'ERROR', N'Se quedó colgada';` |
-| Plan de numeración vacío | No se ha leído `CAT_PNM` | `EXEC ops.sp_telefonos_refrescar_cyber;` |
+| Plan de numeración vacío | No se ha leído el plan de la 50.51 | `EXEC ops.sp_telefonos_refrescar_cyber;` |
 | Stores que usa Banbaj no son los nuevos | Se repusieron valores viejos | Poner `CYBER_PROC_CORREOS` y `CYBER_PROC_TELEFONOS` en los stores `_BANBAJ` |
 
 ### Solución de problemas

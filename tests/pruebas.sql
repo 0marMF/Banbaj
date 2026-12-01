@@ -1064,6 +1064,11 @@ DROP TABLE IF EXISTS pru.telbaj;
 CREATE TABLE pru.telbaj (grupo VARCHAR(2), cuenta VARCHAR(30), telo VARCHAR(20), telpho VARCHAR(20));
 INSERT INTO pru.telbaj VALUES ('1', '486-200', '525511112222', ''), ('1', '486-201', '', '5533334444'), ('4', '025-1', '5599998888', ''),
                               ('1', 'X486', '5500000001', ''), ('1', '486-202', '123', '');
+/* telbaj1 con otra intercalación (como en la 50.53): el union no debe fallar */
+DROP TABLE IF EXISTS pru.telbaj1;
+CREATE TABLE pru.telbaj1 (grupo VARCHAR(2) COLLATE Modern_Spanish_CI_AS, cuenta VARCHAR(30) COLLATE Modern_Spanish_CI_AS,
+                          telo VARCHAR(20) COLLATE Modern_Spanish_CI_AS, telpho VARCHAR(20) COLLATE Modern_Spanish_CI_AS);
+INSERT INTO pru.telbaj1 VALUES ('1', '486-203', '5577776666', '');
 DECLARE @pnm_ant INT = (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION), @base SYSNAME = DB_NAME(), @err NVARCHAR(4000) = N'';
 DECLARE @id INT;
 EXEC ops.sp_corrida_iniciar '486', 'ETI', '2026-11-04', NULL, @id OUTPUT;
@@ -1084,7 +1089,7 @@ EXEC pru.sp_igual N'TEL: con TEL_EXIGIR_PNM = 0 sale como fijo (como telbnx.prg)
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'TEL_EXIGIR_PNM';
 UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.CAT_PNM' WHERE CLIENTE = '486' AND CLAVE = 'PNM_TABLA';
 UPDATE cfg.PARAMETRO SET VALOR = 'LOOP_PRUEBA' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_LINKED_SERVER';
-UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.telbaj' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_TABLAS';
+UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.telbaj,' + @base + N'.pru.telbaj1' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_TABLAS';
 BEGIN TRY
     IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'LOOP_PRUEBA') EXEC sp_dropserver 'LOOP_PRUEBA', 'droplogins';
     EXEC sp_addlinkedserver @server = N'LOOP_PRUEBA', @srvproduct = N'', @provider = N'MSOLEDBSQL', @datasrc = N'localhost',
@@ -1099,23 +1104,27 @@ EXEC pru.sp_igual N'TEL CYBER: plan de numeración de CAT_PNM (serie con ceros, 
      N'3|477-023-FIJO|55-1111-MOVIL|81-0050-MOVIL', @o;
 SET @o = (SELECT CONCAT(STRING_AGG(CONCAT(CUENTA, '|', TELEFONO), ',') WITHIN GROUP (ORDER BY CUENTA), NULLIF(CONCAT(' (', @err, ')'), ' ()')) FROM cfg.TEL_QUEJA_CYBER)
        + ISNULL((SELECT TOP (1) CONCAT(' [', LEFT(MENSAJE, 300), ']') FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS CYBER' AND ESTATUS = 'AVISO'), '');
-EXEC pru.sp_igual N'TEL CYBER: quejas del grupo 1 por el servidor vinculado (últimos 10 dígitos de telo y telpho)',
-     N'486-200|5511112222,486-201|5533334444', @o;
+EXEC pru.sp_igual N'TEL CYBER: quejas del grupo 1 por el servidor vinculado (últimos 10 dígitos; tablas con distinta intercalación)',
+     N'486-200|5511112222,486-201|5533334444,486-203|5577776666', @o;
 /* A mano, sin corrida (instalación): también llena el plan; los mensajes salen en pantalla */
 DELETE FROM cfg.PLAN_NUMERACION;
 EXEC ops.sp_telefonos_refrescar_cyber;
 SET @o = (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION);
 EXEC pru.sp_igual N'TEL CYBER: a mano (sin corrida) llena el plan de numeración', N'3', @o;
-/* cfg.sp_telbaj_conectar crea el servidor vinculado al SQL Server de CYBER */
+/* cfg.sp_telbaj_conectar crea los servidores vinculados de quejas y del plan de numeración */
 UPDATE cfg.PARAMETRO SET VALOR = 'PRU_TELBAJ' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_LINKED_SERVER';
 UPDATE cfg.PARAMETRO SET VALOR = 'localhost' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_ORIGEN';
+UPDATE cfg.PARAMETRO SET VALOR = 'PRU_PNM' WHERE CLIENTE = '486' AND CLAVE = 'PNM_LINKED_SERVER';
+UPDATE cfg.PARAMETRO SET VALOR = 'localhost' WHERE CLIENTE = '486' AND CLAVE = 'PNM_ORIGEN';
 SET @err = NULL;
 BEGIN TRY EXEC cfg.sp_telbaj_conectar; END TRY BEGIN CATCH SET @err = ERROR_MESSAGE(); END CATCH;
-SET @o = CONCAT((SELECT CONCAT(provider, '|', data_source, '|', CAST(is_rpc_out_enabled AS INT)) FROM sys.servers WHERE name = 'PRU_TELBAJ'),
-                NULLIF(CONCAT(' (', @err, ')'), ' ()'));
-EXEC pru.sp_igual N'TEL CYBER: cfg.sp_telbaj_conectar crea el servidor vinculado (proveedor, origen, rpc out)', N'MSOLEDBSQL|localhost|1', @o;
+SET @o = CONCAT((SELECT STRING_AGG(CONCAT(name, '|', provider, '|', data_source, '|', CAST(is_rpc_out_enabled AS INT)), ',') WITHIN GROUP (ORDER BY name)
+                 FROM sys.servers WHERE name IN ('PRU_TELBAJ', 'PRU_PNM')), NULLIF(CONCAT(' (', @err, ')'), ' ()'));
+EXEC pru.sp_igual N'TEL CYBER: cfg.sp_telbaj_conectar crea los vínculos de quejas y de plan (proveedor, origen, rpc out)',
+     N'PRU_PNM|MSOLEDBSQL|localhost|1,PRU_TELBAJ|MSOLEDBSQL|localhost|1', @o;
 IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'PRU_TELBAJ') EXEC sp_dropserver 'PRU_TELBAJ', 'droplogins';
-UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_ORIGEN';
+IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'PRU_PNM') EXEC sp_dropserver 'PRU_PNM', 'droplogins';
+UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE IN ('TELBAJ_ORIGEN', 'PNM_ORIGEN', 'PNM_LINKED_SERVER');
 /* Sin servidor vinculado ni tabla: avisa y conserva lo cargado */
 UPDATE cfg.PARAMETRO SET VALOR = 'NO_EXISTE' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_LINKED_SERVER';
 UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.NO_EXISTE' WHERE CLIENTE = '486' AND CLAVE = 'PNM_TABLA';

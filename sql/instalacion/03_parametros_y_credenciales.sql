@@ -29,10 +29,10 @@ INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('ZIP_RETIRO
 IF NULLIF(@usuario_sql, N'') IS NOT NULL
     INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', @usuario_sql, @clave_sql);
 
-/* Servidor vinculado al SQL Server de CYBER (quejas y plan de numeración) y llenado del plan */
+/* Servidores vinculados a los SQL Server de CYBER (50.53 quejas, 50.51 plan de numeración) y llenado del plan */
 EXEC cfg.sp_telbaj_conectar;
 SELECT TOP (1) 1 AS CONEXION_SQL_CYBER FROM OPENQUERY([192.168.50.53], 'select 1 as x');   -- si falla: proveedor (TELBAJ_PROVEEDOR) o permisos
-EXEC ops.sp_telefonos_refrescar_cyber;                       -- quejas y plan de numeración (CAT_PNM); los mensajes salen en pantalla
+EXEC ops.sp_telefonos_refrescar_cyber;                       -- quejas (50.53) y plan de numeración (50.51); los mensajes salen en pantalla
 SELECT COUNT(*) AS RANGOS_PLAN_NUMERACION FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 
 /* Servidor vinculado a CYBER y prueba */

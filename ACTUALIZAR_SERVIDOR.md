@@ -164,18 +164,18 @@ SELECT FECHA, CUENTAS FROM stg.CYBER_HOSTUP ORDER BY FECHA DESC;   -- lo mismo q
 - Debe mostrar lo mismo que `val.txt`: `DMHOSTUP` es fecha sin hora y no hay que hacer nada.
 - Si `ops.sp_arribo_bajar` marcara error en `to_char`, pon `UPDATE cfg.PARAMETRO SET VALOR = N'DMHOSTUP' WHERE CLIENTE = '486' AND CLAVE = 'CYBER_HOSTUP_EXPR';` y repite (también se leen fechas `DD/MM/AA`).
 
-**SQL Server de CYBER (192.168.50.53).** Ahí están las quejas de teléfonos (telbaj, telbaj1, TENOVA1) y el plan de numeración (`CYBER.dbo.CAT_PNM`), igual que en `G4_025_TELEFONOS`. El script 03 crea el servidor vinculado con `EXEC cfg.sp_telbaj_conectar;` y llena `cfg.PLAN_NUMERACION`. En el script pon el usuario y la contraseña de SQL Server de CYBER (se guardan como credencial `CYBER_SQL`), o déjalos vacíos para entrar con la cuenta de Windows del servicio de SQL Server. Para hacerlo sin el script:
+**SQL Server de CYBER (192.168.50.53 y 192.168.50.51).** En la 50.53 están las quejas de teléfonos (telbaj, telbaj1, TENOVA1), igual que en `G4_025_TELEFONOS`; en la 50.51, el plan de numeración (`PNM_TABLA`). El script 03 crea los dos servidores vinculados con `EXEC cfg.sp_telbaj_conectar;` y llena `cfg.PLAN_NUMERACION`. En el script pon el usuario y la contraseña de SQL Server de CYBER (se guardan como credencial `CYBER_SQL`), o déjalos vacíos para entrar con la cuenta de Windows del servicio de SQL Server. Para hacerlo sin el script:
 
 ```sql
 USE [BNABAJ_486];
 INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', N'usuario', N'contraseña');   -- opcional
-EXEC cfg.sp_telbaj_conectar;                                   -- crea [192.168.50.53]
+EXEC cfg.sp_telbaj_conectar;                                   -- crea [192.168.50.53] (quejas) y [192.168.50.51] (plan)
 EXEC ops.sp_telefonos_refrescar_cyber;                         -- quejas y plan de numeración (mensajes en pantalla)
 SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;            -- debe ser > 0
 ```
 
 - Si falla con "proveedor no registrado", el servidor no tiene MSOLEDBSQL: pon `UPDATE cfg.PARAMETRO SET VALOR = N'SQLNCLI11' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_PROVEEDOR';` y repite.
-- Si el SQL Server de CYBER se conecta por otra dirección o nombre, ponla en `TELBAJ_ORIGEN`.
+- Si un servidor se conecta por otra dirección o nombre, ponla en `TELBAJ_ORIGEN` (quejas) o `PNM_ORIGEN` (plan). Si el plan cambia de servidor, `PNM_LINKED_SERVER`; si cambia de tabla, `PNM_TABLA` (base.esquema.tabla con LADA, SERIE, NUMINI, NUMFIN y TIPORED).
 - Después, cada asignación vuelve a leer las quejas y el plan. Si el plan queda vacío, todos los teléfonos salen como fijos.
 
 ### 5. Accesos
