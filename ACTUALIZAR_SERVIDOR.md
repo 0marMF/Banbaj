@@ -67,6 +67,36 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP', 'RUTA_DEVOLUCION_CYBER', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
+## Revisión pendiente: teléfonos de CYBER
+
+Con esta versión, las quejas se leen sin el error de intercalación (`Cannot resolve the collation conflict … in the UNION operation`) y el plan de numeración sale de su propio vínculo a la 50.51. Después de actualizar, corre esto y manda el resultado:
+
+```sql
+USE [BNABAJ_486];
+
+/* 1. Volver a crear los vínculos (50.53 quejas y 50.51 plan) y leer quejas y plan; los mensajes salen en pantalla */
+EXEC cfg.sp_telbaj_conectar;
+EXEC ops.sp_telefonos_refrescar_cyber;      -- debe decir OK en quejas y en plan, sin AVISO
+
+/* 2. Lo que quedó cargado */
+SELECT COUNT(*) AS QUEJAS FROM cfg.TEL_QUEJA_CYBER;
+SELECT COUNT(*) AS RANGOS, SUM(IIF(TIPORED = 'MOVIL', 1, 0)) AS MOVILES FROM cfg.PLAN_NUMERACION;
+
+/* 3. Tabla y columnas del plan en la 50.51 (para confirmar PNM_TABLA) */
+SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE IN ('PNM_LINKED_SERVER', 'PNM_TABLA', 'TELBAJ_LINKED_SERVER', 'TELBAJ_TABLAS');
+SELECT TOP 5 * FROM OPENQUERY([192.168.50.51], 'select top 5 * from CYBER.dbo.CAT_PNM');   -- cambia el nombre si la tabla se llama distinto (por ejemplo PNC)
+
+/* 4. Intercalación de cada tabla de quejas en la 50.53 */
+SELECT * FROM OPENQUERY([192.168.50.53], 'select ''telbaj'' as tabla, collation_name from cyber.sys.columns where object_id = object_id(''cyber.dbo.telbaj'') and name = ''cuenta''
+                                           union all select ''telbaj1'', collation_name from cyber.sys.columns where object_id = object_id(''cyber.dbo.telbaj1'') and name = ''cuenta''
+                                           union all select ''TENOVA1'', collation_name from tenova.sys.columns where object_id = object_id(''tenova.dbo.TENOVA1'') and name = ''cuenta''');
+
+/* 5. Revisión general */
+EXEC ops.sp_diagnostico @escribir = 0;      -- bloque Conexiones: quejas y plan en OK
+```
+
+Si el paso 1 sigue con aviso, manda el mensaje completo.
+
 ## Pasos
 
 ### 0. Antes de empezar
