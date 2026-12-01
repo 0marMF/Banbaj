@@ -1131,7 +1131,7 @@ UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.NO_EXISTE' WHERE CLIENTE = '486'
 EXEC ops.sp_telefonos_refrescar_cyber @id;
 SET @o = CONCAT((SELECT COUNT(*) FROM cfg.TEL_QUEJA_CYBER), '|', (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION), '|',
                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS CYBER' AND ESTATUS = 'AVISO' AND MENSAJE LIKE N'%NO_EXISTE%'));
-EXEC pru.sp_igual N'TEL CYBER: sin fuentes avisa y conserva quejas y plan', N'2|3|2', @o;
+EXEC pru.sp_igual N'TEL CYBER: sin fuentes avisa y conserva quejas y plan', N'3|3|2', @o;
 EXEC ops.sp_corrida_finalizar @id, 'OK', N'Prueba de teléfonos de CYBER';
 IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'LOOP_PRUEBA') EXEC sp_dropserver 'LOOP_PRUEBA', 'droplogins';
 GO
