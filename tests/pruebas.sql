@@ -269,7 +269,10 @@ UPDATE ops.CORRIDA SET FECHA_PROCESO = '2026-12-01' WHERE ID_CORRIDA = @fm;
 EXEC ops.sp_asig_existentes @fm;
 SET @rs_fm = CONCAT(@rs_fm, '|', (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE CUENTA = '1000000001'));
 DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @fm;
-EXEC ops.sp_corrida_finalizar @fm, 'CANCELADA', N'Prueba de fechas de inicio de mes';
+/* La corrida de prueba no debe quedar como corrida posterior (retroceso, correos): se borra */
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @fm;
+DELETE FROM ops.ETIQUETA6_BLANQUEO WHERE ID_CORRIDA = @fm;
+DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @fm;
 UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.CUENTA = '1000000001';
 EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca', N'20261001|20261201', @rs_fm;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
@@ -277,7 +280,7 @@ FROM (SELECT N'ASIG: REA reutiliza folio del histórico' AS p, CAST(N'REA|486-50
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: existente actualiza teléfono y etiqueta' AS p, CAST(N'5599999999|MORA 2' AS NVARCHAR(4000)) AS e, CAST((SELECT CONCAT(TEL1, '|', ETIQUETA1) FROM dat.DAT_486 WHERE CUENTA = '1000000001') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'ASIG: existente sin cambios no se toca' AS p, CAST(NULL AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(ID_CORRIDA_ULT AS NVARCHAR(10)) FROM dat.DAT_486 WHERE CUENTA = '20000003') AS NVARCHAR(4000)) AS o) x;
+FROM (SELECT N'ASIG: existente sin cambios solo recibe las fechas de la primera asignación del mes' AS p, CAST(N'20261102' AS NVARCHAR(4000)) AS e, CAST((SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE CUENTA = '20000003' AND ID_CORRIDA_ULT = @id) AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: TDC saldo <= 0 toma SDO_VDO y TIPO por tramo' AS p, CAST(N'750.00|TDC_VEN' AS NVARCHAR(4000)) AS e, CAST((SELECT CONCAT(SDO_ACT, '|', TIPO) FROM dat.DAT_486 WHERE CUENTA = '1000000003') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
