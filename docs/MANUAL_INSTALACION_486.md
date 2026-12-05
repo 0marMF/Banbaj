@@ -811,9 +811,10 @@ Para revisar en cualquier momento lo que suele fallar sin avisar, abre `sql/inst
 - **Correo:** perfil de Database Mail, correos fallidos o atorados, envíos con error y listas sin destinatarios.
 - **Jobs:** que existan, estén habilitados, su última ejecución y la siguiente.
 - **Operación:** corridas colgadas o con error, retrocesos fallidos y pasos con error de la última semana.
+- **Asignación:** si está encendido `ASIG_FECHAS_INICIO_MES` y, por base maestra (TDC, Consumo, Hipotecario), qué corrida fue su primera asignación del mes y cuántas cuentas quedaron con esa fecha de recepción, o si aún no llega.
 - **Datos y parámetros:** plan de numeración, ladas, quejas, consecutivo, llave del DAT, modo de prueba, procesos automáticos y stores que usa Banbaj.
 
-Con `@escribir = 0` no escribe nada en disco; con `@cyber = 0` no consulta CYBER. Los demás bloques del script son consultas de detalle por tema (archivos generados, correo, jobs, bitácora, teléfonos). Nada toca el DAT, escribe en CYBER ni manda correos.
+Con `@escribir = 0` no escribe nada en disco; con `@cyber = 0` no consulta CYBER. Los demás bloques del script son consultas de detalle por tema (archivos generados, correo, jobs, bitácora, teléfonos, fechas de la primera asignación del mes). Nada toca el DAT, escribe en CYBER ni manda correos.
 
 Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para corregirlo. Los errores de conexión y de carpetas se traducen a la causa. Los más comunes:
 

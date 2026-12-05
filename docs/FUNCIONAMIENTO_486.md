@@ -186,7 +186,7 @@ Se trabaja siempre con la **base maestra completa** de cada segmento que llegó.
 | 5 | `sp_asig_unir_layout` | Une las bases en un solo layout con la estructura del DAT. Riesgo vacío o repetido (dentro de una base o entre segmentos) detiene la asignación y avisa |
 | 6 | `sp_homologar` | Reglas de homologación: cuenta TDC, NAME2 vacío → NAME1, direcciones malas, etc. |
 | 7 | `sp_asig_devolucion` | Cuentas del DAT del segmento que **no** vienen en la base de hoy → `ops.DEVOLUCION`. Solo para los segmentos cuya base llegó |
-| 8 | `sp_asig_existentes` | Cuentas que ya están en el DAT: se actualizan los campos configurados |
+| 8 | `sp_asig_existentes` | Cuentas que ya están en el DAT: se actualizan los campos configurados. En la primera asignación del mes de cada segmento quedan con fecha de recepción y de asignación del día, y la de devolución a 30 días (`ASIG_FECHAS_INICIO_MES`). Cada base lleva su propio primero de mes: si Consumo llega primero, solo cambian sus cuentas y TDC conserva sus fechas hasta su primera asignación del mes. `ops.sp_diagnostico` muestra qué bases ya tuvieron la suya |
 | 9 | `sp_telefonos_refrescar_cyber` | Trae de CYBER las quejas (telbaj del grupo 1) y el plan de numeración vigente |
 | 10 | `sp_asig_normalizar_telefonos` | Teléfonos de cuentas nuevas y reasignadas guardados como área + número (`op9.prg`) |
 | 11 | `sp_validar 'PRE_ALTA'` | Cuentas en la lista de exclusión (`exc486`) no entran |

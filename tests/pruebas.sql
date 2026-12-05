@@ -248,12 +248,67 @@ FROM (SELECT N'ASIG: base maestra vigente y anterior por segmento' AS p, N'0|1' 
                     (SELECT CAST(VIGENTE AS INT) FROM dat.BASE_RECIBIDA_ARCHIVO WHERE ID_CORRIDA = @id AND CODIGO = 'MAESTRA_TDC')) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: consecutivo actualizado' AS p, CAST(N'100004' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(ULTIMO_FOLIO AS NVARCHAR(10)) FROM dat.FOLIO_CONSECUTIVO WHERE CLIENTE = '486') AS NVARCHAR(4000)) AS o) x;
+
+/* Primera asignación del mes: las existentes que llegaron en la base quedan con fecha de recepción y asignación del día */
+DECLARE @rs_fm NVARCHAR(4000) = CONCAT(
+    (SELECT STRING_AGG(CONCAT(CUENTA, ':', CONVERT(CHAR(8), FE_REC, 112), ':', CONVERT(CHAR(8), FE_ASIG, 112), ':', CONVERT(CHAR(8), FE_REG, 112)), ',') WITHIN GROUP (ORDER BY CUENTA)
+     FROM dat.DAT_486 WHERE CUENTA IN ('1000000001', '20000001')), '|',
+    (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ASIG FECHAS MES' AND MENSAJE LIKE N'%CONSUMO%TDC%'));
+EXEC pru.sp_igual N'ASIG: primera asignación del mes pone FE_REC y FE_ASIG del día a las existentes de la base (FE_REG + 30)',
+     N'1000000001:20261102:20261102:20261202,20000001:20261102:20261102:20261202|1', @rs_fm;
+/* Otra asignación de TDC el mismo mes no las toca; la primera del mes siguiente sí */
+DECLARE @fm INT;
+DECLARE @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT);
+INSERT INTO @fm_ant SELECT FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT FROM dat.DAT_486 WHERE CUENTA = '1000000001';
+UPDATE dat.DAT_486 SET FE_REC = '2026-10-01', FE_ASIG = '2026-10-01' WHERE CUENTA = '1000000001';
+EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2026-11-20', NULL, @fm OUTPUT;
+INSERT INTO stg.LAYOUT_486 SELECT d.*, @fm, 'MAESTRA_TDC', 0 FROM dat.DAT_486 d WHERE d.CUENTA = '1000000001';   -- igual al DAT: solo cambian las fechas
+EXEC ops.sp_asig_existentes @fm;
+SET @rs_fm = (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE CUENTA = '1000000001');
+UPDATE ops.CORRIDA SET FECHA_PROCESO = '2026-12-01' WHERE ID_CORRIDA = @fm;
+EXEC ops.sp_asig_existentes @fm;
+SET @rs_fm = CONCAT(@rs_fm, '|', (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE CUENTA = '1000000001'));
+DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @fm;
+/* La corrida de prueba no debe quedar como corrida posterior (retroceso, correos): se borra */
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @fm;
+DELETE FROM ops.ETIQUETA6_BLANQUEO WHERE ID_CORRIDA = @fm;
+DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @fm;
+/* Las pruebas siguientes usan IDs de corrida fijos: se devuelve el identity al valor previo */
+DECLARE @fm_reseed INT = @fm - 1;
+DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @fm_reseed) WITH NO_INFOMSGS;
+UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.CUENTA = '1000000001';
+EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca', N'20261001|20261201', @rs_fm;
+/* Cada base maestra lleva su propio "primero de mes": TDC ya tuvo su primera asignación de diciembre
+   y Consumo no; una asignación con ambas solo refresca las fechas de Consumo */
+DECLARE @sg1 INT, @sg2 INT, @rs_sg NVARCHAR(200);
+DECLARE @sg_ant TABLE (CUENTA VARCHAR(30), FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT);
+INSERT INTO @sg_ant SELECT CUENTA, FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT FROM dat.DAT_486 WHERE CUENTA IN ('1000000001', '20000001');
+UPDATE dat.DAT_486 SET FE_REC = '2026-10-01', FE_ASIG = '2026-10-01' WHERE CUENTA IN ('1000000001', '20000001');
+EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2026-12-01', NULL, @sg1 OUTPUT;   -- primera de TDC en diciembre (solo trajo TDC)
+INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, ESTATUS)
+SELECT @sg1, ID_ARCHIVO, 'CARGADO' FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND CODIGO = 'MAESTRA_TDC';
+UPDATE ops.CORRIDA SET ESTATUS = 'OK' WHERE ID_CORRIDA = @sg1;
+EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2026-12-03', NULL, @sg2 OUTPUT;   -- llega Consumo por primera vez y otra vez TDC
+INSERT INTO stg.LAYOUT_486 SELECT d.*, @sg2, IIF(d.SEGMENTO2 = 'TDC', 'MAESTRA_TDC', 'MAESTRA_CONSUMO'), 0 FROM dat.DAT_486 d WHERE d.CUENTA IN ('1000000001', '20000001');
+EXEC ops.sp_asig_existentes @sg2;
+SET @rs_sg = (SELECT STRING_AGG(CONCAT(SEGMENTO2, ':', CONVERT(CHAR(8), FE_REC, 112), ':', CONVERT(CHAR(8), FE_ASIG, 112)), ',') WITHIN GROUP (ORDER BY SEGMENTO2)
+              FROM dat.DAT_486 WHERE CUENTA IN ('1000000001', '20000001'));
+DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @sg2;
+DELETE FROM ops.ARCHIVO_CARGADO WHERE ID_CORRIDA IN (@sg1, @sg2);
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA IN (@sg1, @sg2);
+DELETE FROM ops.ETIQUETA6_BLANQUEO WHERE ID_CORRIDA IN (@sg1, @sg2);
+DELETE FROM ops.CORRIDA WHERE ID_CORRIDA IN (@sg1, @sg2);
+DECLARE @sg_reseed INT = @sg1 - 1;
+DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @sg_reseed) WITH NO_INFOMSGS;
+UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT FROM dat.DAT_486 d JOIN @sg_ant a ON a.CUENTA = d.CUENTA;
+EXEC pru.sp_igual N'ASIG: el primero de mes es por base maestra (Consumo se refresca; TDC, que ya tuvo el suyo, no)',
+     N'CONSUMO:20261203:20261203,TDC:20261001:20261001', @rs_sg;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: REA reutiliza folio del histórico' AS p, CAST(N'REA|486-500' AS NVARCHAR(4000)) AS e, CAST((SELECT CONCAT(SUB_CTE, '|', CUENTA2) FROM dat.DAT_486 WHERE CUENTA = '20000009') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: existente actualiza teléfono y etiqueta' AS p, CAST(N'5599999999|MORA 2' AS NVARCHAR(4000)) AS e, CAST((SELECT CONCAT(TEL1, '|', ETIQUETA1) FROM dat.DAT_486 WHERE CUENTA = '1000000001') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'ASIG: existente sin cambios no se toca' AS p, CAST(NULL AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(ID_CORRIDA_ULT AS NVARCHAR(10)) FROM dat.DAT_486 WHERE CUENTA = '20000003') AS NVARCHAR(4000)) AS o) x;
+FROM (SELECT N'ASIG: existente sin cambios solo recibe las fechas de la primera asignación del mes' AS p, CAST(N'20261102' AS NVARCHAR(4000)) AS e, CAST((SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE CUENTA = '20000003' AND ID_CORRIDA_ULT = @id) AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: TDC saldo <= 0 toma SDO_VDO y TIPO por tramo' AS p, CAST(N'750.00|TDC_VEN' AS NVARCHAR(4000)) AS e, CAST((SELECT CONCAT(SDO_ACT, '|', TIPO) FROM dat.DAT_486 WHERE CUENTA = '1000000003') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
