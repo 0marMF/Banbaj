@@ -273,6 +273,9 @@ DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @fm;
 DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @fm;
 DELETE FROM ops.ETIQUETA6_BLANQUEO WHERE ID_CORRIDA = @fm;
 DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @fm;
+/* Las pruebas siguientes usan IDs de corrida fijos: se devuelve el identity al valor previo */
+DECLARE @fm_reseed INT = @fm - 1;
+DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @fm_reseed) WITH NO_INFOMSGS;
 UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.CUENTA = '1000000001';
 EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca', N'20261001|20261201', @rs_fm;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
