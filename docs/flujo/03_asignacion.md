@@ -18,7 +18,7 @@ Fuente: [`mmd/03_asignacion.mmd`](mmd/03_asignacion.mmd) · Código: `ops.sp_asi
 | Unir layout | `ops.sp_asig_unir_layout`, `ops.sp_asig_avisos_llave`, `ops.sp_homologar 'stg.LAYOUT_486'` (30, 20) | Junta los segmentos en `stg.LAYOUT_486`. Riesgo vacío o repetido (dentro de una base o entre segmentos) detiene y avisa; riesgo con otro RFC y cambio de segmento solo avisan |
 | Devoluciones | `ops.sp_asig_devolucion` (30) | Cuentas del DAT del segmento que no vienen en su base maestra (por riesgo) → `ops.DEVOLUCION`. `TOPE_DEVOLUCION_PCT` cancela la asignación si son demasiadas |
 | Decidir retiro | `ops.sp_retiro_decidir` (77) | Tope de 50 % por segmento (diagrama 06) |
-| Existentes | `ops.sp_asig_existentes` (30) | Actualiza las que siguen; sus teléfonos se quedan como llegan |
+| Existentes | `ops.sp_asig_existentes` (30) | Actualiza las que siguen; sus teléfonos se quedan como llegan. En la primera asignación del mes de su segmento, FE_REC y FE_ASIG del día y FE_REG = FE_REC + 30 (bitácora `ASIG FECHAS MES`) |
 | Teléfonos | `ops.sp_telefonos_refrescar_cyber`, `ops.sp_asig_normalizar_telefonos` (45) | Quejas y plan de numeración de CYBER; normaliza los de nuevas y reasignadas |
 | Alta | `ops.sp_validar 'PRE_ALTA'`, `ops.sp_asig_alta` (30) | REA si el riesgo tuvo folio antes (`dat.HISTORIA_FOLIO`); NVA con folio nuevo (`dat.FOLIO_CONSECUTIVO`) |
 | Retiro | `ops.sp_retiro` (30) | Solo si se decidió aplicarlo |

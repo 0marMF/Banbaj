@@ -229,7 +229,9 @@ GO
 
 /* ---------------------------------------------------------------------
    Cuentas existentes: se marcan en el layout y se actualizan en el DAT
-   los campos de cfg.PARAMETRO 'CAMPOS_ACTUALIZA_EXISTENTES'. Solo se
+   los campos de cfg.PARAMETRO 'CAMPOS_ACTUALIZA_EXISTENTES'. En la primera
+   asignación del mes de cada segmento, además, quedan con fecha de
+   recepción y de asignación del día (ASIG_FECHAS_INICIO_MES). Solo se
    tocan los registros que realmente cambiaron (incluye SALDO3, H-19) y
    ETIQUETA1 se aplica directo (sin el C:\MORA1 acumulado, H-17).
    --------------------------------------------------------------------- */
@@ -291,6 +293,43 @@ BEGIN
 
     SET @sql = CONCAT(@existentes, N' cuentas ya estaban en el DAT; ', @n, N' con algún cambio actualizado.');
     EXEC ops.sp_log @id_corrida, 'ASIG EXISTENTES', 'OK', @n, @sql;
+
+    /* Primera asignación del mes de cada segmento: las cuentas que ya estaban y llegaron en la base maestra
+       quedan con fecha de recepción y de asignación del día (FE_REG se recalcula: FE_REC + DIAS_FE_REG).
+       Las nuevas ya entran con la fecha del día en ops.sp_asig_alta. Parámetro ASIG_FECHAS_INICIO_MES (1 = sí). */
+    IF ISNULL(cfg.fn_param(@cliente, 'ASIG_FECHAS_INICIO_MES'), N'1') = N'1'
+    BEGIN
+        DECLARE @fecha DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida),
+                @dias_reg INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'DIAS_FE_REG')), 30),
+                @segs NVARCHAR(400);
+        DECLARE @primeros TABLE (SEGMENTO2 VARCHAR(20) PRIMARY KEY);
+        INSERT INTO @primeros (SEGMENTO2)
+        SELECT DISTINCT l.SEGMENTO2
+        FROM stg.LAYOUT_486 l
+        WHERE l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1 AND l.SEGMENTO2 IS NOT NULL
+          AND NOT EXISTS (SELECT 1
+                          FROM ops.CORRIDA c
+                          JOIN ops.ARCHIVO_CARGADO ac ON ac.ID_CORRIDA = c.ID_CORRIDA AND ac.ESTATUS = 'CARGADO'
+                          JOIN cfg.ARCHIVO a ON a.ID_ARCHIVO = ac.ID_ARCHIVO
+                          WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.ESTATUS = 'OK' AND c.ID_CORRIDA <> @id_corrida
+                            AND c.FECHA_PROCESO >= DATEFROMPARTS(YEAR(@fecha), MONTH(@fecha), 1) AND c.FECHA_PROCESO <= @fecha
+                            AND a.PROCESO = 'ASIG' AND a.SEGMENTO2 = l.SEGMENTO2);
+        IF EXISTS (SELECT 1 FROM @primeros)
+        BEGIN
+            UPDATE d
+            SET d.FE_ASIG = @fecha, d.FE_REC = @fecha, d.FE_REG = DATEADD(DAY, @dias_reg, @fecha),
+                d.ID_CORRIDA_ULT = @id_corrida, d.FE_ULT_ACT = SYSDATETIME()
+            FROM dat.DAT_486 d
+            JOIN stg.LAYOUT_486 l ON l.CUENTA = d.CUENTA AND l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1
+            JOIN @primeros p ON p.SEGMENTO2 = l.SEGMENTO2
+            WHERE d.FE_ASIG IS NULL OR d.FE_ASIG <> @fecha OR d.FE_REC IS NULL OR d.FE_REC <> @fecha;
+            SET @n = @@ROWCOUNT;
+            SELECT @segs = STRING_AGG(CAST(SEGMENTO2 AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY SEGMENTO2) FROM @primeros;
+            SET @sql = CONCAT(N'Primera asignación del mes (', @segs, N'): ', @n, N' cuentas existentes de la base quedan con fecha de recepción y de asignación ',
+                              CONVERT(CHAR(10), @fecha, 103), N' (devolución ', CONVERT(CHAR(10), DATEADD(DAY, @dias_reg, @fecha), 103), N').');
+            EXEC ops.sp_log @id_corrida, 'ASIG FECHAS MES', 'OK', @n, @sql;
+        END;
+    END;
 END;
 GO
 

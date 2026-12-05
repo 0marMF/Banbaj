@@ -608,6 +608,7 @@ PARAMETROS = [
     ("RESPALDOS_A_CONSERVAR", "15", "Corridas con respaldo del DAT que se conservan para retroceso"),
     ("ALERTA_NUEVAS", "100", "Más cuentas nuevas que esto dispara la alerta (aem_alerta)"),
     ("DIAS_FE_REG", "30", "FE_REG = FE_REC + días"),
+    ("ASIG_FECHAS_INICIO_MES", "1", "1 = en la primera asignación del mes de cada segmento, las cuentas que ya estaban y llegan en la base maestra quedan con FE_REC y FE_ASIG del día (FE_REG = FE_REC + DIAS_FE_REG); 0 = conservan sus fechas"),
     ("NEGATIVO_MODO", "CERO", "Importes negativos en SCBSDOS (DMCURBAL, U1PAGMIN, DMAMTDLQ) y scripts de saldos: CERO (: saldo <= 0 se retira, sube en cero antes del retiro) | ABS_LEGADO | SIGNO"),
     ("LADAS_2_DIGITOS", "33,55,56,81", "Ladas de 2 dígitos (telbnx.prg); el resto son de 3"),
     ("LADAS_044", "55,56", "Celulares de estas ladas van con área 044; el resto con 045"),
