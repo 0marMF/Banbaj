@@ -6,7 +6,8 @@ GO
    Una tabla con lo que suele fallar sin avisar: servicios y opciones del
    servidor, conexiones (CYBER Oracle y SQL Server de CYBER), credenciales,
    carpetas de entrada y salida, escritura de archivos, ZIP con 7-Zip,
-   Database Mail, jobs, corridas colgadas o con error, y datos de
+   Database Mail, jobs, corridas colgadas o con error, la primera asignación
+   del mes de cada base maestra, y datos de
    configuración (plan de numeración, ladas, consecutivo, llave del DAT).
    Cada renglón: AREA, REVISION, RESULTADO (OK / AVISO / FALLA), VALOR y
    QUE_HACER. Nunca regresa datos de clientes.
@@ -366,6 +367,27 @@ BEGIN
     WHERE ESTATUS = 'ERROR' AND FECHA >= DATEADD(DAY, -7, SYSDATETIME()) AND PASO NOT IN ('RETROCESO AUTOMATICO', 'CORRIDA')
       AND EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.ID_CORRIDA = b.ID_CORRIDA AND c.CLIENTE = @cliente)
     GROUP BY PASO ORDER BY COUNT(*) DESC;
+
+    /* ---------------- 8b. Fechas de la primera asignación del mes (por base maestra) ---------------- */
+    DECLARE @fm_on BIT = IIF(ISNULL(cfg.fn_param(@cliente, 'ASIG_FECHAS_INICIO_MES'), N'1') = N'1', 1, 0),
+            @fm_ini DATE = DATEFROMPARTS(YEAR(GETDATE()), MONTH(GETDATE()), 1);
+    INSERT INTO #r VALUES (N'Asignación', N'Fechas del día en la primera asignación del mes (ASIG_FECHAS_INICIO_MES)', IIF(@fm_on = 1, 'OK', 'AVISO'),
+                           IIF(@fm_on = 1, N'Encendido', N'Apagado'),
+                           IIF(@fm_on = 1, NULL, N'Apagado, las existentes conservan FE_ASIG y FE_REC. Encender: UPDATE cfg.PARAMETRO SET VALOR = N''1'' WHERE CLIENTE = ''486'' AND CLAVE = ''ASIG_FECHAS_INICIO_MES'';'));
+    INSERT INTO #r
+    SELECT N'Asignación', CONCAT(N'Primera asignación de este mes: ', a.SEGMENTO2), 'OK',
+           ISNULL(CONCAT(N'Corrida ', p.ID_CORRIDA, N' del ', CONVERT(NVARCHAR(10), p.FECHA_PROCESO, 120),
+                         N' · ', (SELECT COUNT_BIG(*) FROM dat.DAT_486 d WHERE d.CLIENTE = @cliente AND d.SEGMENTO2 = a.SEGMENTO2 AND d.FE_REC = p.FECHA_PROCESO), N' cuentas con esa FE_REC'),
+                  N'Aún no llega este mes'),
+           IIF(p.ID_CORRIDA IS NULL, N'La siguiente asignación que traiga esta base pondrá FE_ASIG y FE_REC del día (solo a las cuentas de esta base; las demás bases no se tocan).', NULL)
+    FROM (SELECT DISTINCT SEGMENTO2 FROM cfg.ARCHIVO WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND ACTIVO = 1 AND SEGMENTO2 IS NOT NULL) a
+    OUTER APPLY (SELECT TOP (1) c.ID_CORRIDA, c.FECHA_PROCESO
+                 FROM ops.CORRIDA c
+                 JOIN ops.ARCHIVO_CARGADO ac ON ac.ID_CORRIDA = c.ID_CORRIDA AND ac.ESTATUS = 'CARGADO'
+                 JOIN cfg.ARCHIVO x ON x.ID_ARCHIVO = ac.ID_ARCHIVO AND x.PROCESO = 'ASIG' AND x.SEGMENTO2 = a.SEGMENTO2
+                 WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.ESTATUS = 'OK' AND c.FECHA_PROCESO >= @fm_ini
+                 ORDER BY c.FECHA_PROCESO, c.ID_CORRIDA) p
+    ORDER BY a.SEGMENTO2;
 
     /* ---------------- 9. Configuración y datos ---------------- */
     INSERT INTO #r
