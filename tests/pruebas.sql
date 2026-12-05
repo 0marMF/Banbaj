@@ -257,7 +257,8 @@ DECLARE @rs_fm NVARCHAR(4000) = CONCAT(
 EXEC pru.sp_igual N'ASIG: primera asignación del mes pone FE_REC y FE_ASIG del día a las existentes de la base (FE_REG + 30)',
      N'1000000001:20261102:20261102:20261202,20000001:20261102:20261102:20261202|1', @rs_fm;
 /* Otra asignación de TDC el mismo mes no las toca; la primera del mes siguiente sí */
-DECLARE @fm INT, @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT);
+DECLARE @fm INT;
+DECLARE @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT);
 INSERT INTO @fm_ant SELECT FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT FROM dat.DAT_486 WHERE CUENTA = '1000000001';
 UPDATE dat.DAT_486 SET FE_REC = '2026-10-01', FE_ASIG = '2026-10-01' WHERE CUENTA = '1000000001';
 EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2026-11-20', NULL, @fm OUTPUT;
