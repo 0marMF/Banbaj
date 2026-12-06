@@ -499,7 +499,7 @@ BEGIN
     SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') AS RESUMEN FROM #r;
 
     /* Todo en un texto para copiar y pegar: servidor, versión y cada AVISO/FALLA con su error completo */
-    DECLARE @nl NCHAR(2) = NCHAR(13) + NCHAR(10), @copiar NVARCHAR(MAX), @pos INT = 1, @corte INT,
+    DECLARE @nl NCHAR(2) = NCHAR(13) + NCHAR(10), @copiar NVARCHAR(MAX), @pos INT = 1,
             @sep_err NVARCHAR(40) = NCHAR(13) + NCHAR(10) + N'  Error completo: ';
     SELECT r.ORDEN,
            CAST(CONCAT(@nl, N'[', r.RESULTADO, N'] ', r.AREA, N' · ', r.REVISION,
@@ -517,19 +517,22 @@ BEGIN
                          (SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') FROM #r), @nl,
                          ISNULL((SELECT STRING_AGG(t.TEXTO, @nl) WITHIN GROUP (ORDER BY t.ORDEN) FROM #copiar t), CONCAT(@nl, N'Sin avisos ni fallas.')));
     SELECT @copiar AS PARA_COPIAR;
-    /* Pestaña Mensajes: algunos clientes (sqlcmd por ODBC) cortan cada mensaje cerca de 1 KB,
-       así que se manda en partes de hasta 300 caracteres, cortando en un salto de renglón si hay */
-    WHILE @pos <= LEN(@copiar)
+    /* Pestaña Mensajes: un PRINT por renglón (algunos clientes, como sqlcmd por ODBC, cortan cada
+       mensaje cerca de 1 KB); un renglón muy largo se manda en partes de 300 caracteres */
+    DECLARE @fin INT, @linea NVARCHAR(MAX);
+    SET @copiar = REPLACE(@copiar, NCHAR(13), N'');
+    WHILE @pos <= LEN(@copiar) + 1
     BEGIN
-        IF LEN(@copiar) - @pos + 1 <= 300
-            SET @corte = LEN(@copiar) - @pos + 1;
-        ELSE
+        SET @fin = CHARINDEX(NCHAR(10), @copiar, @pos);
+        IF @fin = 0 SET @fin = LEN(@copiar) + 1;
+        SET @linea = SUBSTRING(@copiar, @pos, @fin - @pos);
+        IF @linea = N'' PRINT N' ';
+        WHILE LEN(@linea) > 0
         BEGIN
-            SET @corte = CHARINDEX(NCHAR(10), REVERSE(SUBSTRING(@copiar, @pos, 300)));
-            SET @corte = CASE WHEN @corte = 0 THEN 300 ELSE 300 - @corte + 1 END;
+            PRINT LEFT(@linea, 300);
+            SET @linea = CASE WHEN LEN(@linea) > 300 THEN N'    ' + SUBSTRING(@linea, 301, LEN(@linea)) ELSE N'' END;
         END;
-        PRINT SUBSTRING(@copiar, @pos, @corte);
-        SET @pos += @corte;
+        SET @pos = @fin + 1;
     END;
 END;
 GO
