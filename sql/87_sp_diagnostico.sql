@@ -502,7 +502,7 @@ BEGIN
     DECLARE @nl NCHAR(2) = NCHAR(13) + NCHAR(10), @copiar NVARCHAR(MAX), @pos INT = 1,
             @sep_err NVARCHAR(40) = NCHAR(13) + NCHAR(10) + N'  Error completo: ';
     SELECT r.ORDEN,
-           CAST(CONCAT(@nl, N'[', r.RESULTADO, N'] ', r.AREA, N' · ', r.REVISION,
+           CAST(CONCAT(@nl, N'>> ', r.RESULTADO, N' · ', r.AREA, N' · ', r.REVISION,
                        CASE WHEN r.VALOR IS NOT NULL THEN CONCAT(@nl, N'  Valor: ', r.VALOR) END,
                        CASE WHEN r.QUE_HACER IS NOT NULL THEN CONCAT(@nl, N'  Qué hacer: ', r.QUE_HACER) END,
                        CASE WHEN e.ERRORES IS NOT NULL THEN CONCAT(@nl, N'  Error completo: ', e.ERRORES) END) AS NVARCHAR(MAX)) AS TEXTO
