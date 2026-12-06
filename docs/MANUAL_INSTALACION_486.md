@@ -807,7 +807,7 @@ Para revisar en cualquier momento lo que suele fallar sin avisar, abre `sql/inst
 
 Con `@escribir = 0` no escribe nada en disco; con `@cyber = 0` no consulta CYBER. Los demás bloques del script son consultas de detalle por tema (archivos generados, correo, jobs, bitácora, teléfonos, fechas de la primera asignación del mes). Nada toca el DAT, escribe en CYBER ni manda correos.
 
-Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para corregirlo. Los errores de conexión y de carpetas se traducen a la causa. Los más comunes:
+Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para corregirlo. La columna `ERROR_COMPLETO` trae el error tal como lo dio SQL Server (Msg, nivel, estado, procedimiento, línea y texto completo) y lo que se estaba probando (consulta, ruta o comando). Al final sale **`PARA_COPIAR`**: un solo texto con el servidor, la versión y todos los AVISO/FALLA con su error completo; el mismo texto queda en la pestaña *Mensajes*. Para pedir ayuda, copia ese texto (y, si es un error de servidor vinculado, también lo que diga la pestaña *Mensajes* del proveedor, ej. `ORA-…`). Si el diagnóstico mismo se detiene a la mitad, lo que alcanzó a revisar sale igual, con un renglón FALLA que dice dónde se detuvo. Los errores de conexión y de carpetas se traducen a la causa. Los más comunes:
 
 | Lo que marca | Causa | Qué hacer |
 | --- | --- | --- |

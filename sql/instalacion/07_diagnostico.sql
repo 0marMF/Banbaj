@@ -12,6 +12,7 @@ GO
    ===================================================================== */
 
 /* ---------- 1. Resumen ---------- */
+/* Para pedir ayuda: copia el resultado PARA_COPIAR (el último) o la pestaña Mensajes; trae cada falla con su error completo */
 EXEC ops.sp_diagnostico;                       -- todo, con prueba real de escritura y ZIP
 -- EXEC ops.sp_diagnostico @escribir = 0;      -- sin escribir en disco
 -- EXEC ops.sp_diagnostico @cyber = 0;         -- sin consultar CYBER
