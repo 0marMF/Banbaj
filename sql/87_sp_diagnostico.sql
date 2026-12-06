@@ -87,7 +87,7 @@ BEGIN
     CREATE TABLE #e (ORDEN INT NOT NULL, ERROR NVARCHAR(MAX) NOT NULL);   -- error completo de cada renglón que falló
     CREATE TABLE #n (N BIGINT NULL);
     CREATE TABLE #fe (EXISTE INT, ES_CARPETA INT, PADRE INT);
-    DECLARE @v NVARCHAR(400), @n BIGINT, @sql NVARCHAR(MAX), @srv SYSNAME, @x INT, @ok BIT, @msg NVARCHAR(2000), @err NVARCHAR(MAX), @paso NVARCHAR(100) = N'inicio';
+    DECLARE @v NVARCHAR(400), @n BIGINT, @sql NVARCHAR(MAX), @srv SYSNAME, @x INT, @ok BIT, @msg NVARCHAR(2000), @err NVARCHAR(MAX), @paso NVARCHAR(100) = N'inicio', @crlf NCHAR(2) = NCHAR(13) + NCHAR(10);
 
     BEGIN TRY
 
@@ -317,7 +317,7 @@ BEGIN
             INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en RUTA_SALIDA (como el de retiros)', IIF(@ok = 1, 'OK', 'FALLA'), @zip,
                                    IIF(@ok = 1, NULL, LEFT(CONCAT(N'7-Zip no terminó bien. ', NULLIF(ops.fn_diagnostico_ayuda(@msg), N''), N' Revisa que la cuenta del servicio tenga Modificar en RUTA_SALIDA. Salida: ', @msg), 2000)));
             IF @ok = 0
-                INSERT INTO #e SELECT SCOPE_IDENTITY(), CONCAT(N'Salida completa de 7-Zip: ', STRING_AGG(CAST(ISNULL(LINEA, N'') AS NVARCHAR(MAX)), NCHAR(13) + NCHAR(10)),
+                INSERT INTO #e SELECT SCOPE_IDENTITY(), CONCAT(N'Salida completa de 7-Zip: ', STRING_AGG(CAST(ISNULL(LINEA, N'') AS NVARCHAR(MAX)), @crlf),
                                                          N' · Comando: ', REPLACE(@cmd, N'-pdiagnostico', N'-p****')) FROM @salida;
         END TRY
         BEGIN CATCH
@@ -494,12 +494,13 @@ BEGIN
     END CATCH;
 
     SELECT r.AREA, r.REVISION, r.RESULTADO, r.VALOR, r.QUE_HACER,
-           (SELECT STRING_AGG(e.ERROR, NCHAR(13) + NCHAR(10)) FROM #e e WHERE e.ORDEN = r.ORDEN) AS ERROR_COMPLETO
+           (SELECT STRING_AGG(e.ERROR, @crlf) FROM #e e WHERE e.ORDEN = r.ORDEN) AS ERROR_COMPLETO
     FROM #r r ORDER BY r.ORDEN;
     SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') AS RESUMEN FROM #r;
 
     /* Todo en un texto para copiar y pegar: servidor, versión y cada AVISO/FALLA con su error completo */
-    DECLARE @nl NCHAR(2) = NCHAR(13) + NCHAR(10), @copiar NVARCHAR(MAX), @pos INT = 1, @corte INT;
+    DECLARE @nl NCHAR(2) = NCHAR(13) + NCHAR(10), @copiar NVARCHAR(MAX), @pos INT = 1, @corte INT,
+            @sep_err NVARCHAR(40) = NCHAR(13) + NCHAR(10) + N'  Error completo: ';
     SELECT r.ORDEN,
            CAST(CONCAT(@nl, N'[', r.RESULTADO, N'] ', r.AREA, N' · ', r.REVISION,
                        CASE WHEN r.VALOR IS NOT NULL THEN CONCAT(@nl, N'  Valor: ', r.VALOR) END,
@@ -507,7 +508,7 @@ BEGIN
                        CASE WHEN e.ERRORES IS NOT NULL THEN CONCAT(@nl, N'  Error completo: ', e.ERRORES) END) AS NVARCHAR(MAX)) AS TEXTO
     INTO #copiar
     FROM #r r
-    OUTER APPLY (SELECT STRING_AGG(x.ERROR, CONCAT(@nl, N'  Error completo: ')) AS ERRORES FROM #e x WHERE x.ORDEN = r.ORDEN) e
+    OUTER APPLY (SELECT STRING_AGG(x.ERROR, @sep_err) AS ERRORES FROM #e x WHERE x.ORDEN = r.ORDEN) e
     WHERE r.RESULTADO IN ('AVISO', 'FALLA');
     SET @copiar = CONCAT(N'=== Banbaj · diagnóstico ', CONVERT(NVARCHAR(19), SYSDATETIME(), 120), N' ===', @nl,
                          N'Servidor: ', @@SERVERNAME, N' · Base: ', DB_NAME(), N' · Usuario: ', SUSER_SNAME(), N' · Cliente: ', @cliente,
