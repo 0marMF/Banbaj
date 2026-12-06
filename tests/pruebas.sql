@@ -464,12 +464,12 @@ FROM @hz;
 /* Aviso de archivos listos para arribar: a asignaciones, con los planos que se suben (no las remesas) y qué sigue */
 DELETE FROM @hz;
 INSERT INTO @hz EXEC ops.sp_aviso_archivos @id, @solo_prueba = 1;
-INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'AVISO ARCHIVOS: a asignaciones con carpeta, SCBSDOS/SCBTEL/gescar (sin remesas) y qué sigue',
+INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'AVISO ARCHIVOS: a asignaciones con carpeta, SCBSDOS/SCBTEL/gescar (sin remesas) y qué sigue; sin copia a Cyber_00',
        CASE WHEN PARA LIKE N'%asig.486.cdmx@sertec.com.mx%' AND ISNULL(PARA, N'') + ISNULL(CC, N'') + ISNULL(CCO, N'') NOT LIKE N'%aem.%'
                  AND ASUNTO LIKE N'Banbaj 486: archivos listos para arribar (ASIG, corrida%'
                  AND CUERPO LIKE N'%_corrida%' AND CUERPO LIKE N'%>SCBSDOS.TXT</td>%' AND CUERPO LIKE N'%>SCBTEL.TXT</td>%'
                  AND CUERPO LIKE N'%>SCBACTH_486.TXT</td>%' AND CUERPO NOT LIKE N'%sub[_]mst%'
-                 AND CUERPO LIKE N'%Subir el SCBSDOS%' AND CUERPO LIKE N'%No subir el SCBTEL antes%' AND CUERPO LIKE N'%Hubo retiro%' AND CUERPO LIKE N'%Copiar a mano el archivo MX[_]G1MCT[_]DVBJIG%' THEN 1 ELSE 0 END,
+                 AND CUERPO LIKE N'%Subir el SCBSDOS%' AND CUERPO LIKE N'%No subir el SCBTEL antes%' AND CUERPO LIKE N'%Hubo retiro%' AND CUERPO NOT LIKE N'%MX[_]G1MCT[_]DVBJIG%' AND CUERPO NOT LIKE N'%Cyber[_]00%' THEN 1 ELSE 0 END,
        LEFT(CONCAT(ASUNTO, ' | ', CUERPO), 4000)
 FROM @hz;
 

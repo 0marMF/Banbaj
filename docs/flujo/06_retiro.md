@@ -19,12 +19,13 @@ Fuente: [`mmd/06_retiro.mmd`](mmd/06_retiro.mmd) · Código: `sql/77_sp_retiro_a
 
 | Paso | Qué hace | Control |
 |---|---|---|
-| RETIRO ARCHIVOS | Escribe los archivos, arma el ZIP con contraseña, manda `DEVOLUCION_486` (Operación, con ZIP) y `DEVOLUCION_486_AEM` (sin ZIP), y `ARCHIVOS_LISTOS_486` | siempre |
+| RETIRO ARCHIVOS | Escribe los archivos, arma el ZIP con contraseña en la carpeta de la corrida, manda `DEVOLUCION_486` (Operación, con ZIP) y `DEVOLUCION_486_AEM` (sin ZIP), y `ARCHIVOS_LISTOS_486` | siempre |
 | RETIRO CYBER | Ejecuta el script `RETIRO` (`dmstatus = 'R'`) por el servidor vinculado | `RETIRO_CYBER_AUTOMATICO` (o `@con_cyber = 1`) |
-| RETIRO DEVOL CYBER | Copia `MX_G1MCT_DVBJIG_*` a `RUTA_DEVOLUCION_CYBER` | Vacía = a mano: hoy el servidor no tiene acceso a `\\192.168.50.1\Cyber_00\dev\` |
+
+Ya no se genera `MX_G1MCT_DVBJIG_*` para `Cyber_00`: AEM toma las cuentas retiradas del día de `aem.RETIROS_HOY`.
 
 Si un paso falla, sale un hallazgo y se repite con `EXEC ops.sp_retiro_cerrar <id>;` (`@solo_mostrar = 1` enseña cuáles faltan). Lo que ya se escribió en CYBER no se revierte con el retroceso.
 
-**Parámetros:** `RETIRO_AUTOMATICO`, `RETIRO_TOPE_PCT_ASIG`, `RETIRO_TOPE_PCT_ACT`, `RETIRO_CYBER_AUTOMATICO`, `RUTA_DEVOLUCION_CYBER`, `TOPE_DEVOLUCION_PCT` (cancela la asignación completa).
+**Parámetros:** `RETIRO_AUTOMATICO`, `RETIRO_TOPE_PCT_ASIG`, `RETIRO_TOPE_PCT_ACT`, `RETIRO_CYBER_AUTOMATICO`, `TOPE_DEVOLUCION_PCT` (cancela la asignación completa).
 
 **Para cambiar:** el tope está en `ops.sp_retiro_decidir`, y los pasos del cierre en `ops.sp_retiro_cerrar`. Pruebas: `RETIRO AUTO: …` y `RETIRO CERRAR: …` en `tests/pruebas.sql`.

@@ -95,7 +95,7 @@ EXEC ops.sp_bajar_cyber 'PAGOS', @id_corrida = 130;
 -- Retiros por actualización: ZIP con contraseña y correo con el adjunto
 --   La contraseña se deposita una vez (acepta {MM} y {AAAA}):
 --   INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('ZIP_RETIROS', N'zip', N'<contraseña>');
-EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS', @enviar_zip = 1;   -- C:\RETIROS_PAG_486_<mmddaaaahhmmss>.zip
+EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS', @enviar_zip = 1;   -- <RUTA_SALIDA>\<aaaammdd>_corrida130\RETIROS_PAG_486_<mmddaaaahhmmss>.zip
 
 -- Lista negra de teléfonos con requerimiento (solo 10 dígitos; los demás se cuentan y se omiten)
 EXEC cfg.sp_exclusion_cargar @tipo = 'TELEFONO', @archivo = N'D:\Banbaj\486\blacklist.csv', @req = 'REQ 2026-…', @solicita = N'…';
@@ -128,7 +128,7 @@ Requiere `Ole Automation Procedures` activado (y `xp_cmdshell` solo para el ZIP 
 | Blanqueo de status | `BLANQUEA_486_<fecha>.csv`, `cyber/BLANQUEO_STATUS.sql` |
 | Etiquetado / mora | `SCBSDOS.TXT` |
 | Actualización | `SCBPAG.TXT`, `cyber/ACT_SALDOS.sql`, `ACT_VENCIDO.sql`, `ACT_PAGMIN.sql`, `ACT_PVS_REE.sql` (PVS y REE) |
-| Retiro | `MX_G1MCT_DVBJIG_<fecha>_<hora>`, `SCBACTH_486.TXT`, `RETIROS_486_<fecha>.csv`, `cyber/RETIRO.sql` |
+| Retiro | `SCBACTH_486.TXT`, `RETIROS_PAG_486_<fecha><hora>.zip`, `RETIROS_486_<fecha>.csv`, `cyber/RETIRO.sql` |
 
 Un archivo nuevo o un cambio de layout se configura en `cfg.SALIDA_ARCHIVO` (origen, nombre, separador) y `cfg.SALIDA` (campos), sin tocar los procedimientos. Alternativa con bcp:
 

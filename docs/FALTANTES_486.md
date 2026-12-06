@@ -32,7 +32,7 @@ Banbaj usa stores propios en CYBER. Los que usa hoy producción (`JSP_CORREOS_48
 - Un teléfono que un gestor agregue entre la foto y el store (minutos) se queda activo hasta la siguiente asignación.
 - `ABAN_SR` se lee de `RPT_DAT_486_1` como la deja la última corrida de `PROC_DAT_486` en CYBER; si nadie la corre, el dato se queda viejo.
 - Los archivos de ancho fijo (SCBSDOS, SCBTEL, SCBPAG, gescar) se suben a mano.
-- La copia de `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` se hace a mano: el servidor no tiene acceso.
+- Ya no se genera `MX_G1MCT_DVBJIG_*` para `Cyber_00` (AEM usa `aem.RETIROS_HOY`) ni la copia del DAT para MIS en `Q:`.
 
 ## Bases de entrada
 

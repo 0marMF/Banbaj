@@ -30,14 +30,14 @@ Todo se instala en un solo servidor Windows con SQL Server. Los archivos de sali
 | Cliente de Oracle de 64 bits con el proveedor OLE DB `OraOLEDB.Oracle`, con "Allow inprocess" activado en SSMS (Server Objects → Linked Servers → Providers) | Consultar CYBER (status, correos, teléfonos, pagos) | Administrador |
 | 7-Zip en `C:\Program Files\7-Zip\7z.exe` | ZIP con contraseña de retiros | Administrador |
 | Servidor SMTP alcanzable (hoy los .prg usan `192.168.50.7`, puerto 25) | Database Mail | Infraestructura |
-| Acceso a la unidad `Q:` = `\\192.168.50.13\q` | Leer `Q:\CYBER\C_486\aaaa\mes\dd\` y escribir en `Q:\MIS\SERTEC98\CLIENTES\486\` | Infraestructura |
+| Acceso a la unidad `Q:` = `\\192.168.50.13\q` | Leer `Q:\CYBER\C_486\aaaa\mes\dd\` (en `Q:` ya no se escribe nada) | Infraestructura |
 | Usuario y contraseña de Oracle (CYBER) | Servidor vinculado | Dueño de CYBER |
 | Visual FoxPro en una máquina con acceso a `O:\` | Solo para exportar los DBF una vez (migración) | Asignaciones |
 
 **Permisos de la cuenta del servicio de SQL Server:**
 
 - Lectura en `\\192.168.50.13\q\CYBER\C_486\` (archivos del banco).
-- Escritura en `C:\BANBAJ\486\SALIDA\` (archivos planos y scripts), en `C:\` (ZIP de retiros) y en `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\` (copia del DAT para MIS).
+- Escritura en `C:\BANBAJ\486\SALIDA\` (archivos planos, scripts y ZIP de retiros, todo en la carpeta de cada corrida).
 - Lectura en la carpeta de la migración (`C:\MIGRA486\`), solo el día de la migración.
 
 La cuenta del servicio no ve unidades mapeadas como `Q:`: por eso las rutas ya vienen configuradas con la ruta UNC `\\192.168.50.13\q`.
@@ -113,9 +113,7 @@ Todo lo que lee o escribe archivos (`BULK INSERT`, OLE, 7-Zip) lo hace la **cuen
 | Carpeta | Permiso | Para qué |
 | --- | --- | --- |
 | `\\192.168.50.13\q\CYBER\C_486\` | Lectura | Archivos del banco |
-| `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\` | Modificar | Copia del DAT para MIS |
-| `\\192.168.50.1\Cyber_00\dev\` | — | **Sin acceso:** la devolución `MX_G1MCT_DVBJIG_*` se copia a mano desde la carpeta de la corrida |
-| `RUTA_SALIDA` y `CARPETA_ZIP` (de fábrica `C:\`) | Modificar | Archivos planos, scripts y ZIP |
+| `RUTA_SALIDA` (de fábrica `C:\BANBAJ\486\SALIDA\`) | Modificar | Archivos planos, scripts y ZIP |
 
 1. Ver qué cuenta usa el servicio:
 
@@ -125,14 +123,13 @@ Todo lo que lee o escribe archivos (`BULK INSERT`, OLE, 7-Zip) lo hace la **cuen
 
 2. Según lo que salga:
    - **`NT Service\MSSQLSERVER` (u otra cuenta virtual) y el servidor está en dominio:** hacia la red sale como la cuenta de equipo, `DOMINIO\NOMBRE-DEL-SERVIDOR$`. Se le da permiso a esa cuenta.
-   - **Sin dominio (grupo de trabajo):** la cuenta virtual no puede entrar a otra máquina. Crear un usuario local con el mismo nombre y contraseña en el servidor de SQL y en cada equipo de las carpetas (192.168.50.1 y 192.168.50.13), y ponerlo como cuenta del servicio: Administrador de configuración de SQL Server → SQL Server (MSSQLSERVER) → Propiedades → Iniciar sesión → Esta cuenta → reiniciar el servicio. Ese cambio se hace desde el Administrador de configuración, no desde Servicios de Windows, para que se reasignen los permisos internos.
+   - **Sin dominio (grupo de trabajo):** la cuenta virtual no puede entrar a otra máquina. Crear un usuario local con el mismo nombre y contraseña en el servidor de SQL y en el equipo de la carpeta del banco (192.168.50.13), y ponerlo como cuenta del servicio: Administrador de configuración de SQL Server → SQL Server (MSSQLSERVER) → Propiedades → Iniciar sesión → Esta cuenta → reiniciar el servicio. Ese cambio se hace desde el Administrador de configuración, no desde Servicios de Windows, para que se reasignen los permisos internos.
    - **Una cuenta de dominio dedicada** (recomendado si hay dominio): ponerla como cuenta del servicio igual que arriba y darle el permiso a ella.
-3. En el equipo de la carpeta (ej. 192.168.50.1): clic derecho en `Cyber_00` → Propiedades → **Compartir** → Uso compartido avanzado → Permisos → agregar la cuenta con **Cambiar**; y en la pestaña **Seguridad**, la misma cuenta con **Modificar** sobre `dev`. Hacen falta los dos (el más restrictivo gana).
-4. Probar desde SQL Server (escribe y borra un archivo de prueba):
+3. En el equipo de la carpeta (192.168.50.13): clic derecho en `q` → Propiedades → **Compartir** → Uso compartido avanzado → Permisos → agregar la cuenta con **Leer**; y en la pestaña **Seguridad**, la misma cuenta con **Lectura** sobre `CYBER\C_486`. Hacen falta los dos (el más restrictivo gana).
+4. Probar desde SQL Server:
 
    ```sql
    USE [BNABAJ_486];
-   EXEC xp_cmdshell 'echo prueba > \\192.168.50.1\Cyber_00\dev\prueba_banbaj.txt && del \\192.168.50.1\Cyber_00\dev\prueba_banbaj.txt && echo OK';
    EXEC xp_cmdshell 'dir \\192.168.50.13\q\CYBER\C_486';
    ```
 
@@ -166,9 +163,7 @@ SELECT SISTEMA, USUARIO, CLAVE, FE_ACT FROM cfg.CAPTURA_CREDENCIAL;   -- la clav
 | Parámetro (`cfg.PARAMETRO`, cliente 486) | Valor de fábrica | Para qué |
 | --- | --- | --- |
 | RUTA\_SALIDA | C:\\BANBAJ\\486\\SALIDA\\ | Dónde se escriben los planos y scripts |
-| CARPETA\_ZIP | C:\\ | Dónde queda el ZIP de retiros |
 | RUTA\_7ZIP | C:\\Program Files\\7-Zip\\7z.exe | Ejecutable de 7-Zip |
-| RUTA\_MIS | \\\\192.168.50.13\\q\\MIS\\SERTEC98\\CLIENTES\\486\\ | Copia del DAT para MIS |
 | CYBER\_LINKED\_SERVER | CYBER | Nombre del servidor vinculado |
 | CYBER\_ORACLE\_ORIGEN | (vacío) | Lo llena el script 03 |
 | RETROCESO\_AUTOMATICO | 1 | 0 para apagarlo |
@@ -198,7 +193,6 @@ SELECT SISTEMA, USUARIO, CLAVE, FE_ACT FROM cfg.CAPTURA_CREDENCIAL;   -- la clav
 | CONFIRMACION\_AUTOMATICA | 1 | Marca el fin del arribo y manda CONFIRMACION\_ASIG\_486 al terminar las depuraciones |
 | RETIRO\_CYBER\_AUTOMATICO | 1 | El cierre del retiro ejecuta RETIRO en CYBER (0 = a mano) |
 | CUADRE\_AUTOMATICO / CUADRE\_PAGOS\_HORA\_LIMITE | 1 / 17:00 | Cuadre de pagos contra CYBER; a esa hora avisa lo que no subió |
-| RUTA\_DEVOLUCION\_CYBER | (vacío) | Sin acceso a `\\\\192.168.50.1\\Cyber\_00\\dev\\`: la devolución se copia a mano. Si algún día hay acceso, poner esa ruta |
 | CYBER\_REMESA\_TEL\_COLUMNAS | CUENTA,AREA,TELEFONO,TIPOTEL | Columnas de `RCVRY.JSP_TAB_TEL_REMESA_486` (como el `.CTL` de sqlldr) |
 | CYBER\_REMESA\_MAIL\_COLUMNAS | CUENTA,CORREO | Columnas de `RCVRY.JSP_TAB_MAIL_REMESA_486` |
 | CYBER\_SENTENCIAS\_POR\_BLOQUE | 200 | Sentencias por bloque PL/SQL que se mandan a CYBER |
@@ -438,7 +432,7 @@ Cada 30 minutos el job llama `ops.sp_diario_486`. Esto es lo que hace:
    - **SCBTEL arriba:** en cuanto detecta que los teléfonos nuevos ya están en `PHONE_G1`, marca `ARRIBO SCBTEL` y manda la confirmación.
    - Cada uno corre una sola vez por corrida. Si falla queda `ERROR` en la bitácora y no se reintenta solo.
 
-Las devoluciones que detectan la asignación y la actualización **se aplican solas** salvo que en algún segmento superen el 50 % de sus cuentas en el DAT. Después se escriben los archivos y sale el ZIP con el correo de devolución. El retiro en CYBER también es automático (`RETIRO_CYBER_AUTOMATICO`); solo el archivo `MX_G1MCT_DVBJIG_*` se copia a mano a `\\192.168.50.1\Cyber_00\dev\`, porque el servidor no tiene acceso a esa carpeta. Si superan el tope, o algún paso automático falla, llega el **correo de hallazgos** (`HALLAZGO_486`) solo al equipo de asignaciones con el detalle y qué hacer.
+Las devoluciones que detectan la asignación y la actualización **se aplican solas** salvo que en algún segmento superen el 50 % de sus cuentas en el DAT. Después se escriben los archivos y sale el ZIP con el correo de devolución. El retiro en CYBER también es automático (`RETIRO_CYBER_AUTOMATICO`). Ya no se genera `MX_G1MCT_DVBJIG_*` para `Cyber_00`: AEM toma las cuentas retiradas del día de su vista `aem.RETIROS_HOY`. Si superan el tope, o algún paso automático falla, llega el **correo de hallazgos** (`HALLAZGO_486`) solo al equipo de asignaciones con el detalle y qué hacer.
 
 Si algo falla, la corrida queda en ERROR, el DAT se regresa solo a como estaba (ver *Respaldo y retroceso*) y el job no vuelve a intentar ese proceso ese día.
 
@@ -454,14 +448,14 @@ SELECT PASO, ESTATUS, REGISTROS, MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = @i
 
 **2. Devoluciones: solo si llegó un hallazgo**
 
-Normalmente ya se aplicaron y cerraron solas (bitácora `RETIRO AUTOMATICO`, `RETIRO ARCHIVOS`, `RETIRO CYBER`, `RETIRO DEVOL CYBER`). Si llegó el correo de hallazgos:
+Normalmente ya se aplicaron y cerraron solas (bitácora `RETIRO AUTOMATICO`, `RETIRO ARCHIVOS`, `RETIRO CYBER`). Si llegó el correo de hallazgos:
 
 ```sql
 USE [BNABAJ_486];
 SELECT * FROM ops.DEVOLUCION WHERE ID_CORRIDA = @id AND PROCESADA = 0;   -- retiro detenido por el tope: revisar
 EXEC ops.sp_retiro @id;                                                   -- si es correcto, aplicar
 EXEC ops.sp_retiro_cerrar @id, @solo_mostrar = 1;                         -- qué pasos faltan
-EXEC ops.sp_retiro_cerrar @id;                                            -- archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución
+EXEC ops.sp_retiro_cerrar @id;                                            -- archivos, ZIP y correo, RETIRO en CYBER de la devolución
 ```
 
 **3. Escribir los archivos**
@@ -476,8 +470,8 @@ EXEC ops.sp_exportar_salidas @id, @zip = 'RETIROS', @enviar_zip = 1;    -- con d
 ```
 
 - Los archivos planos TXT (SCBSDOS, SCBTEL, SCBACTH y SCBPAG) quedan en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` y los scripts de Oracle en su subcarpeta `cyber\` (ver *Dónde quedan los archivos*, abajo).
-- La copia del DAT se escribe en `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\`.
-- Con `@zip`, los archivos de retiro van en `C:\RETIROS_PAG_486_<mmddaaaahhmmss>.zip`, protegido con contraseña.
+- Ya no se escribe nada en `Q:` (la copia del DAT para MIS se dejó de generar).
+- Con `@zip`, los archivos de retiro van en `RETIROS_PAG_486_<mmddaaaahhmmss>.zip`, protegido con contraseña, en la misma carpeta de la corrida.
 - Con `@enviar_zip = 1` sale el **correo único de devolución**: Operación con el ZIP y AEM en copia oculta sin el ZIP. Aplica igual para asignación, actualización y retiro por solicitud.
 
 ### Dónde quedan los archivos
@@ -494,9 +488,7 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
 | **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
 | **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** Copia del DAT para MIS | `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\DAT486_<aaaammdd>.csv` | `RUTA_MIS` |
-| **Salida.** ZIP de retiros con contraseña | `C:\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` | `CARPETA_ZIP` (contraseña: credencial `ZIP_RETIROS`) |
-| **Salida.** Devolución para CYBER (`MX_G1MCT_DVBJIG_<aaaammdd>_<hhmmss>`) | Se escribe en la carpeta de la corrida; se copia a `\\192.168.50.1\Cyber_00\dev\` (a mano mientras el parámetro esté vacío) | `RUTA_DEVOLUCION_CYBER` |
+| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
 | Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
 | Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
@@ -505,10 +497,10 @@ Archivos que deja cada proceso en la carpeta de su corrida:
 
 | Proceso | Archivos |
 |---|---|
-| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos), `DAT486_<aaaammdd>.csv` |
-| Actualización | `SCBPAG.TXT`, `DAT486_<aaaammdd>.csv` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
-| Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv`, `MX_G1MCT_DVBJIG_<aaaammdd>_<hhmmss>`, `DAT486_<aaaammdd>.csv` y el ZIP en `CARPETA_ZIP` |
-| Etiquetado | `SCBSDOS.TXT`, `DAT486_<aaaammdd>.csv` |
+| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) |
+| Actualización | `SCBPAG.TXT` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
+| Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv` y el ZIP `RETIROS_PAG_486_<mmddaaaahhmmss>.zip` |
+| Etiquetado | `SCBSDOS.TXT` |
 | Blanqueo de status | `BLANQUEA_486_<aaaammdd>.csv` |
 
 Para ver las rutas que tiene el servidor:
@@ -517,7 +509,7 @@ Para ver las rutas que tiene el servidor:
 USE [BNABAJ_486];
 SELECT CODIGO, PROCESO, RUTA, PATRON_NOMBRE, ACTIVO FROM cfg.ARCHIVO WHERE CLIENTE = '486' ORDER BY PROCESO, ORDEN;
 SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
-  AND CLAVE IN ('RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP', 'RUTA_DEVOLUCION_CYBER', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
+  AND CLAVE IN ('RUTA_SALIDA', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
 Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
@@ -546,7 +538,7 @@ C:\BANBAJ\486\SALIDA\
     ├── sub_mail.TXT
     ├── SCBACTH_486NU.TXT
     ├── SCBACTH_486REA.TXT
-    ├── DAT486_20261103.csv
+    ├── RETIROS_PAG_486_11032026093015.zip   (si hubo retiro)
     └── cyber\
         ├── TEL_BORRA.sql
         ├── TEL_ACTUALIZA.sql
@@ -576,7 +568,7 @@ El operador **solo sube los planos de ancho fijo** con el cargador de CYBER; el 
 
 **Actualización:** subir `SCBPAG.TXT`. Los scripts `ACT_*` ya se ejecutaron solos en CYBER y el cuadre de pagos avisa si algo no subió.
 
-**Retiro:** subir `SCBACTH_486.TXT` y copiar `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` (el servidor no tiene acceso a esa carpeta). El retiro en CYBER ya se hizo solo.
+**Retiro:** subir `SCBACTH_486.TXT`. El retiro en CYBER ya se hizo solo y AEM ve las cuentas retiradas en `aem.RETIROS_HOY`.
 
 Para ver cómo va, o para correr a mano lo que quedó en ERROR (una vez corregida la causa):
 
@@ -789,7 +781,6 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 - [ ] Stores nuevos de Banbaj instalados en CYBER (los de producción, `JSP_CORREOS_486` y `JSP_TELEFONOS_REMESA_486`, y las tablas no se tocan): `RCVRY.JSP_CORREOS_486_BANBAJ` (`cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql`: solo queda activo el domicilio de la última base maestra) y `RCVRY.JSP_TEL_REMESA_486_BANBAJ` (`cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql`: optimizado, misma lógica)
 - [ ] Usuario de Oracle con los permisos del arribo automático (ver *Permisos en CYBER para el arribo automático*) y columnas de las remesas confirmadas contra los `.CTL`
 - [ ] Durante el paralelo, en 0 todo lo que escribe en CYBER o manda correos: `ARRIBO_AUTOMATICO`, `RETIRO_AUTOMATICO`, `RETIRO_CYBER_AUTOMATICO`, `ACT_CYBER_AUTOMATICO`, `BLANQUEO_AUTOMATICO`, `CONFIRMACION_AUTOMATICA` y `CUADRE_AUTOMATICO`; al salir a producción, todos en 1 (proceso autónomo)
-- [ ] Copia de `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` a mano en cada retiro (el servidor no tiene acceso)
 - [ ] Lista `ASIGNACIONES_486` con los destinatarios reales del correo de hallazgos
 - [ ] Migración hecha y conteos cuadrados con FoxPro
 - [ ] `C:\MIGRA486` borrado
@@ -807,7 +798,7 @@ Para revisar en cualquier momento lo que suele fallar sin avisar, abre `sql/inst
 - **Servidor:** SQL Server Agent, cuenta del servicio, Ole Automation, xp_cmdshell y Database Mail.
 - **Credenciales y conexiones:** que estén capturadas y se puedan descifrar, el origen de Oracle, los dos servidores vinculados (CYBER Oracle y SQL Server de CYBER), los stores de Banbaj instalados, PHNVAL y `CAT_PNM`.
 - **Carpetas:** las de entrada de hoy y las de salida, MIS y ZIP. En estas últimas escribe un archivo de prueba y lo borra.
-- **ZIP:** 7-Zip instalado y un ZIP con contraseña de prueba en `CARPETA_ZIP` (se borra).
+- **ZIP:** 7-Zip instalado y un ZIP con contraseña de prueba en `RUTA_SALIDA` (se borra).
 - **Correo:** perfil de Database Mail, correos fallidos o atorados, envíos con error y listas sin destinatarios.
 - **Jobs:** que existan, estén habilitados, su última ejecución y la siguiente.
 - **Operación:** corridas colgadas o con error, retrocesos fallidos y pasos con error de la última semana.
@@ -834,7 +825,7 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | Cannot resolve the collation conflict | Versión vieja de la lectura de quejas | Volver a correr `sql/45_sp_telefonos.sql` |
 | No se pudo escribir en una carpeta (permiso denegado) | La cuenta del servicio no tiene permiso | Propiedades → Seguridad (y Compartir) → Modificar para la cuenta del renglón *Cuenta del servicio* |
 | Ruta no encontrada | Se usó `Q:` o la carpeta compartida no existe | Ruta de red completa `\\192.168.50.13\q\…` |
-| 7-Zip no instalado o ZIP no terminó bien | Falta 7-Zip, ruta mal o sin permiso en `CARPETA_ZIP` | Instalar 7-Zip o corregir `RUTA_7ZIP`; Modificar en `CARPETA_ZIP` |
+| 7-Zip no instalado o ZIP no terminó bien | Falta 7-Zip, ruta mal o sin permiso en `RUTA_SALIDA` | Instalar 7-Zip o corregir `RUTA_7ZIP`; Modificar en `RUTA_SALIDA` |
 | Perfil de Database Mail no existe | Falta configurar el correo | `sql/instalacion/01_configurar_servidor.sql` |
 | Correos fallidos | SMTP, puerto o relay | `msdb.dbo.sysmail_event_log`; pedir a sistemas que el SMTP acepte a este servidor |
 | Lista sin destinatarios | Nadie recibe esos correos | `EXEC mail.sp_destinatario_alta '<lista>', 'nombre@sertecdf.mx';` |
@@ -856,7 +847,7 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | 50802 | La contraseña guardada no se puede descifrar | Pasa si la base se restauró en otro servidor. Volver a capturar la credencial |
 | 50850 | No se pudo crear la carpeta o escribir un archivo (OLE) | Revisar que la ruta exista para el servidor (UNC, no Q:), los permisos de la cuenta del servicio y que *Ole Automation Procedures* esté activo |
 | 50852 | La contraseña del ZIP trae un carácter prohibido | Quitar `" % & \| < > ^` |
-| 50853 | 7-Zip no terminó bien | Revisar `RUTA_7ZIP`, que xp\_cmdshell esté activo y que se pueda escribir en `CARPETA_ZIP` |
+| 50853 | 7-Zip no terminó bien | Revisar `RUTA_7ZIP`, que xp\_cmdshell esté activo y que se pueda escribir en `RUTA_SALIDA` |
 | 50940 a 50942 | `05_limpiar_migracion.sql` no borró nada: corrida en proceso, DAT vacío o falta el cambio de llave por riesgo | Esperar la corrida, migrar primero o correr `EXEC ops.sp_llave_riesgo_migrar @confirmar = 1;` |
 | 50950 a 50953 | `06_limpiar_pruebas.sql` no borró nada: corrida en proceso, modo de prueba encendido, parámetros de prueba puestos o asignación de prueba sin revertir | Correr `pruebas_entorno/08` o `07`, o dejar `CORREO_PRUEBA_PARA` vacío y `CYBER_SOLO_LECTURA = 0` |
 | 50110 | Falta la actualización OK del día, o no hay consecutivo de folios | Correr primero la ACT. Si falta el consecutivo, migrar CONSECUTIVO |
@@ -878,7 +869,7 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | Correo de hallazgos: actualización en CYBER con error | Oracle rechazó un script `ACT_*` | Corregir y `EXEC ops.sp_act_cyber <id>;` |
 | Correo de hallazgos: pagos que no subieron a CYBER | A la hora límite hay pagos del SCBPAG que no están en `PMTFIL` | Revisar si se subió el SCBPAG o si CYBER lo rechazó; la lista completa está en `ops.RECHAZO` (`CUADRE_PAGOS`) |
 | Correo de hallazgos: blanqueo o escritura de archivos con error | Falló bajar status, ejecutar el blanqueo o escribir en `RUTA_SALIDA` | Corregir y `EXEC ops.sp_blanqueo_automatico <id>, @forzar = 1;` o `EXEC ops.sp_exportar_salidas <id>;` |
-| Correo de hallazgos: retiro con pasos pendientes | Falló escribir archivos/ZIP/correo, el retiro en CYBER o la copia de la devolución | Corregir lo que dice la tabla y `EXEC ops.sp_retiro_cerrar <id>;` |
+| Correo de hallazgos: retiro con pasos pendientes | Falló escribir archivos/ZIP/correo o el retiro en CYBER | Corregir lo que dice la tabla y `EXEC ops.sp_retiro_cerrar <id>;` |
 | ORA-12504 (el listener no recibió el SERVICE\_NAME) o 50811 | `CYBER_ORACLE_ORIGEN` trae solo la IP | Ponerlo como `IP:1521/NOMBRE_SERVICIO` (el servicio está en el `tnsnames.ora` de la PC que hoy corre sqlldr, o lo da el DBA con `lsnrctl status`) y volver a correr `EXEC cfg.sp_cyber_conectar;` |
 | `Bulk load failed due to invalid column value in CSV data file …HISTORIA.csv` | Un campo de texto del DBF (`C` o `V`) trae comillas dobles o un carácter de control: nulo, tabulador o salto de línea (FoxPro no los escapa) | Volver a exportar con la versión actual de `EXPORTAR_MIGRACION.prg`, que los limpia, y copiar otra vez los CSV al servidor. Sale el error 50905 con la fecha del archivo que lee el servidor, los renglones con comillas de más y los caracteres raros; `EXEC ops.sp_mig_diagnostico N'C:\MIGRA486\HISTORIA.csv', <renglón>;` muestra el renglón enmascarado |
 | Error de proveedor OraOLEDB | Sin *Allow inprocess* o sin cliente de Oracle | Ver *Proveedor de Oracle* en la configuración |

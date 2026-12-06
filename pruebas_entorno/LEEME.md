@@ -19,7 +19,7 @@ Scripts para probar en el servidor que todo lo de afuera responde antes de prend
 
 - `CORREO_PRUEBA_PARA`: todos los correos van solo a tu dirección, con `[PRUEBA]` en el asunto.
 - `CYBER_SOLO_LECTURA = 1`: ningún script se ejecuta en CYBER (retiro, actualización, depuraciones, banderas). Queda en la bitácora como `CYBER EJECUTA` en AVISO. Las consultas a CYBER sí se hacen.
-- `RUTA_SALIDA`, `RUTA_MIS` y `CARPETA_ZIP` apuntan a la carpeta de prueba: no se escribe en SALIDA ni en la carpeta de MIS.
+- `RUTA_SALIDA` apunta a la carpeta de prueba: archivos, scripts y ZIP no se escriben en SALIDA.
 - Apaga los jobs y recuerda cuáles estaban prendidos.
 
 **Cuidado:**
