@@ -517,15 +517,16 @@ BEGIN
                          (SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') FROM #r), @nl,
                          ISNULL((SELECT STRING_AGG(t.TEXTO, @nl) WITHIN GROUP (ORDER BY t.ORDEN) FROM #copiar t), CONCAT(@nl, N'Sin avisos ni fallas.')));
     SELECT @copiar AS PARA_COPIAR;
-    /* Pestaña Mensajes: PRINT corta a 4000 caracteres, se manda en partes por renglón */
+    /* Pestaña Mensajes: algunos clientes (sqlcmd) cortan cada mensaje cerca de 2000 caracteres,
+       así que se manda en partes de hasta 1800, cortando en un salto de renglón */
     WHILE @pos <= LEN(@copiar)
     BEGIN
-        IF LEN(@copiar) - @pos + 1 <= 4000
+        IF LEN(@copiar) - @pos + 1 <= 1800
             SET @corte = LEN(@copiar) - @pos + 1;
         ELSE
         BEGIN
-            SET @corte = CHARINDEX(NCHAR(10), REVERSE(SUBSTRING(@copiar, @pos, 4000)));
-            SET @corte = CASE WHEN @corte = 0 THEN 4000 ELSE 4000 - @corte + 1 END;
+            SET @corte = CHARINDEX(NCHAR(10), REVERSE(SUBSTRING(@copiar, @pos, 1800)));
+            SET @corte = CASE WHEN @corte = 0 THEN 1800 ELSE 1800 - @corte + 1 END;
         END;
         PRINT SUBSTRING(@copiar, @pos, @corte);
         SET @pos += @corte;
