@@ -500,17 +500,21 @@ BEGIN
 
     /* Todo en un texto para copiar y pegar: servidor, versión y cada AVISO/FALLA con su error completo */
     DECLARE @nl NCHAR(2) = NCHAR(13) + NCHAR(10), @copiar NVARCHAR(MAX), @pos INT = 1, @corte INT;
+    SELECT r.ORDEN,
+           CAST(CONCAT(@nl, N'[', r.RESULTADO, N'] ', r.AREA, N' · ', r.REVISION,
+                       CASE WHEN r.VALOR IS NOT NULL THEN CONCAT(@nl, N'  Valor: ', r.VALOR) END,
+                       CASE WHEN r.QUE_HACER IS NOT NULL THEN CONCAT(@nl, N'  Qué hacer: ', r.QUE_HACER) END,
+                       CASE WHEN e.ERRORES IS NOT NULL THEN CONCAT(@nl, N'  Error completo: ', e.ERRORES) END) AS NVARCHAR(MAX)) AS TEXTO
+    INTO #copiar
+    FROM #r r
+    OUTER APPLY (SELECT STRING_AGG(x.ERROR, CONCAT(@nl, N'  Error completo: ')) AS ERRORES FROM #e x WHERE x.ORDEN = r.ORDEN) e
+    WHERE r.RESULTADO IN ('AVISO', 'FALLA');
     SET @copiar = CONCAT(N'=== Banbaj · diagnóstico ', CONVERT(NVARCHAR(19), SYSDATETIME(), 120), N' ===', @nl,
                          N'Servidor: ', @@SERVERNAME, N' · Base: ', DB_NAME(), N' · Usuario: ', SUSER_SNAME(), N' · Cliente: ', @cliente,
                          N' · @escribir = ', @escribir, N' · @cyber = ', @cyber, @nl,
                          N'Versión: ', REPLACE(REPLACE(@@VERSION, NCHAR(10), N' '), NCHAR(13), N''), @nl,
                          (SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') FROM #r), @nl,
-                         ISNULL((SELECT STRING_AGG(CAST(CONCAT(@nl, N'[', r.RESULTADO, N'] ', r.AREA, N' · ', r.REVISION,
-                                                              CASE WHEN r.VALOR IS NOT NULL THEN CONCAT(@nl, N'  Valor: ', r.VALOR) END,
-                                                              CASE WHEN r.QUE_HACER IS NOT NULL THEN CONCAT(@nl, N'  Qué hacer: ', r.QUE_HACER) END,
-                                                              (SELECT CONCAT(@nl, N'  Error completo: ', STRING_AGG(e.ERROR, CONCAT(@nl, N'  Error completo: '))) FROM #e e WHERE e.ORDEN = r.ORDEN)) AS NVARCHAR(MAX)), @nl)
-                                        WITHIN GROUP (ORDER BY r.ORDEN)
-                                 FROM #r r WHERE r.RESULTADO IN ('AVISO', 'FALLA')), CONCAT(@nl, N'Sin avisos ni fallas.')));
+                         ISNULL((SELECT STRING_AGG(t.TEXTO, @nl) WITHIN GROUP (ORDER BY t.ORDEN) FROM #copiar t), CONCAT(@nl, N'Sin avisos ni fallas.')));
     SELECT @copiar AS PARA_COPIAR;
     /* Pestaña Mensajes: PRINT corta a 4000 caracteres, se manda en partes por renglón */
     WHILE @pos <= LEN(@copiar)
