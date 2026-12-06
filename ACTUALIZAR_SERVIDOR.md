@@ -4,6 +4,121 @@ Esta guía lleva tu base (`BNABAJ_486` en `STCSVASIGNAC044\MULTISQLSERVER`) a la
 
 Tiempo aproximado: 20 minutos, sin contar la migración.
 
+## Cambios de diciembre 2026 (qué hacer en el servidor)
+
+Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los cambios y lo que hay que hacer con cada uno. Todos ya están en `main`; los pasos generales siguen más abajo (sección *Pasos*).
+
+### Resumen rápido
+
+| # | Cambio | Qué corres en el servidor |
+| --- | --- | --- |
+| 1 | Fechas del día en la primera asignación del mes, por base maestra | `30_sp_asignacion.sql` y la semilla `90_semilla_486.sql` (parámetro `ASIG_FECHAS_INICIO_MES`) |
+| 2 | Todo lo que genera Banbaj queda en la carpeta de la corrida; ya no se escribe en `Q:` ni en `Cyber_00` | `52_sp_exportar.sql`, `77_sp_retiro_automatico.sql`, `78_sp_automatico.sql`, `85_sp_pruebas_entorno.sql` y la semilla |
+| 3 | Script para borrar lo que ya no se usa | `sql/instalacion/08_limpiar_salidas_retiradas.sql` (una vez) |
+| 4 | Diagnóstico con el error completo y resultado `PARA_COPIAR` | `87_sp_diagnostico.sql` |
+| 5 | Credencial propia para el 192.168.50.51 (`PNM_SQL`) | `74_sp_cyber.sql`, capturar `PNM_SQL` y `EXEC cfg.sp_telbaj_conectar;` |
+
+Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
+
+### 1. Fechas del día en la primera asignación del mes
+
+- En la **primera asignación OK del mes de cada base maestra** (TDC, Consumo, Hipotecario), las cuentas que ya existían y vienen en esa base reciben `FE_ASIG` = `FE_REC` = fecha de la corrida, y `FE_REG` = fecha + `DIAS_FE_REG` (30 días).
+- **Cada base lleva su propio primero de mes.** Si Consumo llega primero, solo cambian las cuentas de Consumo; TDC conserva sus fechas hasta su propia primera asignación del mes, aunque llegue en la misma corrida que otra base.
+- Las asignaciones siguientes del mes no tocan esas fechas. Una asignación revertida no cuenta: la siguiente vuelve a ser la primera.
+- Las cuentas nuevas ya recibían la fecha del día; no cambian.
+- Con las fechas nuevas, esas cuentas viajan a CYBER en el `SCBSDOS` (`U1ASIGDTE` y `U1FEDEV`).
+- Parámetro `ASIG_FECHAS_INICIO_MES` (`1` = encendido, de fábrica). Para apagarlo:
+  ```sql
+  UPDATE cfg.PARAMETRO SET VALOR = N'0' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_FECHAS_INICIO_MES';
+  ```
+- Cada vez que se aplica queda en la bitácora el paso `ASIG FECHAS MES` con las bases afectadas.
+- `ops.sp_diagnostico` muestra si está encendido y, por cada base, cuál fue su primera asignación del mes y cuántas cuentas quedaron con esa fecha de recepción (o "Aún no llega este mes").
+
+### 2. Salidas solo en la carpeta de la corrida
+
+Todo lo que genera Banbaj queda en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`):
+
+| Antes | Ahora |
+| --- | --- |
+| ZIP de retiros en `C:\RETIROS_PAG_486_<fecha><hora>.zip` (parámetro `CARPETA_ZIP`) | En la carpeta de la corrida, mismo nombre y misma contraseña (`ZIP_RETIROS`); se sigue mandando en el correo de devolución |
+| Copia del DAT para MIS `DAT486_<fecha>.csv` en `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\` (parámetro `RUTA_MIS`) | Ya no se genera. En `Q:` no se escribe nada |
+| Devolución `MX_G1MCT_DVBJIG_<fecha>_<hora>` para copiar a `\\192.168.50.1\Cyber_00\dev\` (parámetro `RUTA_DEVOLUCION_CYBER`) | Ya no se genera. AEM toma los retiros del día de su vista `aem.RETIROS_HOY` |
+| Scripts de CYBER en `cyber\` | Sin cambios |
+
+- De `Q:` solo se **leen** las bases del banco: `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\`. La cuenta del servicio de SQL Server necesita **Lectura** ahí y **Modificar** en `RUTA_SALIDA`; ya no necesita escribir en `Q:`, en `C:\` ni en `Cyber_00`.
+- El cierre del retiro (`ops.sp_retiro_cerrar`) quedó en dos pasos: *archivos, ZIP y correo* y *RETIRO en CYBER*. Ya no existe el paso `RETIRO DEVOL CYBER`, y el correo de archivos listos ya no pide copiar nada a `Cyber_00`.
+- La semilla ya no crea los parámetros `RUTA_MIS`, `CARPETA_ZIP` ni `RUTA_DEVOLUCION_CYBER`, ni las salidas `DAT_MIS_*` y `DEVOL_CYBER`. **No los repongas** en el paso 3.
+- El modo de prueba de entorno (`ops.sp_prueba_modo`) solo redirige `RUTA_SALIDA`.
+
+### 3. Borrar lo que ya no se usa (`08_limpiar_salidas_retiradas.sql`)
+
+Se corre **una vez**, después del paso 2:
+
+1. Ábrelo y córrelo como viene (`@confirmar = 0`): solo muestra lo que borraría.
+2. Cambia a `@confirmar = 1` y vuelve a correrlo.
+3. Opcional: con `@borrar_zips_c = 1` también borra los ZIP viejos `C:\RETIROS_PAG_486_*.zip` (necesita `xp_cmdshell`). Si no, bórralos a mano: traen datos de clientes.
+
+Borra:
+- los parámetros `RUTA_MIS`, `CARPETA_ZIP` y `RUTA_DEVOLUCION_CYBER`;
+- las salidas `DAT_MIS_*` y `DEVOL_CYBER` (`cfg.SALIDA_ARCHIVO`, `cfg.SALIDA`) y sus líneas de corridas pasadas (`ops.SALIDA_LINEA`);
+- la vista `ops.v_DAT_486_MIS`.
+
+No toca el DAT, el histórico, la bitácora ni la carpeta de MIS en `Q:` (los `DAT486_*.csv` viejos los borra MIS si quiere). Si hay una corrida en proceso se detiene sin borrar nada (error 50960). Si se corre otra vez y ya no hay nada, no hace nada.
+
+### 4. Diagnóstico con el error completo
+
+`ops.sp_diagnostico` ahora entrega cada error completo para poder pedir ayuda:
+
+- **Columna `ERROR_COMPLETO`:** en cada renglón que falla trae el error tal como lo da SQL Server (Msg, nivel, estado, procedimiento, línea y texto completo, sin recortar) y lo que se estaba probando: la consulta al servidor vinculado, la ruta del archivo o el comando de 7-Zip (con la contraseña oculta). Si falla el ZIP de prueba trae la salida completa de 7-Zip; en los pasos con error de la bitácora, el mensaje completo del último error de cada paso.
+- **Resultado `PARA_COPIAR`** (el último): un solo texto con servidor, base, usuario, versión de SQL Server, el resumen y todos los AVISO/FALLA con su valor, qué hacer y su error completo. El mismo texto sale en la pestaña *Mensajes*, renglón por renglón.
+- Si el diagnóstico mismo truena a la mitad, entrega lo que alcanzó a revisar y un renglón FALLA que dice en qué sección se detuvo y con qué error.
+- La revisión de carpetas y del ZIP ahora se hace solo en `RUTA_SALIDA`.
+
+Para pedir ayuda:
+1. En SSMS, con la salida en Cuadrícula: `EXEC ops.sp_diagnostico;`
+2. Clic en la celda de `PARA_COPIAR` → Copiar, y pégalo.
+3. Si el error es de un servidor vinculado (CYBER, 50.53 o 50.51), copia también la pestaña *Mensajes*: ahí SQL Server deja el mensaje del proveedor (por ejemplo `ORA-12154`), que no se puede capturar dentro del store.
+
+### 5. Credencial propia para el 192.168.50.51
+
+Los SQL Server 192.168.50.53 (quejas de teléfonos) y 192.168.50.51 (plan de numeración) tienen usuarios y contraseñas distintos, así que cada vínculo usa su propia credencial:
+
+| Servidor vinculado | Para qué | Credencial |
+| --- | --- | --- |
+| `[192.168.50.53]` | Quejas (telbaj, telbaj1, TENOVA1) | `CYBER_SQL` |
+| `[192.168.50.51]` | Plan de numeración (`PNM_TABLA`) | `PNM_SQL` (nueva). Si no está capturada, usa `CYBER_SQL` como antes |
+
+Después de correr `74_sp_cyber.sql`:
+
+```sql
+USE [BNABAJ_486];
+INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('PNM_SQL', N'usuario 50.51', N'contraseña 50.51');
+-- si hace falta corregir la del 50.53:
+-- INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', N'usuario 50.53', N'contraseña 50.53');
+EXEC cfg.sp_telbaj_conectar;                 -- recrea los dos vínculos; dice qué usuario y credencial quedó en cada uno
+SELECT TOP (1) 1 AS CONEXION_50_53 FROM OPENQUERY([192.168.50.53], 'select 1 as x');
+SELECT TOP (1) 1 AS CONEXION_50_51 FROM OPENQUERY([192.168.50.51], 'select 1 as x');
+EXEC ops.sp_telefonos_refrescar_cyber;       -- vuelve a leer quejas y plan de numeración
+SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
+```
+
+- Capturar otra vez una credencial reemplaza la anterior; después siempre corre `EXEC cfg.sp_telbaj_conectar;`.
+- `ops.sp_diagnostico` muestra si `PNM_SQL` está capturada y, si un servidor rechaza el usuario, dice cuál credencial corresponde.
+- En una instalación nueva, `03_parametros_y_credenciales.sql` ya pide por separado el usuario y la contraseña del 50.53 y del 50.51.
+
+### Verificación de estos cambios
+
+```sql
+USE [BNABAJ_486];
+EXEC ops.sp_diagnostico;   -- sin FALLA en Carpetas, ZIP y Conexiones; renglones de la primera asignación del mes por base
+SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
+  AND CLAVE IN ('RUTA_SALIDA', 'ASIG_FECHAS_INICIO_MES', 'RUTA_MIS', 'CARPETA_ZIP', 'RUTA_DEVOLUCION_CYBER');
+  -- deben salir solo RUTA_SALIDA y ASIG_FECHAS_INICIO_MES
+SELECT SISTEMA FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');   -- las dos, si las capturaste
+```
+
+Después de la siguiente corrida, revisa que en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.
+
 ## Lo que hace la versión actual
 
 - **Etiqueta 6 (REE).** El etiquetado sale de la base maestra: TDC `ENFOQUE_PLAN DE PAGOS`, Consumo `ENFOQUE_REESTRUCTURA`. Hipotecario todavía no tiene regla. El REE se quita en dos casos:
