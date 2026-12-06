@@ -60,7 +60,7 @@ GO
    Modo de prueba. @activar = 1 guarda los valores de ahora y pone:
      CORREO_PRUEBA_PARA  = @correo  (todos los correos solo a esa dirección)
      CYBER_SOLO_LECTURA  = 1        (ningún script se ejecuta en CYBER)
-     RUTA_SALIDA, RUTA_MIS, CARPETA_ZIP = @carpeta (los archivos no van a las carpetas reales)
+     RUTA_SALIDA         = @carpeta (los archivos y el ZIP no van a la carpeta real)
    y apaga los jobs "Banbaj 486 diario" y "Banbaj 486 ladas".
    @activar = 0 repone todo como estaba (y vuelve a prender los jobs que estaban prendidos).
    --------------------------------------------------------------------- */
@@ -80,7 +80,7 @@ BEGIN
             THROW 50850, 'Indica @correo: la dirección que va a recibir todos los correos de la prueba.', 1;
         IF RIGHT(@carpeta, 1) NOT IN (N'\', N'/') SET @carpeta += N'\';
         INSERT INTO @claves VALUES ('CORREO_PRUEBA_PARA', @correo), ('CYBER_SOLO_LECTURA', N'1'),
-                                   ('RUTA_SALIDA', @carpeta), ('RUTA_MIS', @carpeta), ('CARPETA_ZIP', @carpeta);
+                                   ('RUTA_SALIDA', @carpeta);
         /* Valores de antes (solo la primera vez: si ya estaba en modo prueba no se pisan) */
         INSERT INTO ops.PRUEBA_PARAM (CLIENTE, CLAVE, VALOR)
         SELECT @cliente, k.CLAVE, p.VALOR FROM @claves k
@@ -130,7 +130,7 @@ BEGIN
     CLOSE cj2; DEALLOCATE cj2;
     DELETE FROM ops.PRUEBA_PARAM WHERE CLIENTE = @cliente;
     SELECT CLAVE, VALOR FROM cfg.PARAMETRO
-    WHERE CLIENTE = @cliente AND CLAVE IN ('CORREO_PRUEBA_PARA', 'CYBER_SOLO_LECTURA', 'RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP')
+    WHERE CLIENTE = @cliente AND CLAVE IN ('CORREO_PRUEBA_PARA', 'CYBER_SOLO_LECTURA', 'RUTA_SALIDA')
     ORDER BY CLAVE;
     SELECT N'MODO PRUEBA APAGADO' AS RESULTADO, N'Parámetros y jobs como estaban. Borra la carpeta de prueba: trae datos de clientes.' AS NOTA;
 END;

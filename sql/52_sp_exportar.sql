@@ -6,11 +6,13 @@ GO
    Sustituye a tools/exportar_salidas.py (Python): todo corre en SQL Server.
 
        EXEC ops.sp_exportar_salidas @id_corrida = 125;                    -- todos los archivos de la corrida
-       EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS';  -- + ZIP con contraseña en C:\
+       EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS';  -- + ZIP con contraseña en la carpeta de la corrida
        EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS', @enviar_zip = 1;   -- + correo único de devolución
        EXEC ops.sp_exportar_salidas @id_corrida = 125, @solo_mostrar = 1; -- qué escribiría, sin tocar el disco
 
-   - Carpeta: <RUTA_SALIDA>\<AAAAMMDD>_corrida<ID>\ ; los scripts de CYBER en \cyber\.
+   - Carpeta: <RUTA_SALIDA>\<AAAAMMDD>_corrida<ID>\ ; los scripts de CYBER en \cyber\ y el ZIP en la
+     misma carpeta. Todo lo que genera Banbaj queda ahí: ya no se escribe en Q: (sin copia del DAT para
+     MIS) ni en \\192.168.50.1\Cyber_00 (AEM toma los retiros del día de su vista AEM.RETIROS_HOY).
    - Nombre, codificación y fin de línea de cfg.SALIDA_ARCHIVO (Windows-1252 y CRLF, como COPY TO … SDF).
    - Los archivos se escriben con automatización OLE (ADODB.Stream y Scripting.FileSystemObject).
    - ZIP de retiros: 7-Zip por xp_cmdshell, ZipCrypto (abre en el Explorador de Windows, como hoy).
@@ -21,7 +23,7 @@ GO
      EXEC sp_configure 'show advanced options', 1; RECONFIGURE;
      EXEC sp_configure 'Ole Automation Procedures', 1; RECONFIGURE;
      EXEC sp_configure 'xp_cmdshell', 1; RECONFIGURE;            -- solo para el ZIP
-     La cuenta del servicio de SQL Server debe poder escribir en RUTA_SALIDA y en C:\ (ZIP).
+     La cuenta del servicio de SQL Server debe poder escribir en RUTA_SALIDA.
    ===================================================================== */
 SET NOCOUNT ON;
 GO
@@ -123,10 +125,10 @@ CREATE OR ALTER PROCEDURE ops.sp_exportar_salidas
     @solo         NVARCHAR(400) = NULL,     -- archivos separados por coma (ej. SCBPAG,SCBTEL)
     @sin_scripts  BIT           = 0,
     @zip          NVARCHAR(100) = NULL,     -- archivos que van en el ZIP con contraseña (ej. RETIROS)
-    @carpeta_zip  NVARCHAR(400) = NULL,     -- NULL = parámetro CARPETA_ZIP (C:\)
+    @carpeta_zip  NVARCHAR(400) = NULL,     -- NULL = la carpeta de la corrida (<RUTA_SALIDA>\<aaaammdd>_corrida<id>\)
     @enviar_zip   BIT           = 0,        -- 1 = correo de devolución: Operación con el ZIP, AEM en copia oculta sin él
     @solo_mostrar BIT           = 0,
-    @sin_subcarpeta BIT         = 0,        -- 1 = escribe directo en @carpeta, sin <aaaammdd>_corrida<id>\ (copia de la devolución a CYBER)
+    @sin_subcarpeta BIT         = 0,        -- 1 = escribe directo en @carpeta, sin <aaaammdd>_corrida<id>\
     @excluir      NVARCHAR(400) = NULL      -- archivos que todavía no se escriben (ops.fn_archivos_diferidos: SCBTEL y gescar esperan su paso del arribo)
 AS
 BEGIN
@@ -142,7 +144,7 @@ BEGIN
     SET @carpeta = ISNULL(NULLIF(@carpeta, N''), ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\'));
     IF RIGHT(@carpeta, 1) <> N'\' SET @carpeta += N'\';
     SET @destino = CASE WHEN @sin_subcarpeta = 1 THEN @carpeta ELSE CONCAT(@carpeta, CONVERT(CHAR(8), @fecha, 112), N'_corrida', @id_corrida, N'\') END;
-    SET @carpeta_zip = ISNULL(NULLIF(@carpeta_zip, N''), ISNULL(cfg.fn_param(@cliente, 'CARPETA_ZIP'), N'C:\'));
+    SET @carpeta_zip = ISNULL(NULLIF(@carpeta_zip, N''), @destino);
     IF RIGHT(@carpeta_zip, 1) <> N'\' SET @carpeta_zip += N'\';
 
     DECLARE @solo_t TABLE (A VARCHAR(50) PRIMARY KEY);
@@ -171,7 +173,7 @@ BEGIN
     ORDER BY l.ARCHIVO;
     UPDATE #plan SET LINEAS = LINEAS + 1 WHERE ENCABEZADO = 1;
 
-    /* Dos salidas con el mismo nombre en una corrida (ej. DAT_MIS_RET y DAT_MIS_ASIG = DAT486_<fecha>.csv):
+    /* Dos salidas con el mismo nombre en una corrida (ej. SCBSDOS de la asignación y del etiquetado = SCBSDOS.TXT):
        se escribe la que se generó al final (la de la bitácora más reciente), que tiene el DAT final */
     ;WITH g AS (
         SELECT p.ORDEN, ROW_NUMBER() OVER (PARTITION BY p.NOMBRE ORDER BY
@@ -193,15 +195,6 @@ BEGIN
         FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id_corrida
         GROUP BY SCRIPT ORDER BY SCRIPT;
     UPDATE #plan SET RUTA = @destino + NOMBRE;
-
-    /* Copia del DAT para MIS (antes prog15.prg: COPY TO Q:\MIS\SERTEC98\CLIENTES\486\DAT): el mismo CSV también en RUTA_MIS */
-    DECLARE @ruta_mis NVARCHAR(400) = NULLIF(cfg.fn_param(@cliente, 'RUTA_MIS'), N'');
-    IF @ruta_mis IS NOT NULL
-    BEGIN
-        IF RIGHT(@ruta_mis, 1) <> N'\' SET @ruta_mis += N'\';
-        INSERT INTO #plan (TIPO, ARCHIVO, NOMBRE, RUTA, CHARSET, EOL, ENCABEZADO, SEP, LINEAS)
-        SELECT 'MIS', ARCHIVO, NOMBRE, @ruta_mis + NOMBRE, CHARSET, EOL, ENCABEZADO, SEP, LINEAS FROM #plan WHERE TIPO = 'ARCHIVO' AND ARCHIVO LIKE 'DAT[_]MIS%';
-    END;
 
     /* ZIP */
     DECLARE @zip_ruta NVARCHAR(400), @zip_cmd NVARCHAR(4000), @zip_mostrar NVARCHAR(4000), @siete NVARCHAR(400), @archivos_zip NVARCHAR(3000);
@@ -233,7 +226,6 @@ BEGIN
     /* Escribir */
     EXEC ops.sp_crear_carpeta @destino;
     DECLARE @dir_cyber NVARCHAR(400) = @destino + N'cyber\';
-    IF EXISTS (SELECT 1 FROM #plan WHERE TIPO = 'MIS') EXEC ops.sp_crear_carpeta @ruta_mis;
     IF EXISTS (SELECT 1 FROM #plan WHERE TIPO = 'SCRIPT') EXEC ops.sp_crear_carpeta @dir_cyber;
     CREATE TABLE #archivo_lineas (NUM INT NOT NULL, LINEA NVARCHAR(4000) NOT NULL);
     DECLARE @o INT, @tipo VARCHAR(10), @arch VARCHAR(50), @ruta NVARCHAR(400), @cs VARCHAR(30), @eol VARCHAR(4), @enc BIT, @sep VARCHAR(5), @n INT, @escritos INT = 0;
@@ -242,7 +234,7 @@ BEGIN
     WHILE @@FETCH_STATUS = 0
     BEGIN
         TRUNCATE TABLE #archivo_lineas;
-        IF @tipo IN ('ARCHIVO', 'MIS')
+        IF @tipo = 'ARCHIVO'
         BEGIN
             IF @enc = 1
                 INSERT INTO #archivo_lineas (NUM, LINEA)

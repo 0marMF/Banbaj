@@ -12,13 +12,15 @@ GO
    de hallazgos (HALLAZGO_486) solo al equipo de asignaciones.
 
    Después de aplicar un retiro, ops.sp_retiro_cerrar hace sin intervención
-   (2 y 3 solo con RETIRO_CYBER_AUTOMATICO = 1; de momento se hacen a mano con
+   (2 solo con RETIRO_CYBER_AUTOMATICO = 1; de momento se hace a mano con
    EXEC ops.sp_retiro_cerrar <corrida>, @con_cyber = 1;):
-     1. Escribe los archivos de la corrida, arma el ZIP con contraseña y manda
-        el correo único de devolución (Operación con el ZIP, AEM en copia oculta).
+     1. Escribe los archivos de la corrida, arma el ZIP con contraseña en la misma
+        carpeta de la corrida y manda el correo único de devolución (Operación con
+        el ZIP, AEM en copia oculta).
      2. Ejecuta el script RETIRO en CYBER (dmstatus = 'R') por el servidor vinculado.
-     3. Copia el archivo de devolución MX_G1MCT_DVBJIG_* a RUTA_DEVOLUCION_CYBER.
-   Cada paso corre una vez (bitácora RETIRO ARCHIVOS / RETIRO CYBER / RETIRO DEVOL CYBER).
+   Ya no se genera el archivo de devolución MX_G1MCT_DVBJIG_* para Cyber_00: AEM toma
+   las cuentas retiradas del día de su vista AEM.RETIROS_HOY (79_sp_vistas_usuario).
+   Cada paso corre una vez (bitácora RETIRO ARCHIVOS / RETIRO CYBER).
    Si uno falla queda ERROR, se avisa con HALLAZGO_486 y se repite a mano:
      EXEC ops.sp_retiro_cerrar <corrida>;      -- solo repite lo que no quedó OK
    Parámetro RETIRO_AUTOMATICO = 0 para volver al retiro manual.
@@ -64,7 +66,7 @@ BEGIN
         SET @accion = CONCAT(N'Revisar las cuentas con SELECT * FROM ops.DEVOLUCION WHERE ID_CORRIDA = ', @id_corrida,
                              N' (puede ser una base maestra incompleta o un archivo de saldos mal formado). ',
                              N'Si el retiro es correcto: EXEC ops.sp_retiro ', @id_corrida, N'; y luego EXEC ops.sp_retiro_cerrar ', @id_corrida,
-                             N'; (archivos, ZIP y correo de devolución, RETIRO en CYBER y copia de la devolución). Si no, no hacer nada: las cuentas siguen en el DAT.');
+                             N'; (archivos, ZIP y correo de devolución, y RETIRO en CYBER). Si no, no hacer nada: las cuentas siguen en el DAT.');
         EXEC mail.sp_hallazgo @id_corrida, N'Retiro detenido: supera el tope', @msg, @accion, @tabla;
         RETURN;
     END;
@@ -75,27 +77,25 @@ BEGIN
 END;
 GO
 
-/* Pasos después de aplicar un retiro: archivos + ZIP + correo, RETIRO en CYBER y copia de la devolución.
+/* Pasos después de aplicar un retiro: archivos + ZIP + correo y RETIRO en CYBER.
    Repite solo los pasos que no han quedado OK. */
 CREATE OR ALTER PROCEDURE ops.sp_retiro_cerrar
     @id_corrida   INT,
     @solo_mostrar BIT = 0,
-    @con_cyber    BIT = NULL,          -- NULL = parámetro RETIRO_CYBER_AUTOMATICO; 1 = también RETIRO en CYBER y copia de la devolución
+    @con_cyber    BIT = NULL,          -- NULL = parámetro RETIRO_CYBER_AUTOMATICO; 1 = también RETIRO en CYBER
     @resultado    NVARCHAR(400) = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @cliente VARCHAR(10), @srv SYSNAME, @ruta NVARCHAR(400), @msg NVARCHAR(4000), @n INT, @tabla NVARCHAR(MAX), @accion NVARCHAR(4000), @diferidos NVARCHAR(400),
-            @ok_a BIT, @ok_c BIT, @ok_d BIT;
+    DECLARE @cliente VARCHAR(10), @srv SYSNAME, @msg NVARCHAR(4000), @n INT, @tabla NVARCHAR(MAX), @accion NVARCHAR(4000), @diferidos NVARCHAR(400),
+            @ok_a BIT, @ok_c BIT;
     SELECT @cliente = CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida;
     IF @cliente IS NULL THROW 50770, 'La corrida no existe.', 1;
     SET @srv = ISNULL(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), 'CYBER');
-    SET @ruta = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'RUTA_DEVOLUCION_CYBER'))), N'');
     SET @ok_a = CASE WHEN EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'RETIRO ARCHIVOS' AND ESTATUS = 'OK') THEN 1 ELSE 0 END;
     /* Mientras las depuraciones en CYBER sean manuales (RETIRO_CYBER_AUTOMATICO = 0) solo se escriben archivos, ZIP y correo */
     SET @con_cyber = ISNULL(@con_cyber, CASE WHEN ISNULL(cfg.fn_param(@cliente, 'RETIRO_CYBER_AUTOMATICO'), '0') = '1' THEN 1 ELSE 0 END);
     SET @ok_c = CASE WHEN @con_cyber = 0 OR EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'RETIRO CYBER' AND ESTATUS = 'OK') THEN 1 ELSE 0 END;
-    SET @ok_d = CASE WHEN @con_cyber = 0 OR @ruta IS NULL OR EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'RETIRO DEVOL CYBER' AND ESTATUS = 'OK') THEN 1 ELSE 0 END;
 
     IF NOT EXISTS (SELECT 1 FROM ops.DEVOLUCION WHERE ID_CORRIDA = @id_corrida AND PROCESADA = 1)
     BEGIN
@@ -110,10 +110,7 @@ BEGIN
                CASE WHEN @ok_a = 1 THEN 'HECHO' ELSE 'PENDIENTE' END AS ESTADO
         UNION ALL
         SELECT 2, 'RETIRO CYBER', CONCAT(N'Script RETIRO en CYBER por [', @srv, N'] (', (SELECT COUNT(*) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id_corrida AND SCRIPT = 'RETIRO'), N' líneas)'),
-               CASE WHEN @con_cyber = 0 THEN 'MANUAL' WHEN @ok_c = 1 THEN 'HECHO' ELSE 'PENDIENTE' END
-        UNION ALL
-        SELECT 3, 'RETIRO DEVOL CYBER', ISNULL(N'Copia de MX_G1MCT_DVBJIG_* en ' + @ruta, N'Sin acceso a la carpeta de CYBER (RUTA_DEVOLUCION_CYBER vacía): MX_G1MCT_DVBJIG_* se copia a mano a \\192.168.50.1\Cyber_00\dev\'),
-               CASE WHEN @con_cyber = 0 OR @ruta IS NULL THEN 'MANUAL' WHEN @ok_d = 1 THEN 'HECHO' ELSE 'PENDIENTE' END;
+               CASE WHEN @con_cyber = 0 THEN 'MANUAL' WHEN @ok_c = 1 THEN 'HECHO' ELSE 'PENDIENTE' END;
         RETURN;
     END;
     IF @@TRANCOUNT > 0 THROW 50771, 'El cierre del retiro no puede correr dentro de una transacción.', 1;
@@ -153,33 +150,18 @@ BEGIN
     END CATCH;
     END;
 
-    /* 3. Archivo de devolución en la carpeta de CYBER */
-    IF @ok_d = 0
-    BEGIN
-    BEGIN TRY
-        EXEC ops.sp_exportar_salidas @id_corrida, @carpeta = @ruta, @solo = N'DEVOL_CYBER', @sin_scripts = 1, @sin_subcarpeta = 1;
-        SET @msg = CONCAT(N'Devolución copiada a ', @ruta);
-        EXEC ops.sp_log @id_corrida, 'RETIRO DEVOL CYBER', 'OK', NULL, @msg;
-        SET @ok_d = 1;
-    END TRY
-    BEGIN CATCH
-        SET @msg = ERROR_MESSAGE();
-        EXEC ops.sp_log @id_corrida, 'RETIRO DEVOL CYBER', 'ERROR', NULL, @msg;
-    END CATCH;
-    END;
-
-    SET @resultado = CASE WHEN @ok_a = 1 AND @ok_c = 1 AND @ok_d = 1 THEN N'RETIRO CERRADO' ELSE N'RETIRO CON PASOS PENDIENTES' END;
+    SET @resultado = CASE WHEN @ok_a = 1 AND @ok_c = 1 THEN N'RETIRO CERRADO' ELSE N'RETIRO CON PASOS PENDIENTES' END;
     IF @resultado <> N'RETIRO CERRADO'
     BEGIN
         SET @tabla = (SELECT b.PASO AS [Paso], b.ESTATUS AS [Estatus], ISNULL(b.MENSAJE, N'') AS [Mensaje]
                       FROM ops.BITACORA b
-                      WHERE b.ID_CORRIDA = @id_corrida AND b.PASO IN ('RETIRO ARCHIVOS', 'RETIRO CYBER', 'RETIRO DEVOL CYBER')
+                      WHERE b.ID_CORRIDA = @id_corrida AND b.PASO IN ('RETIRO ARCHIVOS', 'RETIRO CYBER')
                         AND b.ID = (SELECT MAX(x.ID) FROM ops.BITACORA x WHERE x.ID_CORRIDA = b.ID_CORRIDA AND x.PASO = b.PASO)
                       ORDER BY b.ID FOR JSON PATH);
         SET @msg = CONCAT(N'El retiro ya se aplicó en el DAT, pero quedaron pasos sin terminar',
                           CASE WHEN @ok_a = 0 THEN N' · archivos/ZIP/correo' ELSE N'' END,
                           CASE WHEN @ok_c = 0 THEN N' · RETIRO en CYBER' ELSE N'' END,
-                          CASE WHEN @ok_d = 0 THEN N' · copia de la devolución' ELSE N'' END, N'.');
+                          N'.');
         SET @accion = CONCAT(N'Corregir la causa (ver la tabla) y correr EXEC ops.sp_retiro_cerrar ', @id_corrida, N'; solo repite lo que no quedó OK.');
         EXEC mail.sp_hallazgo @id_corrida, N'Retiro con pasos pendientes', @msg, @accion, @tabla;
     END;
