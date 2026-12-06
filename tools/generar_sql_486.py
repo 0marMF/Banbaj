@@ -90,12 +90,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_DES_PROD')
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_RIESGO')
     CREATE INDEX IX_DAT_486_RIESGO ON dat.DAT_486 (RIESGO, SEGMENTO2);
 GO
-/* Lo que resdat.PRG copiaba a Q:\\MIS\\SERTEC98\\CLIENTES\\486\\DAT: el DAT con CUENTA = '486-folio' y CUENTA3 = crédito */
-CREATE OR ALTER VIEW ops.v_DAT_486_MIS
-AS
-SELECT {vista}
-FROM dat.DAT_486 d;
-GO
 /* Copia del DAT por corrida (retroceso). Misma estructura + ID_CORRIDA_RESPALDO. */
 IF OBJECT_ID('ops.RESPALDO_DAT_486') IS NULL
 BEGIN

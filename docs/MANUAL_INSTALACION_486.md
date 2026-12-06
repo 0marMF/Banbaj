@@ -850,6 +850,7 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | 50853 | 7-Zip no terminó bien | Revisar `RUTA_7ZIP`, que xp\_cmdshell esté activo y que se pueda escribir en `RUTA_SALIDA` |
 | 50940 a 50942 | `05_limpiar_migracion.sql` no borró nada: corrida en proceso, DAT vacío o falta el cambio de llave por riesgo | Esperar la corrida, migrar primero o correr `EXEC ops.sp_llave_riesgo_migrar @confirmar = 1;` |
 | 50950 a 50953 | `06_limpiar_pruebas.sql` no borró nada: corrida en proceso, modo de prueba encendido, parámetros de prueba puestos o asignación de prueba sin revertir | Correr `pruebas_entorno/08` o `07`, o dejar `CORREO_PRUEBA_PARA` vacío y `CYBER_SOLO_LECTURA = 0` |
+| 50960 | `08_limpiar_salidas_retiradas.sql` no borró nada: hay una corrida en proceso | Esperar a que termine y volver a correrlo |
 | 50110 | Falta la actualización OK del día, o no hay consecutivo de folios | Correr primero la ACT. Si falta el consecutivo, migrar CONSECUTIVO |
 | 50040 | Una validación canceló la corrida | El mensaje dice cuál. Corregir el archivo y correr el proceso a mano |
 | 50025 (llega `VALIDACION_ENTRADA_486`) | La entrada no pasó la validación: falta un encabezado, un valor no está en el catálogo o una regla de datos superó su tolerancia. La corrida queda CANCELADA y el DAT no cambió | Seguir el correo: `cfg.sp_layout_cambiar`, `cfg.sp_catalogo_alta`, ajustar `cfg.VALIDACION_DATO` o pedir el archivo corregido; luego `EXEC ops.sp_asignacion_486 @fecha = '…';` o `ops.sp_actualizacion_486`. Detalle: *Flujo y diagramas*, 09 |
