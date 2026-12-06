@@ -54,8 +54,11 @@ GO
    - PNM_LINKED_SERVER (de fábrica 192.168.50.51): plan de numeración (PNM_TABLA). Vacío o igual = el mismo vínculo.
    - Origen: TELBAJ_ORIGEN / PNM_ORIGEN; vacío = el mismo nombre del servidor (la IP).
    - Proveedor: TELBAJ_PROVEEDOR (de fábrica MSOLEDBSQL; en servidores viejos SQLNCLI11), para los dos.
-   - Credencial CYBER_SQL (usuario de SQL Server con SELECT en esas tablas), para los dos. Sin ella, cada login entra
-     con su propia cuenta de Windows (la del servicio de SQL Server cuando corre el job).
+   - Credenciales: cada servidor tiene la suya, porque sus usuarios y contraseñas son distintos.
+       CYBER_SQL → 192.168.50.53 (quejas): usuario de SQL Server con SELECT en telbaj, telbaj1 y TENOVA1.
+       PNM_SQL   → 192.168.50.51 (plan de numeración): usuario con SELECT en PNM_TABLA.
+                   Sin PNM_SQL, el vínculo del plan usa CYBER_SQL (como antes).
+     Sin credencial, el vínculo entra con la cuenta de Windows de cada login (la del servicio cuando corre el job).
    Si ya existen se borran y se vuelven a crear. Prueba: SELECT * FROM OPENQUERY([192.168.50.53], 'select 1 as x');
    Error 50812 */
 CREATE OR ALTER PROCEDURE cfg.sp_telbaj_conectar
@@ -64,22 +67,25 @@ AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @proveedor NVARCHAR(100) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_PROVEEDOR'))), N''), N'MSOLEDBSQL'),
-            @usuario NVARCHAR(128), @clave NVARCHAR(256), @srv SYSNAME, @origen NVARCHAR(400);
-    DECLARE @v TABLE (ORDEN INT, SRV SYSNAME, ORIGEN NVARCHAR(400));
+            @usuario NVARCHAR(128), @clave NVARCHAR(256), @srv SYSNAME, @origen NVARCHAR(400), @cred VARCHAR(30);
+    DECLARE @v TABLE (ORDEN INT, SRV SYSNAME, ORIGEN NVARCHAR(400), CREDENCIAL VARCHAR(30));
     INSERT INTO @v
-    SELECT 1, NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''), NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_ORIGEN'))), N'')
+    SELECT 1, NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''), NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_ORIGEN'))), N''),
+           IIF(EXISTS (SELECT 1 FROM cfg.CREDENCIAL WHERE SISTEMA = 'CYBER_SQL'), 'CYBER_SQL', NULL)
     UNION ALL
-    SELECT 2, NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_LINKED_SERVER'))), N''), NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_ORIGEN'))), N'');
+    SELECT 2, NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_LINKED_SERVER'))), N''), NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'PNM_ORIGEN'))), N''),
+           CASE WHEN EXISTS (SELECT 1 FROM cfg.CREDENCIAL WHERE SISTEMA = 'PNM_SQL') THEN 'PNM_SQL'
+                WHEN EXISTS (SELECT 1 FROM cfg.CREDENCIAL WHERE SISTEMA = 'CYBER_SQL') THEN 'CYBER_SQL' END;
     IF (SELECT SRV FROM @v WHERE ORDEN = 1) IS NULL
         THROW 50812, 'Falta el parámetro TELBAJ_LINKED_SERVER (nombre del servidor vinculado; de fábrica 192.168.50.53).', 1;
     DELETE FROM @v WHERE ORDEN = 2 AND (SRV IS NULL OR SRV = (SELECT SRV FROM @v WHERE ORDEN = 1));
-    IF EXISTS (SELECT 1 FROM cfg.CREDENCIAL WHERE SISTEMA = 'CYBER_SQL')
-        EXEC cfg.sp_credencial_leer 'CYBER_SQL', @usuario OUTPUT, @clave OUTPUT;
 
-    DECLARE cv CURSOR LOCAL FAST_FORWARD FOR SELECT SRV, ISNULL(ORIGEN, SRV) FROM @v ORDER BY ORDEN;
-    OPEN cv; FETCH NEXT FROM cv INTO @srv, @origen;
+    DECLARE cv CURSOR LOCAL FAST_FORWARD FOR SELECT SRV, ISNULL(ORIGEN, SRV), CREDENCIAL FROM @v ORDER BY ORDEN;
+    OPEN cv; FETCH NEXT FROM cv INTO @srv, @origen, @cred;
     WHILE @@FETCH_STATUS = 0
     BEGIN
+        SELECT @usuario = NULL, @clave = NULL;
+        IF @cred IS NOT NULL EXEC cfg.sp_credencial_leer @cred, @usuario OUTPUT, @clave OUTPUT;
         IF EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
             EXEC master.dbo.sp_dropserver @server = @srv, @droplogins = 'droplogins';
         EXEC master.dbo.sp_addlinkedserver @server = @srv, @srvproduct = N'', @provider = @proveedor, @datasrc = @origen;
@@ -89,8 +95,8 @@ BEGIN
             EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = @srv, @useself = 'FALSE', @locallogin = NULL, @rmtuser = @usuario, @rmtpassword = @clave;
         ELSE
             EXEC master.dbo.sp_addlinkedsrvlogin @rmtsrvname = @srv, @useself = 'TRUE', @locallogin = NULL;
-        PRINT CONCAT('Servidor vinculado ', @srv, ' listo (', @proveedor, ', ', IIF(@usuario IS NULL, 'cuenta de Windows de cada login', CONCAT('usuario ', @usuario)), ').');
-        FETCH NEXT FROM cv INTO @srv, @origen;
+        PRINT CONCAT('Servidor vinculado ', @srv, ' listo (', @proveedor, ', ', IIF(@usuario IS NULL, 'cuenta de Windows de cada login', CONCAT('usuario ', @usuario, ' de la credencial ', @cred)), ').');
+        FETCH NEXT FROM cv INTO @srv, @origen, @cred;
     END;
     CLOSE cv; DEALLOCATE cv;
 END;
