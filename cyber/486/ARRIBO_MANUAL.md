@@ -25,7 +25,6 @@ Diagrama: `docs/flujo/05_arribo_cyber.md` (y su imagen en `docs/flujo/img/`).
 | Fin del arribo y `CONFIRMACION_ASIG_486` | **Job** | Con correos y teléfonos OK, el gescar sin teléfono hecho y el SCBTEL arriba |
 | Scripts de la actualización (`ACT_*`) | **Job** | Al terminar la actualización |
 | Retiro en CYBER | **Job** | Al cerrar el retiro |
-| Copiar `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` | Asignaciones | A mano: el servidor no tiene acceso a esa carpeta |
 | Cuadre de pagos (solo lee y avisa) | **Job** | Hallazgo si a las 17:00 falta algún pago |
 
 **Cómo detecta que ya subieron los planos:** los saldos (SCBSDOS), con la validación que hace el equipo (`val.txt`): cada 30 minutos baja `select dmhostup, count(*) from rcvry.delqmst where dmacctg='1' and dmcompany='486' and dmstatus is null group by dmhostup` y, si las cuentas con `DMHOSTUP` del día son tantas como las del SCBSDOS (`ARRIBO_SDOS_MIN_PCT` = 100), da los saldos por subidos: escribe los gescar de nuevas, reasignadas y sin teléfono y corre la depuración de teléfonos; si lo que sube a CYBER cuadra con lo que mandamos, escribe el SCBTEL y corre la de correos. Los teléfonos (SCBTEL), con la foto que se toma al terminar la asignación (`ops.sp_arribo_base`, y con `DIFERENCIA` los nuevos): cuando ya están en `PHONE_G1` al menos el 95 % (`ARRIBO_MIN_PCT`), marca `ARRIBO SCBTEL` y manda la confirmación. Cada una corre una sola vez por corrida, y funciona aunque no haya cuentas nuevas.
@@ -91,7 +90,7 @@ Qué hace `JSP_CORREOS_486_BANBAJ`: inactiva (`HIAS`) lo que está en `ADDRESS` 
 
 **Blanqueo de status (día 1 al 10).** Automático después de la depuración de correos (`BLANQUEO_AUTOMATICO`): baja los status, ejecuta el blanqueo en CYBER y deja `BLANQUEA_486_<fecha>.csv` en la carpeta de la corrida. A mano: `EXEC ops.sp_blanqueo_automatico <ID>, @forzar = 1;`. Paso a paso: `EXEC ops.sp_bajar_cyber 'STATUS', @id_corrida = <ID>;`, volver a exportar, revisar el CSV y correr `cyber\BLANQUEO_STATUS.sql`. 
 
-**DAT para MIS.** En cada proceso sale `DAT486_<fecha>.csv` (CUENTA = 486-folio, CUENTA3 = crédito), con encabezado.
+**DAT para MIS.** Ya no se genera (dic-2026): en `Q:` no se escribe nada.
 
 ## Actualización (`ops.sp_actualizacion_486`)
 
@@ -113,16 +112,16 @@ Los pagos negativos no salen en `SCBPAG.TXT`: quedan en `ops.RECHAZO` (origen `P
 
 **Automático** (`sql/77_sp_retiro_automatico.sql`, parámetro `RETIRO_AUTOMATICO = 1`):
 - La asignación y la actualización aplican solas sus devoluciones, salvo que en algún segmento superen el 50 % de las cuentas que ese segmento tiene en el DAT (`RETIRO_TOPE_PCT_ASIG` y `RETIRO_TOPE_PCT_ACT`). En ese caso no se aplica nada, quedan en `ops.DEVOLUCION` y llega el correo de hallazgos al equipo de asignaciones con la tabla por segmento.
-- Después de aplicar, `ops.sp_retiro_cerrar` escribe los archivos de la corrida, arma el ZIP y manda el correo único de devolución. También ejecuta el retiro en CYBER (`cyber\RETIRO.sql`, `RETIRO_CYBER_AUTOMATICO`). La copia de `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` se hace a mano porque el servidor no tiene acceso (`RUTA_DEVOLUCION_CYBER` vacío).
+- Después de aplicar, `ops.sp_retiro_cerrar` escribe los archivos de la corrida, arma el ZIP y manda el correo único de devolución. También ejecuta el retiro en CYBER (`cyber\RETIRO.sql`, `RETIRO_CYBER_AUTOMATICO`). El ZIP queda en la carpeta de la corrida. Ya no se genera `MX_G1MCT_DVBJIG_*` para `Cyber_00`: AEM toma los retiros del día de `aem.RETIROS_HOY`.
 - El retiro por solicitud hace lo mismo al confirmarlo (`@confirmar = 1`).
 - El operador sube `SCBACTH_486.TXT` (gescar de retiro).
-- Si un paso falla, queda `ERROR` en la bitácora (`RETIRO ARCHIVOS`, `RETIRO CYBER`, `RETIRO DEVOL CYBER`), llega el correo de hallazgos y se repite con `EXEC ops.sp_retiro_cerrar <ID>;` (solo repite lo que no quedó OK; `@solo_mostrar = 1` muestra qué falta).
+- Si un paso falla, queda `ERROR` en la bitácora (`RETIRO ARCHIVOS`, `RETIRO CYBER`), llega el correo de hallazgos y se repite con `EXEC ops.sp_retiro_cerrar <ID>;` (solo repite lo que no quedó OK; `@solo_mostrar = 1` muestra qué falta).
 - Si el retiro quedó detenido por el tope y es correcto: `EXEC ops.sp_retiro <ID>; EXEC ops.sp_retiro_cerrar <ID>;`.
 
 
 | Archivo | Qué es |
 | --- | --- |
-| `MX_G1MCT_DVBJIG_<AAAAMMDD>_<HHMMSS>` | Devolución para CYBER, una CUENTA2 por línea |
+| `RETIROS_PAG_<CLIENTE>_<MMDDAAAA><HHMMSS>.zip` | ZIP con contraseña de los retiros, en la misma carpeta |
 | `SCBACTH_486.TXT` | Gescar de retiro, 119 posiciones (ges_retiro.prg) |
 | `RETIROS_486_<AAAAMMDD>.csv` | Folios retirados para operación |
 | `cyber\RETIRO.sql` | `dmstatus = 'R'` en `RCVRY.delqmst` |

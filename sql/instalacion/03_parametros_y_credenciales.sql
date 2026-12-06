@@ -19,7 +19,7 @@ DECLARE @oracle        NVARCHAR(400) = N'<<host:1521/servicio>>',          -- Or
 IF CONCAT(@oracle, @usuario_ora, @clave_ora, @clave_zip, @usuario_sql, @clave_sql) LIKE N'%<<%'
     THROW 50999, 'Faltan valores <<…>> por reemplazar en este script.', 1;
 
-/* La unidad Q: ya viene en la semilla como \\192.168.50.13\q (cfg.ARCHIVO.RUTA y RUTA_MIS) */
+/* La unidad Q: ya viene en la semilla como \\192.168.50.13\q (cfg.ARCHIVO.RUTA: solo se leen las bases; en Q: ya no se escribe nada) */
 UPDATE cfg.PARAMETRO SET VALOR = @oracle WHERE CLIENTE = '486' AND CLAVE = 'CYBER_ORACLE_ORIGEN';
 
 /* Credenciales (se cifran al guardarse) */
@@ -39,6 +39,6 @@ SELECT COUNT(*) AS RANGOS_PLAN_NUMERACION FROM cfg.PLAN_NUMERACION;   -- debe se
 EXEC cfg.sp_cyber_conectar;
 EXEC ops.sp_bajar_cyber 'STATUS', @solo_bajar = 1;          -- debe decir "STATUS: n registros bajados"
 
-SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE IN ('RUTA_MIS', 'CYBER_ORACLE_ORIGEN', 'RUTA_SALIDA', 'CARPETA_ZIP', 'RUTA_7ZIP');
+SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE IN ('CYBER_ORACLE_ORIGEN', 'RUTA_SALIDA', 'RUTA_7ZIP');
 SELECT DISTINCT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486';
 SELECT SISTEMA, USUARIO, CLAVE FROM cfg.CAPTURA_CREDENCIAL;

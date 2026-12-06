@@ -127,7 +127,7 @@ BEGIN
         ELSE
             EXEC ops.sp_log @id_corrida, 'ARRIBO BASE', 'AVISO', NULL, N'Sin servidor vinculado a CYBER: la foto se toma en la primera vuelta del arribo';
     END;
-    /* Retiro automático: archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución */
+    /* Retiro automático: archivos, ZIP y correo, y RETIRO en CYBER */
     /* Sin retiro: solo se escriben los archivos (EXPORTAR_AUTOMATICO); con retiro, sp_retiro_cerrar los escribe con el ZIP */
     IF @aplicar_retiro = 1 AND ISNULL(cfg.fn_param(@cliente, 'RETIRO_AUTOMATICO'), '0') = '1'
     BEGIN
@@ -197,7 +197,7 @@ BEGIN
         THROW;
     END CATCH;
 
-    /* Retiro automático: archivos, ZIP y correo, RETIRO en CYBER y copia de la devolución */
+    /* Retiro automático: archivos, ZIP y correo, y RETIRO en CYBER */
     /* Sin retiro: solo se escriben los archivos (EXPORTAR_AUTOMATICO); con retiro, sp_retiro_cerrar los escribe con el ZIP */
     IF @aplicar_retiro = 1 AND ISNULL(cfg.fn_param(@cliente, 'RETIRO_AUTOMATICO'), '0') = '1'
     BEGIN

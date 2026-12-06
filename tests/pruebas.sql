@@ -318,8 +318,8 @@ FROM (SELECT N'ASIG: Consumo importe con $, CP de 4 dígitos, homologación' AS 
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: histórico de bajas (retiro)' AS p, CAST(N'2' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM dat.HISTORIA_FOLIO WHERE ID_CORRIDA_BAJA = @id AND ESTATUS = 'B' AND DATOS_BAJA IS NOT NULL) AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'ASIG: archivo de devolución para CYBER (CUENTA2)' AS p, N'486-101,486-103' AS e,
-             (SELECT STRING_AGG(RTRIM(LINEA), ',') WITHIN GROUP (ORDER BY NUM) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DEVOL_CYBER') AS o) x;
+FROM (SELECT N'ASIG: ya no se genera la devolución para Cyber_00 (AEM la toma de AEM.RETIROS_HOY)' AS p, N'0' AS e,
+             CAST((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DEVOL_CYBER') AS NVARCHAR(10)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: script de retiro para CYBER' AS p, CAST(N'update RCVRY.delqmst set dmstatus=''R'' where dmacctg=''1'' and dmacct=''486-101'';' AS NVARCHAR(4000)) AS e, CAST((SELECT SENTENCIA FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'RETIRO' AND NUM = 1) AS NVARCHAR(4000)) AS o) x;
 
@@ -445,10 +445,10 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'RETIRO_A
 DECLARE @rc TABLE (PASO INT, QUE VARCHAR(30), DETALLE NVARCHAR(400), ESTADO VARCHAR(20));
 INSERT INTO @rc EXEC ops.sp_retiro_cerrar @id, @solo_mostrar = 1;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'RETIRO CERRAR: archivos+ZIP+correo, RETIRO en CYBER y copia de la devolución, pendientes' AS p,
-             N'RETIRO ARCHIVOS:PENDIENTE,RETIRO CYBER:PENDIENTE,RETIRO DEVOL CYBER:MANUAL|1' AS e,
+FROM (SELECT N'RETIRO CERRAR: archivos+ZIP+correo y RETIRO en CYBER pendientes (ya no hay copia de la devolución a Cyber_00)' AS p,
+             N'RETIRO ARCHIVOS:PENDIENTE,RETIRO CYBER:PENDIENTE|0' AS e,
              CONCAT((SELECT STRING_AGG(CONCAT(QUE, ':', ESTADO), ',') WITHIN GROUP (ORDER BY PASO) FROM @rc), '|',
-                    (SELECT COUNT(*) FROM @rc WHERE PASO = 3 AND DETALLE LIKE N'%\\192.168.50.1\Cyber_00\dev\%')) AS o) x;
+                    (SELECT COUNT(*) FROM @rc WHERE QUE = 'RETIRO DEVOL CYBER')) AS o) x;
 
 /* Correo de hallazgos: solo al equipo de asignaciones, con tabla armada y escapada */
 DECLARE @hz TABLE (PARA NVARCHAR(MAX), CC NVARCHAR(MAX), CCO NVARCHAR(MAX), ASUNTO NVARCHAR(255), CUERPO NVARCHAR(MAX), ADJ NVARCHAR(MAX));
@@ -464,12 +464,12 @@ FROM @hz;
 /* Aviso de archivos listos para arribar: a asignaciones, con los planos que se suben (no las remesas) y qué sigue */
 DELETE FROM @hz;
 INSERT INTO @hz EXEC ops.sp_aviso_archivos @id, @solo_prueba = 1;
-INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'AVISO ARCHIVOS: a asignaciones con carpeta, SCBSDOS/SCBTEL/gescar (sin remesas) y qué sigue',
+INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'AVISO ARCHIVOS: a asignaciones con carpeta, SCBSDOS/SCBTEL/gescar (sin remesas) y qué sigue; sin copia a Cyber_00',
        CASE WHEN PARA LIKE N'%asig.486.cdmx@sertec.com.mx%' AND ISNULL(PARA, N'') + ISNULL(CC, N'') + ISNULL(CCO, N'') NOT LIKE N'%aem.%'
                  AND ASUNTO LIKE N'Banbaj 486: archivos listos para arribar (ASIG, corrida%'
                  AND CUERPO LIKE N'%_corrida%' AND CUERPO LIKE N'%>SCBSDOS.TXT</td>%' AND CUERPO LIKE N'%>SCBTEL.TXT</td>%'
                  AND CUERPO LIKE N'%>SCBACTH_486.TXT</td>%' AND CUERPO NOT LIKE N'%sub[_]mst%'
-                 AND CUERPO LIKE N'%Subir el SCBSDOS%' AND CUERPO LIKE N'%No subir el SCBTEL antes%' AND CUERPO LIKE N'%Hubo retiro%' AND CUERPO LIKE N'%Copiar a mano el archivo MX[_]G1MCT[_]DVBJIG%' THEN 1 ELSE 0 END,
+                 AND CUERPO LIKE N'%Subir el SCBSDOS%' AND CUERPO LIKE N'%No subir el SCBTEL antes%' AND CUERPO LIKE N'%Hubo retiro%' AND CUERPO NOT LIKE N'%MX[_]G1MCT[_]DVBJIG%' AND CUERPO NOT LIKE N'%Cyber[_]00%' THEN 1 ELSE 0 END,
        LEFT(CONCAT(ASUNTO, ' | ', CUERPO), 4000)
 FROM @hz;
 
@@ -524,11 +524,11 @@ FROM (SELECT N'MAIL: banderas de CYBER (id_proc 416) al inicio y al final' AS p,
              CONCAT((SELECT SENTENCIA FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'MAIL_ACTIVA_BANDERA' AND NUM = 1), '|',
                     (SELECT SENTENCIA FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'MAIL_INACTIVA_BANDERA' AND NUM = 2)) AS o) x;
 
-/* DAT para MIS en CSV (resdat.PRG): CUENTA = 486-folio, campos entre comillas */
+/* El DAT para MIS (DAT486_<fecha>.csv) ya no se genera */
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'MIS: DAT en CSV con comillas' AS p, N'8|"100","486","' AS e,
-             CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_MIS_ASIG'), '|',
-                    (SELECT LEFT(LINEA, 13) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_MIS_ASIG' AND NUM = 1)) AS o) x;
+FROM (SELECT N'MIS: ya no se genera el DAT en CSV para MIS' AS p, N'0|0' AS e,
+             CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO LIKE 'DAT[_]MIS%'), '|',
+                    (SELECT COUNT(*) FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = '486' AND ARCHIVO LIKE 'DAT[_]MIS%')) AS o) x;
 
 /* Bases maestras completas (todas las columnas) */
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
@@ -725,11 +725,10 @@ BEGIN CATCH
 END CATCH;
 SET @id = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'RET');
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'RET: retira 2, rechaza 3, archivos de retiro y script de CYBER' AS p, N'OK|2|3|486-100003,486-100004|2|4|B,B' AS e,
+FROM (SELECT N'RET: retira 2, rechaza 3, archivos de retiro y script de CYBER' AS p, N'OK|2|3|2|4|B,B' AS e,
              CONCAT((SELECT ESTATUS FROM ops.CORRIDA WHERE ID_CORRIDA = @id), '|',
                     (SELECT COUNT(*) FROM dat.DAT_486), '|',
                     (SELECT COUNT(*) FROM ops.RECHAZO WHERE ID_CORRIDA = @id AND ORIGEN = 'RETIRO_SOLICITUD'), '|',
-                    (SELECT STRING_AGG(RTRIM(LINEA), ',') WITHIN GROUP (ORDER BY NUM) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DEVOL_CYBER'), '|',
                     (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'GESCAR_RETIRO'), '|',
                     (SELECT COUNT(*) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'RETIRO'), '|',
                     (SELECT STRING_AGG(ESTATUS, ',') FROM dat.HISTORIA_FOLIO WHERE ID_CORRIDA_BAJA = @id)) AS o) x;
@@ -1048,7 +1047,7 @@ INSERT INTO @p EXEC ops.sp_exportar_salidas @id_corrida = 2, @zip = 'RETIROS', @
 DECLARE @dir NVARCHAR(100) = N'C:\BANBAJ\486\SALIDA\20261102_corrida2\';
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'EXPORTAR: archivos de la asignación con nombre, carpeta y líneas' AS p,
-             N'8|7|4|1|2|7|1|1|9|1|1|windows-1252:CRLF' AS e,
+             N'8|7|4|1|2|7|0|1|0|1|1|windows-1252:CRLF' AS e,
              CONCAT((SELECT LINEAS FROM @p WHERE RUTA = @dir + N'SCBSDOS.TXT'), '|',
                     (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'SCBTEL.TXT'), '|',
                     (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'SCBACTH_486NU.TXT'), '|',
@@ -1057,15 +1056,16 @@ FROM (SELECT N'EXPORTAR: archivos de la asignación con nombre, carpeta y línea
                     (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'sub_mst.TXT'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA LIKE @dir + N'MX[_]G1MCT[_]DVBJIG[_]20261102[_]%'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'RETIROS_486_20261102.csv'), '|',
-                    (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'DAT486_20261102.csv' AND ENCABEZADO = 1), '|',
+                    (SELECT COUNT(*) FROM @p WHERE RUTA LIKE N'%DAT486[_]%'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'cyber\RETIRO.sql'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'cyber\TEL_ACTUALIZA.sql'), '|',
                     (SELECT STRING_AGG(CS, ',') FROM (SELECT DISTINCT CONCAT(CHARSET, ':', EOL) AS CS FROM @p WHERE TIPO <> 'ZIP') d)) AS o) x;
-INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'EXPORTAR: copia del DAT para MIS en \\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\',
-       CASE WHEN (SELECT COUNT(*) FROM @p WHERE TIPO = 'MIS' AND RUTA = N'\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\DAT486_20261102.csv' AND LINEAS = 9) = 1 THEN 1 ELSE 0 END,
-       (SELECT STRING_AGG(CONCAT(TIPO, ':', RUTA, ':', LINEAS), ' | ') FROM @p WHERE TIPO = 'MIS');
-INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'EXPORTAR: ZIP de retiros en C:\ con 7-Zip y la contraseña oculta',
-       CASE WHEN RUTA LIKE N'C:\RETIROS[_]PAG[_]486[_]%.zip' AND COMANDO LIKE N'""C:\Program Files\7-Zip\7z.exe" a -tzip -mem=ZipCrypto -p"********" -y "C:\RETIROS[_]PAG[_]486[_]%.zip" "'
+INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'EXPORTAR: todo (archivos, scripts y ZIP) queda en la carpeta de la corrida; nada en Q: ni en Cyber_00',
+       CASE WHEN COUNT(*) > 0 AND SUM(CASE WHEN RUTA LIKE REPLACE(@dir, N'_', N'[_]') + N'%' THEN 0 ELSE 1 END) = 0 THEN 1 ELSE 0 END,
+       (SELECT STRING_AGG(CONCAT(TIPO, ':', RUTA), ' | ') FROM @p WHERE RUTA NOT LIKE REPLACE(@dir, N'_', N'[_]') + N'%')
+FROM @p;
+INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'EXPORTAR: ZIP de retiros en la carpeta de la corrida con 7-Zip y la contraseña oculta',
+       CASE WHEN RUTA LIKE @dir + N'RETIROS[_]PAG[_]486[_]%.zip' AND COMANDO LIKE N'""C:\Program Files\7-Zip\7z.exe" a -tzip -mem=ZipCrypto -p"********" -y "' + @dir + N'RETIROS[_]PAG[_]486[_]%.zip" "'
                  + @dir + N'RETIROS_486_20261102.csv""' THEN 1 ELSE 0 END, CONCAT(RUTA, ' | ', COMANDO)
 FROM @p WHERE TIPO = 'ZIP';
 DELETE FROM @p;
@@ -1998,14 +1998,14 @@ END CATCH;
 SET @rs = CONCAT((SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA'), '|',
                  (SELECT CONCAT(PARA, ':', CASE WHEN CC IS NULL AND CCO IS NULL THEN 'SOLO' ELSE 'CON COPIA' END, ':', LEFT(ASUNTO, 8)) FROM #armado), '|',
                  @err, '|', (SELECT TOP (1) ESTATUS FROM ops.BITACORA WHERE ID_CORRIDA = @tc AND PASO = 'CYBER EJECUTA' ORDER BY ID DESC), '|',
-                 (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RUTA_MIS'));
-DECLARE @mis_antes NVARCHAR(400) = (SELECT VALOR FROM ops.PRUEBA_PARAM WHERE CLIENTE = '486' AND CLAVE = 'RUTA_MIS');
+                 (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RUTA_SALIDA'));
+DECLARE @mis_antes NVARCHAR(400) = (SELECT VALOR FROM ops.PRUEBA_PARAM WHERE CLIENTE = '486' AND CLAVE = 'RUTA_SALIDA');
 EXEC ops.sp_prueba_modo @activar = 0;
 SET @rs = CONCAT(@rs, '|', (SELECT STRING_AGG(CONCAT(CLAVE, '=', VALOR), ',') WITHIN GROUP (ORDER BY CLAVE) FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE IN ('CORREO_PRUEBA_PARA', 'CYBER_SOLO_LECTURA')), '|',
-                 CASE WHEN (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RUTA_MIS') = @mis_antes THEN 'MIS REPUESTA' ELSE 'MIS NO' END, '|',
+                 CASE WHEN (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RUTA_SALIDA') = @mis_antes THEN 'SALIDA REPUESTA' ELSE 'SALIDA NO' END, '|',
                  (SELECT COUNT(*) FROM ops.PRUEBA_PARAM));
 EXEC pru.sp_igual N'PRUEBA ENTORNO: modo prueba manda correos solo a la dirección de prueba, no escribe en CYBER y al apagarse repone todo',
-     N'1|prueba@ejemplo.com:SOLO:[PRUEBA]|0|AVISO|/tmp/prueba/|CORREO_PRUEBA_PARA=,CYBER_SOLO_LECTURA=0|MIS REPUESTA|0', @rs;
+     N'1|prueba@ejemplo.com:SOLO:[PRUEBA]|0|AVISO|/tmp/prueba/|CORREO_PRUEBA_PARA=,CYBER_SOLO_LECTURA=0|SALIDA REPUESTA|0', @rs;
 
 /* Cambio de llave de lo ya cargado: TDC con RIESGO pasa a la llave nueva; sin RIESGO se queda; las corridas de antes
    ya no se revierten */

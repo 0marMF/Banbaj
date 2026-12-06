@@ -8,7 +8,7 @@ date: "Noviembre 2026"
 
 Banbaj sustituye los programas de Visual FoxPro del cliente 486 (Banco Bajío). Recibe los archivos del banco, mantiene el DAT y el histórico de folios, y genera los archivos planos y los scripts que se arriban a CYBER. También manda los correos del proceso.
 
-**Proceso autónomo.** El job corre la actualización y la asignación, escribe los archivos, avisa a asignaciones y, en cuanto detecta que se subieron los planos, corre solo las depuraciones en CYBER. A mano quedan subir los planos de ancho fijo y copiar la devolución a `Cyber_00`; ver *Qué hace solo y qué se hace a mano*. Los diagramas de cada flujo están en *Flujo y diagramas Banbaj 486* (`docs/flujo/`).
+**Proceso autónomo.** El job corre la actualización y la asignación, escribe los archivos, avisa a asignaciones y, en cuanto detecta que se subieron los planos, corre solo las depuraciones en CYBER. A mano queda subir los planos de ancho fijo; ver *Qué hace solo y qué se hace a mano*. Los diagramas de cada flujo están en *Flujo y diagramas Banbaj 486* (`docs/flujo/`).
 
 En producción todo corre dentro de SQL Server: la carga de archivos, las reglas, la escritura de archivos, el ZIP de retiros, los correos y las consultas a CYBER. No hay Python ni otro lenguaje en la operación.
 
@@ -37,7 +37,6 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 |---|---|
 | Archivos planos (SCBSDOS, SCBTEL, SCBPAG, sub_mst, sub_mail, gescar, devolución) | Arribo manual a CYBER. Quedan en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` del servidor |
 | Scripts de Oracle (saldos, vencido, pago mínimo, PVS y REE, retiro, teléfonos, blanqueo) | Se corren en CYBER. Quedan en la subcarpeta `cyber\` de la corrida |
-| `DAT486_<fecha>.csv` | Copia del DAT para MIS |
 | ZIP de retiros con contraseña | Correo de devolución a Operación |
 | Correos | Operación, AEM y equipo de asignaciones |
 
@@ -100,7 +99,6 @@ Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RE
 | Blanqueo de status (días 1 a 10) | **Job** | `ops.sp_blanqueo_automatico` (`BLANQUEO_AUTOMATICO`) |
 | Fin del arribo y correo CONFIRMACION\_ASIG\_486 | **Job** | `ops.sp_confirmar_asignacion` (`CONFIRMACION_AUTOMATICA`) |
 | Cuadre de pagos contra CYBER (avisa si a las 17:00 falta alguno) | **Job** | `ops.sp_cuadre_automatico` (`CUADRE_AUTOMATICO`) |
-| Copiar `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` | Asignaciones | A mano: el servidor no tiene acceso a esa carpeta (`RUTA_DEVOLUCION_CYBER` vacío). El correo de archivos listos lo recuerda |
 | Atender el correo de hallazgos | Asignaciones | Trae qué pasó y el comando para resolverlo |
 
 En un día normal: llega ARCHIVOS\_LISTOS\_486 con el SCBSDOS → asignaciones lo sube → el job detecta los saldos y escribe los gescar de nuevas, reasignadas y sin teléfono (aviso), corre la depuración de teléfonos y, si cuadra, escribe el SCBTEL (aviso) y corre la de correos → asignaciones sube los gescar y el SCBTEL → el job detecta el SCBTEL y manda la confirmación. El SCBTEL va después de la depuración porque la depuración decide qué queda activo y el SCBTEL da de alta lo nuevo. El gescar sin teléfono sale de nuestro archivo de teléfonos: después de la depuración, lo activo en CYBER es eso.
@@ -216,7 +214,7 @@ El retiro por solicitud del banco entra con `ops.sp_retiro_solicitud` (lista de 
 Con `RETIRO_AUTOMATICO = 1`:
 
 1. **Decide** (`ops.sp_retiro_decidir`), justo después de detectar las devoluciones y con el DAT todavía como estaba: por segmento, compara las cuentas a retirar contra las que ese segmento tiene en el DAT. Si ninguno supera el tope (50 % en la asignación, `RETIRO_TOPE_PCT_ASIG`; 50 % en la actualización, `RETIRO_TOPE_PCT_ACT`), se aplica `ops.sp_retiro` dentro de la corrida. Si alguno lo supera, no se aplica nada y se manda el correo de hallazgos.
-2. **Cierra** (`ops.sp_retiro_cerrar`), con la corrida ya en OK: escribe los archivos, arma el ZIP y manda el correo único de devolución. También ejecuta el script `RETIRO` en CYBER (`dmstatus = 'R'`, `RETIRO_CYBER_AUTOMATICO`). La copia de `MX_G1MCT_DVBJIG_*` a `\\192.168.50.1\Cyber_00\dev\` es a mano mientras el servidor no tenga acceso (`RUTA_DEVOLUCION_CYBER` vacío). Cada paso queda en la bitácora y solo corre una vez; si uno falla, llega el correo de hallazgos y se repite a mano con el mismo procedimiento.
+2. **Cierra** (`ops.sp_retiro_cerrar`), con la corrida ya en OK: escribe los archivos, arma el ZIP y manda el correo único de devolución. También ejecuta el script `RETIRO` en CYBER (`dmstatus = 'R'`, `RETIRO_CYBER_AUTOMATICO`). Ya no se genera `MX_G1MCT_DVBJIG_*` para `Cyber_00`: AEM toma las cuentas retiradas del día de su vista `aem.RETIROS_HOY`. Cada paso queda en la bitácora y solo corre una vez; si uno falla, llega el correo de hallazgos y se repite a mano con el mismo procedimiento.
 
 El retiro por solicitud también se cierra solo al confirmarlo. Lo que ya se escribió en CYBER no se revierte con el retroceso.
 
@@ -227,7 +225,7 @@ El retiro por solicitud también se cierra solo al confirmarlo. Lo que ya se esc
 | Hallazgo | Cuándo |
 |---|---|
 | Retiro detenido: supera el tope | La devolución de un segmento supera el 50 % de sus cuentas en el DAT |
-| Retiro con pasos pendientes | Falló escribir los archivos o el ZIP o el correo, el retiro en CYBER o la copia de la devolución |
+| Retiro con pasos pendientes | Falló escribir los archivos o el ZIP o el correo o el retiro en CYBER |
 | Arribo de correos / teléfonos a CYBER con error | CYBER rechazó el arribo automático |
 | Vistas de usuarios sin actualizar / con avisos | Falló la bajada de CYBER (los usuarios se quedan con lo último que bajó), o el equipo pidió en `cfg.VISTA_COLUMNA` un campo que no existe |
 | Actualización en CYBER con error | Oracle rechazó un script `ACT_*` |
@@ -237,7 +235,7 @@ El retiro por solicitud también se cierra solo al confirmarlo. Lo que ya se esc
 
 El correo dice qué pasó, trae una tabla con el detalle (por ejemplo, cada segmento con sus cuentas, las que se iban a retirar y el porcentaje) y la instrucción exacta para resolverlo. El mismo hallazgo no se repite en la misma corrida y queda registrado en la bitácora (paso `HALLAZGO`).
 
-Al exportar con `@zip = 'RETIROS'` los archivos van en `C:\RETIROS_PAG_486_<fecha>.zip` con contraseña, y con `@enviar_zip = 1` sale el **correo único de devolución**: Operación con el ZIP y AEM en copia oculta sin el ZIP.
+Al exportar con `@zip = 'RETIROS'` los archivos van en `RETIROS_PAG_486_<fecha><hora>.zip`, con contraseña, en la misma carpeta de la corrida, y con `@enviar_zip = 1` sale el **correo único de devolución**: Operación con el ZIP y AEM en copia oculta sin el ZIP.
 
 # Teléfonos
 
@@ -307,9 +305,7 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
 | **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
 | **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** Copia del DAT para MIS | `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\DAT486_<aaaammdd>.csv` | `RUTA_MIS` |
-| **Salida.** ZIP de retiros con contraseña | `C:\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` | `CARPETA_ZIP` (contraseña: credencial `ZIP_RETIROS`) |
-| **Salida.** Devolución para CYBER (`MX_G1MCT_DVBJIG_<aaaammdd>_<hhmmss>`) | Se escribe en la carpeta de la corrida; se copia a `\\192.168.50.1\Cyber_00\dev\` (a mano mientras el parámetro esté vacío) | `RUTA_DEVOLUCION_CYBER` |
+| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
 | Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
 | Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
@@ -318,10 +314,10 @@ Archivos que deja cada proceso en la carpeta de su corrida:
 
 | Proceso | Archivos |
 |---|---|
-| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos), `DAT486_<aaaammdd>.csv` |
-| Actualización | `SCBPAG.TXT`, `DAT486_<aaaammdd>.csv` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
-| Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv`, `MX_G1MCT_DVBJIG_<aaaammdd>_<hhmmss>`, `DAT486_<aaaammdd>.csv` y el ZIP en `CARPETA_ZIP` |
-| Etiquetado | `SCBSDOS.TXT`, `DAT486_<aaaammdd>.csv` |
+| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) |
+| Actualización | `SCBPAG.TXT` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
+| Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv` y el ZIP `RETIROS_PAG_486_<mmddaaaahhmmss>.zip` |
+| Etiquetado | `SCBSDOS.TXT` |
 | Blanqueo de status | `BLANQUEA_486_<aaaammdd>.csv` |
 
 Para ver las rutas que tiene el servidor:
@@ -330,7 +326,7 @@ Para ver las rutas que tiene el servidor:
 USE [BNABAJ_486];
 SELECT CODIGO, PROCESO, RUTA, PATRON_NOMBRE, ACTIVO FROM cfg.ARCHIVO WHERE CLIENTE = '486' ORDER BY PROCESO, ORDEN;
 SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
-  AND CLAVE IN ('RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP', 'RUTA_DEVOLUCION_CYBER', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
+  AND CLAVE IN ('RUTA_SALIDA', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
 Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
@@ -359,7 +355,7 @@ C:\BANBAJ\486\SALIDA\
     ├── sub_mail.TXT
     ├── SCBACTH_486NU.TXT
     ├── SCBACTH_486REA.TXT
-    ├── DAT486_20261103.csv
+    ├── RETIROS_PAG_486_11032026093015.zip   (si hubo retiro)
     └── cyber\
         ├── TEL_BORRA.sql
         ├── TEL_ACTUALIZA.sql
@@ -390,10 +386,9 @@ Las salidas se definen en `cfg.SALIDA_ARCHIVO` (archivo, proceso, origen, nombre
 | ASIG | SCBACTH_486NU.TXT / SCBACTH_486REA.TXT | Gescar de nuevas y reasignadas |
 | ACT | SCBPAG.TXT | Arribo de pagos |
 | ACT | scripts ACT_SALDOS, ACT_VENCIDO, ACT_PAGMIN, ACT_PVS_REE | Saldos y PVS/REE en CYBER |
-| RETIRO | MX_G1MCT_DVBJIG_<fecha>_<hora> | Devolución para CYBER |
 | RETIRO | SCBACTH_486.TXT, RETIROS_486_<fecha>.csv | Gescar de retiro y folios retirados |
 | ETI | SCBSDOS.TXT | SCBSDOS de etiquetado |
-| Todos | DAT486_<fecha>.csv | Copia del DAT para MIS (también en `RUTA_MIS`) |
+| RETIRO | RETIROS_PAG_486_<fecha><hora>.zip | ZIP con contraseña de los retiros (en la misma carpeta) |
 
 # Correos
 
@@ -459,7 +454,7 @@ Se mandan con `mail.sp_enviar` usando plantillas de `mail.PLANTILLA` y listas de
 | `ops.sp_act_cyber` | Ejecutar en CYBER los scripts de la actualización (lo hace el job) |
 | `ops.sp_blanqueo_automatico` | Blanqueo de status (lo hace el job; `@forzar = 1` para repetir) |
 | `ops.sp_cuadre_automatico` | Cuadre de pagos contra CYBER (lo hace el job) |
-| `ops.sp_retiro_cerrar` | Archivos, ZIP y correo, retiro en CYBER y copia de la devolución; repite lo que falló |
+| `ops.sp_retiro_cerrar` | Archivos, ZIP y correo, y retiro en CYBER; repite lo que falló |
 | `mail.sp_hallazgo` | Correo de hallazgos al equipo de asignaciones |
 | `ops.sp_retiro_solicitud` | Retiro por solicitud del banco |
 | `ops.sp_exportar_salidas` | Escribir archivos y scripts; ZIP y correo de devolución |
@@ -480,9 +475,7 @@ Todos los que cambian datos tienen modo de revisión (`@confirmar = 0` o `@solo_
 
 | Parámetro | Valor | Qué controla |
 |---|---|---|
-| RUTA\_SALIDA | `C:\BANBAJ\486\SALIDA\` | Dónde se escriben archivos y scripts |
-| RUTA\_MIS | `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\` | Copia del DAT para MIS |
-| CARPETA\_ZIP | `C:\` | ZIP de retiros |
+| RUTA\_SALIDA | `C:\BANBAJ\486\SALIDA\` | Dónde se escribe todo: archivos, scripts y ZIP (carpeta de cada corrida) |
 | ASIG\_REQUIERE\_ACT | 1 | La asignación exige la actualización OK del día |
 | VALIDAR\_LAYOUT | 1 | Si falta cualquier campo del layout en un archivo, se detiene y se avisa |
 | VALIDAR\_DATOS | 1 | Revisa los datos con `cfg.VALIDACION_DATO`; si una regla supera su tolerancia, se detiene y se avisa |
@@ -500,9 +493,7 @@ Todos los que cambian datos tienen modo de revisión (`@confirmar = 0` o `@solo_
 | RETIRO\_TOPE\_PCT\_ASIG / \_ACT | 50 / 50 | Tope por segmento para aplicar el retiro solo |
 | EXPORTAR\_AUTOMATICO, AVISO\_ARCHIVOS, RETIRO\_AUTOMATICO, CUADRE\_AUTOMATICO | 1 | Archivos, aviso, retiro en el DAT y cuadre automáticos |
 | ARRIBO\_AUTOMATICO, ACT\_CYBER\_AUTOMATICO, RETIRO\_CYBER\_AUTOMATICO, BLANQUEO\_AUTOMATICO, CONFIRMACION\_AUTOMATICA | 1 | Depuraciones y escrituras en CYBER automáticas (0 = a mano) |
-| RUTA\_DEVOLUCION\_CYBER | (vacío) | Sin acceso a `Cyber_00`: la devolución se copia a mano |
 | CUADRE\_PAGOS\_HORA\_LIMITE | 17:00 | Hora a la que el cuadre avisa lo que no subió |
-| RUTA\_DEVOLUCION\_CYBER | `\\192.168.50.1\Cyber_00\dev\` | Copia de la devolución para CYBER |
 | CYBER\_REMESA\_TEL\_COLUMNAS / \_MAIL\_COLUMNAS | CUENTA,AREA,TELEFONO,TIPOTEL / CUENTA,CORREO | Columnas de las remesas en CYBER |
 | CYBER\_SENTENCIAS\_POR\_BLOQUE | 200 | Tamaño de cada bloque PL/SQL |
 

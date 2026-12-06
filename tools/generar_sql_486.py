@@ -90,12 +90,6 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_DES_PROD')
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_RIESGO')
     CREATE INDEX IX_DAT_486_RIESGO ON dat.DAT_486 (RIESGO, SEGMENTO2);
 GO
-/* Lo que resdat.PRG copiaba a Q:\\MIS\\SERTEC98\\CLIENTES\\486\\DAT: el DAT con CUENTA = '486-folio' y CUENTA3 = crédito */
-CREATE OR ALTER VIEW ops.v_DAT_486_MIS
-AS
-SELECT {vista}
-FROM dat.DAT_486 d;
-GO
 /* Copia del DAT por corrida (retroceso). Misma estructura + ID_CORRIDA_RESPALDO. */
 IF OBJECT_ID('ops.RESPALDO_DAT_486') IS NULL
 BEGIN
@@ -624,11 +618,10 @@ PARAMETROS = [
     ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo agrupa las cuentas activas del 486 por ella. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
     ("ARRIBO_SDOS_MIN_PCT", "100", "% de las cuentas del SCBSDOS que deben tener DMHOSTUP del día para dar por subidos los saldos (100 = que el número coincida)"),
     ("CYBER_COLUMNA_DOMICILIO", "DMADDR1", "Columna de RCVRY.DELQMST con el domicilio del SCBSDOS; el arribo automático la usa para saber si ya subió el SCBSDOS aunque no haya cuentas nuevas (vacío = no se compara)"),
-    ("RETIRO_AUTOMATICO", "1", "1 = las devoluciones de la asignación y la actualización se aplican solas si no superan el tope, y después se escriben los archivos, ZIP y correo, se ejecuta RETIRO en CYBER y se copia la devolución a RUTA_DEVOLUCION_CYBER; 0 = manual"),
+    ("RETIRO_AUTOMATICO", "1", "1 = las devoluciones de la asignación y la actualización se aplican solas si no superan el tope, y después se escriben los archivos, ZIP y correo, y se ejecuta RETIRO en CYBER; 0 = manual"),
     ("RETIRO_TOPE_PCT_ASIG", "50", "En la asignación, si la devolución de un segmento supera este % de sus cuentas en el DAT, el retiro queda manual y se manda HALLAZGO_486"),
     ("RETIRO_TOPE_PCT_ACT", "50", "En la actualización, si la devolución de un segmento supera este % de sus cuentas en el DAT, el retiro queda manual y se manda HALLAZGO_486"),
-    ("RETIRO_CYBER_AUTOMATICO", "1", "1 = el cierre del retiro también ejecuta RETIRO en CYBER; la copia de la devolución a Cyber_00 sigue a mano mientras RUTA_DEVOLUCION_CYBER esté vacío. 0 = RETIRO en CYBER a mano (EXEC ops.sp_retiro_cerrar <id>, @con_cyber = 1)"),
-    ("RUTA_DEVOLUCION_CYBER", "", "Carpeta donde CYBER toma el archivo de devolución MX_G1MCT_DVBJIG_* (\\\\192.168.50.1\\Cyber_00\\dev\\). Vacío (el servidor no tiene acceso a Cyber_00) = se copia a mano desde la carpeta de la corrida"),
+    ("RETIRO_CYBER_AUTOMATICO", "1", "1 = el cierre del retiro también ejecuta RETIRO en CYBER (la devolución la toma AEM de su vista AEM.RETIROS_HOY). 0 = RETIRO en CYBER a mano (EXEC ops.sp_retiro_cerrar <id>, @con_cyber = 1)"),
     ("AVISO_ARCHIVOS", "1", "1 = en cuanto se escriben los planos que se suben a CYBER se manda ARCHIVOS_LISTOS_486 al equipo de asignaciones (ops.sp_aviso_archivos)"),
     ("ARCHIVOS_ARRIBO", "SCBSDOS,SCBSDOS_ETI,SCBTEL,GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_RETIRO,SCBPAG", "Archivos planos que el equipo de asignaciones sube con el cargador de CYBER (van en el aviso de archivos listos)"),
     ("EXPORTAR_AUTOMATICO", "1", "1 = cada corrida escribe sus archivos y scripts al terminar OK (ops.sp_exportar_salidas); 0 = a mano"),
@@ -664,10 +657,8 @@ PARAMETROS = [
      "ETIQUETAS486.xlsx: nombre en el DAT de Operación = columna de nuestro DAT (ETIQUETA6 sale de la base maestra: REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO)"),
     ("CORREO_PRUEBA_PARA", "", "Pruebas de entorno: si tiene una dirección, todos los correos van solo ahí con [PRUEBA] en el asunto. Lo pone y lo quita ops.sp_prueba_modo; vacío en producción"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
-    ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de los archivos planos (se crea <AAAAMMDD>_corrida<ID>)"),
+    ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
     ("RETROCESO_AUTOMATICO", "1", "1 = si una corrida falla, el DAT, histórico, folios y base maestra regresan solos a como estaban (ops.sp_retroceso_automatico); 0 = se dejan para revisar a mano"),
-    ("RUTA_MIS", RUTA_Q + "\\MIS\\SERTEC98\\CLIENTES\\486\\", "ops.sp_exportar_salidas deja aquí también DAT486_<fecha>.csv (antes prog15.prg copiaba el DAT). Q: = \\\\192.168.50.13\\q"),
-    ("CARPETA_ZIP", "C:\\", "ops.sp_exportar_salidas: carpeta del ZIP de retiros (C:\\RETIROS_PAG_486_<fecha><hora>.zip, como saldos.prg)"),
     ("RUTA_7ZIP", "C:\\Program Files\\7-Zip\\7z.exe", "7-Zip instalado en el servidor de SQL Server (ZIP con contraseña de retiros)"),
     ("CYBER_LINKED_SERVER", "CYBER", "Servidor vinculado a Oracle (cfg.sp_cyber_conectar / ops.sp_bajar_cyber)"),
     ("CYBER_ORACLE_ORIGEN", "", "PENDIENTE: Oracle de CYBER como host:puerto/servicio (ej. 10.0.0.5:1521/servicio)"),
@@ -771,18 +762,10 @@ SALIDAS_ARCHIVO = [
      "BLANQUEA_486_{AAAAMMDD}.csv", "Cuentas a las que se blanquea el status (status.prg)"),
     ("SCBPAG", "ACT", 20, "dat.PAGO_ARRIBADO d WHERE d.CLIENTE = @cliente AND d.ID_CORRIDA = @id_corrida AND d.ORIGEN = 'CORRIDA'",
      "d.FE_PAG, d.ID", None, "SCBPAG.TXT", "Arribo de pagos (pagos.prg)"),
-    ("DEVOL_CYBER", "RETIRO", 10, BAJA_RETIRO, "d.CUENTA2", None, "MX_G1MCT_DVBJIG_{AAAAMMDD}_{HHMMSS}",
-     "Devolución para CYBER: una CUENTA2 por línea (prog15.prg, \\\\192.168.50.1\\Cyber_00\\dev)"),
     ("GESCAR_RETIRO", "RETIRO", 20, BAJA_RETIRO, "d.CUENTA2", None, "SCBACTH_486.TXT", "Gescar de retiro (ges_retiro.prg)"),
     ("RETIROS", "RETIRO", 30, BAJA_RETIRO, "d.FOLIO", ",", "RETIROS_486_{AAAAMMDD}.csv", "Folios retirados para operación"),
 ]
-# Copia del DAT para MIS (antes DBF en Q:\\MIS\\SERTEC98\\CLIENTES\\486\\DAT y B:\\asignaciones\\dats\\dat486)
-_MIS_ORIGEN = "ops.v_DAT_486_MIS d WHERE d.CLIENTE = @cliente"
-DAT_MIS_ARCHIVOS = [
-    (f"DAT_MIS_{p}", p if p != "RET" else "RETIRO", 90, _MIS_ORIGEN, "d.CUENTA", ",", "DAT486_{AAAAMMDD}.csv",
-     "DAT del 486 en CSV para MIS (resdat.PRG / prog15.prg)", 1, 1, 1)
-    for p in ("ASIG", "ACT", "RET", "ETI")
-]
+# La copia del DAT para MIS (DAT486_<fecha>.csv en Q:) ya no se genera (dic-2026)
 GESCAR = lambda comentario: [  # SCBACTH: 119 posiciones
     ("IDENTIFICA", 3, "CONSTANTE", "'200'"), ("GRUPO", 1, "CONSTANTE", "'1'"), ("CUENTA", 25, "TEXTO", "d.CUENTA2"),
     ("FECHA1", 8, "FECHA_MMDDAAAA", "@fecha"), ("BLANCO", 1, "CONSTANTE", "''"), ("HORA", 8, "TEXTO", "@hora"),
@@ -813,10 +796,9 @@ CAMPOS_SALIDA = {
         ("AGEN", 8, "CONSTANTE", "'SERTEC'"), ("FE_REG", 8, "FECHA_MMDDAAAA", "d.FE_REG"), ("TRAN", 15, "CONSTANTE", "'PAGO'"),
         ("MOREAL", 15, "IMPORTE", "d.IMPORTE"),
     ],
-    "DEVOL_CYBER": [("CUENTA2", 28, "TEXTO", "d.CUENTA2")],
     "RETIROS": [("FOLIO", 0, "TEXTO", "d.FOLIO"), ("CUENTA2", 0, "TEXTO", "d.CUENTA2"), ("MOTIVO", 0, "TEXTO", "d.MOTIVO_BAJA")],
 }
-ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GESCAR_REA": 119, "GESCAR_RETIRO": 119, "SCBPAG": 104, "DEVOL_CYBER": 28}
+ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GESCAR_REA": 119, "GESCAR_RETIRO": 119, "SCBPAG": 104}
 
 # ---------------------------------------------------------------- correo
 # Diseño de los correos: formato HTML que compartió el equipo (Documento1.txt de Banbaj_banc), con el buzón del 486
@@ -1122,21 +1104,10 @@ def sql_semilla(scb, dat):
                      f"VALUES ({cli}, {q(arch)}, {i}, {q(campo)}, {ancho_c}, {q(fmt)}, {q(expr)});")
     L.append("")
     L.append("/* Catálogo de archivos planos */")
-    for arch, proc, orden_a, origen, orden_l, sep, nombre, desc, *resto in SALIDAS_ARCHIVO + DAT_MIS_ARCHIVOS:
+    for arch, proc, orden_a, origen, orden_l, sep, nombre, desc, *resto in SALIDAS_ARCHIVO:
         activo, comillas, encabezado = (list(resto) + [1, 0, 0][len(resto):])[:3]
         L.append(f"INSERT INTO cfg.SALIDA_ARCHIVO (CLIENTE, ARCHIVO, PROCESO, ORDEN, ORIGEN, ORDEN_LINEAS, SEPARADOR, NOMBRE, DESCRIPCION, ACTIVO, COMILLAS, ENCABEZADO) "
                  f"VALUES ({cli}, {q(arch)}, {q(proc)}, {orden_a}, {q(origen)}, {q(orden_l)}, {q(sep)}, {q(nombre)}, {q(desc)}, {activo}, {comillas}, {encabezado});")
-    L.append("/* Copia del DAT para MIS en CSV (resdat.PRG): CUENTA = 486-folio, CUENTA3 = crédito */")
-    for i, (campo, t, n) in enumerate(dat, 1):
-        if t == "N":
-            fmt, expr = "IMPORTE", f"d.{campo}"
-        elif t == "D":
-            fmt, expr = "TEXTO", f"CONVERT(VARCHAR(10), d.{campo}, 103)"
-        else:
-            fmt, expr = "TEXTO", f"d.{campo}"
-        for arch, *_ in DAT_MIS_ARCHIVOS:
-            L.append(f"INSERT INTO cfg.SALIDA (CLIENTE, ARCHIVO, ORDEN, CAMPO, ANCHO, FORMATO, EXPRESION) "
-                     f"VALUES ({cli}, {q(arch)}, {i}, {q(campo)}, 0, {q(fmt)}, {q(expr)});")
     L.append("")
     L.append("/* Teléfonos de dueños del banco: nunca se arriban (telbnx.prg, REQ 2022-004456) */")
     for t in ("4777140350", "4777140308", "4777147689"):

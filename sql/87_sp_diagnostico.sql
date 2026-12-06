@@ -16,8 +16,9 @@ GO
      EXEC ops.sp_diagnostico @escribir = 0;    -- sin escribir nada en disco
      EXEC ops.sp_diagnostico @cyber = 0;       -- sin consultar CYBER (si el servidor vinculado tarda)
 
-   Con @escribir = 1 escribe _diagnostico_banbaj.txt en RUTA_SALIDA, RUTA_MIS y
-   CARPETA_ZIP, arma _diagnostico_banbaj.zip con 7-Zip y borra los tres al final.
+   Con @escribir = 1 escribe _diagnostico_banbaj.txt en RUTA_SALIDA (ahí quedan todos
+   los archivos y el ZIP de cada corrida), arma _diagnostico_banbaj.zip con 7-Zip y
+   borra los dos al final.
    No toca el DAT, no escribe en CYBER y no manda correos.
    ===================================================================== */
 /* Traduce un mensaje de error común a qué hacer (lo usa ops.sp_diagnostico) */
@@ -209,7 +210,7 @@ BEGIN
     DECLARE @carpetas TABLE (ORDEN INT IDENTITY(1,1), REVISION NVARCHAR(200), RUTA NVARCHAR(400), ESCRIBIR BIT);
     INSERT INTO @carpetas (REVISION, RUTA, ESCRIBIR)
     SELECT CONCAT(N'Carpeta de salida (', CLAVE, N')'), VALOR, 1 FROM cfg.PARAMETRO
-    WHERE CLIENTE = @cliente AND CLAVE IN ('RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP') AND NULLIF(VALOR, N'') IS NOT NULL;
+    WHERE CLIENTE = @cliente AND CLAVE = 'RUTA_SALIDA' AND NULLIF(VALOR, N'') IS NOT NULL;
     INSERT INTO @carpetas (REVISION, RUTA, ESCRIBIR)
     SELECT CONCAT(N'Carpeta de entrada de hoy (', STRING_AGG(CAST(CODIGO AS NVARCHAR(MAX)), N', '), N')'), R, 0
     FROM (SELECT DISTINCT CODIGO, cfg.fn_ruta(RUTA, CAST(GETDATE() AS DATE)) AS R FROM cfg.ARCHIVO WHERE CLIENTE = @cliente AND ACTIVO = 1) a
@@ -248,7 +249,7 @@ BEGIN
                     INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'OK', @ruta, NULL);
                 ELSE
                     INSERT INTO #r VALUES (N'Carpetas', CONCAT(@rev, N': crear carpeta y escribir'), 'FALLA', @ruta, N'El archivo no quedó escrito: en la carpeta, Propiedades > Seguridad (y Compartir si es de red), da Modificar a la cuenta del servicio de SQL Server.');
-                IF @rev NOT LIKE N'%CARPETA_ZIP%'          -- el de la carpeta del ZIP se usa abajo y se borra después
+                IF @rev NOT LIKE N'%RUTA_SALIDA%'          -- el de RUTA_SALIDA se usa abajo para el ZIP y se borra después
                 BEGIN
                     EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
                     IF @hr = 0 EXEC sp_OAMethod @fso, 'DeleteFile', NULL, @archivo;
@@ -266,7 +267,7 @@ BEGIN
 
     /* ---------------- 5. ZIP con 7-Zip ---------------- */
     DECLARE @siete NVARCHAR(400) = ISNULL(NULLIF(cfg.fn_param(@cliente, 'RUTA_7ZIP'), N''), N'C:\Program Files\7-Zip\7z.exe'),
-            @cz NVARCHAR(400) = NULLIF(cfg.fn_param(@cliente, 'CARPETA_ZIP'), N''), @zip NVARCHAR(400), @cmd NVARCHAR(4000);
+            @cz NVARCHAR(400) = NULLIF(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N''), @zip NVARCHAR(400), @cmd NVARCHAR(4000);
     DELETE FROM #fe;
     BEGIN TRY INSERT INTO #fe EXEC master.dbo.xp_fileexist @siete; END TRY BEGIN CATCH END CATCH;
     SET @x = (SELECT TOP (1) EXISTE FROM #fe);
@@ -284,11 +285,11 @@ BEGIN
             INSERT INTO #fe EXEC master.dbo.xp_fileexist @zip;
             SET @ok = IIF((SELECT TOP (1) EXISTE FROM #fe) = 1 AND EXISTS (SELECT 1 FROM @salida WHERE LINEA LIKE N'%Everything is Ok%'), 1, 0);
             SET @msg = (SELECT STRING_AGG(CAST(LINEA AS NVARCHAR(MAX)), N' ') FROM @salida WHERE LINEA LIKE N'%ERROR%' OR LINEA LIKE N'%denied%' OR LINEA LIKE N'%no se reconoce%' OR LINEA LIKE N'%not recognized%');
-            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', IIF(@ok = 1, 'OK', 'FALLA'), @zip,
-                                   IIF(@ok = 1, NULL, LEFT(CONCAT(N'7-Zip no terminó bien. ', NULLIF(ops.fn_diagnostico_ayuda(@msg), N''), N' Revisa que la cuenta del servicio tenga Modificar en CARPETA_ZIP. Salida: ', @msg), 2000)));
+            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en RUTA_SALIDA (como el de retiros)', IIF(@ok = 1, 'OK', 'FALLA'), @zip,
+                                   IIF(@ok = 1, NULL, LEFT(CONCAT(N'7-Zip no terminó bien. ', NULLIF(ops.fn_diagnostico_ayuda(@msg), N''), N' Revisa que la cuenta del servicio tenga Modificar en RUTA_SALIDA. Salida: ', @msg), 2000)));
         END TRY
         BEGIN CATCH
-            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP (como el de retiros)', 'FALLA', @zip, LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N''), N' · Error: ', ERROR_MESSAGE()), 2000));
+            INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en RUTA_SALIDA (como el de retiros)', 'FALLA', @zip, LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N''), N' · Error: ', ERROR_MESSAGE()), 2000));
         END CATCH;
         BEGIN TRY
             EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
@@ -303,7 +304,22 @@ BEGIN
         END CATCH;
     END
     ELSE IF @escribir = 1
-        INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en CARPETA_ZIP', 'AVISO', NULL, N'No se probó: falta 7-Zip, CARPETA_ZIP o xp_cmdshell (ver arriba).');
+    BEGIN
+        INSERT INTO #r VALUES (N'ZIP', N'Armar un ZIP con contraseña en RUTA_SALIDA', 'AVISO', NULL, N'No se probó: falta 7-Zip, RUTA_SALIDA o xp_cmdshell (ver arriba).');
+        IF @cz IS NOT NULL
+        BEGIN TRY
+            IF RIGHT(@cz, 1) <> N'\' SET @cz += N'\';
+            SET @archivo = @cz + N'_diagnostico_banbaj.txt';
+            EXEC @hr = sp_OACreate 'Scripting.FileSystemObject', @fso OUT;
+            IF @hr = 0
+            BEGIN
+                EXEC sp_OAMethod @fso, 'FileExists', @x OUT, @archivo;  IF @x = 1 EXEC sp_OAMethod @fso, 'DeleteFile', NULL, @archivo;
+                EXEC sp_OADestroy @fso;
+            END;
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+    END;
 
     /* ---------------- 6. Correo ---------------- */
     INSERT INTO #r

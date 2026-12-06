@@ -54,7 +54,7 @@ En el repo hay varios scripts con el mismo nombre porque cada programa los busca
 | `moraeti.prg` | Mora (tabla eti486) | **No se usa**: DMPHONE es la ETIQUETA1 recibida |
 | `blacklist_486.prg` | Lista negra de teléfonos con requerimiento | `cfg.sp_exclusion_cargar` (solo 10 dígitos) |
 | `respaldo2.prg` | Copia del DAT antes de cada proceso | `ops.sp_respaldo` (por corrida) |
-| `resdat.PRG` | Copia el DAT a `Q:\MIS` y `B:\asignaciones\dats` con CUENTA = 486-folio | `DAT486_<fecha>.csv` (vista `ops.v_DAT_486_MIS`) |
+| `resdat.PRG` | Copia el DAT a `Q:\MIS` y `B:\asignaciones\dats` con CUENTA = 486-folio | Ya no se genera (dic-2026) |
 | `mail.prg`, `correo_486.prg`, `correo.prg`, `correo_486noti.prg` | Avisos a Operación (manuales, al final) | `ops.sp_avisar` con las plantillas y listas de cada uno |
 | `mail_sdo_act_cons.prg`, `aem_alerta.prg` | Alertas automáticas | Plantillas `ALERTA_SDO_ACT_CONS_486` y `ALERTA_NUEVAS_486` con sus destinatarios |
 | `prog15.prg` (cambio) | El retiro por solicitud ahora acepta riesgo o folio (`retiro_val`) | `ops.sp_retiro_solicitud` (ya lo hacía) |

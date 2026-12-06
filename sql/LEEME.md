@@ -33,7 +33,7 @@ Para instalar en el servidor, migrar desde FoxPro y operar día a día, sigue el
 | `85_sp_pruebas_entorno.sql` | Pruebas de entorno: modo prueba, CYBER, correo, archivos, lectura y asignación de prueba (los llaman los scripts de `pruebas_entorno/`). Con `PRUEBAS_LIMPIAS = 1` no crea nada |
 | `90_semilla_486.sql` | Configuración del 486 (generada con `tools/generar_sql_486.py`) |
 
-En `instalacion/` (a mano, no van en el ciclo de `sql/`): `01` configuración del servidor, `02` job, `03` parámetros y credenciales, `04` accesos, `07_diagnostico.sql` (cuando quieras: resumen y consultas de detalle), y ya en producción `05_limpiar_migracion.sql` y `06_limpiar_pruebas.sql` (borran lo de la migración y lo de las pruebas de entorno; primero con `@confirmar = 0`).
+En `instalacion/` (a mano, no van en el ciclo de `sql/`): `01` configuración del servidor, `02` job, `03` parámetros y credenciales, `04` accesos, `07_diagnostico.sql` (cuando quieras: resumen y consultas de detalle), y ya en producción `05_limpiar_migracion.sql` y `06_limpiar_pruebas.sql` (borran lo de la migración y lo de las pruebas de entorno; primero con `@confirmar = 0`). Al actualizar desde una versión anterior a dic-2026, `08_limpiar_salidas_retiradas.sql` borra los parámetros y salidas que ya no se usan (`RUTA_MIS`, `CARPETA_ZIP`, `RUTA_DEVOLUCION_CYBER`, `DAT_MIS_*`, `DEVOL_CYBER`, `ops.v_DAT_486_MIS`).
 
 Con `sqlcmd` usar siempre `-I` (QUOTED_IDENTIFIER ON) y `-f 65001` (los scripts están en UTF-8; sin esto los acentos de la semilla se dañan). SSMS ya maneja ambos.
 
@@ -95,7 +95,7 @@ EXEC ops.sp_bajar_cyber 'PAGOS', @id_corrida = 130;
 -- Retiros por actualización: ZIP con contraseña y correo con el adjunto
 --   La contraseña se deposita una vez (acepta {MM} y {AAAA}):
 --   INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('ZIP_RETIROS', N'zip', N'<contraseña>');
-EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS', @enviar_zip = 1;   -- C:\RETIROS_PAG_486_<mmddaaaahhmmss>.zip
+EXEC ops.sp_exportar_salidas @id_corrida = 130, @zip = 'RETIROS', @enviar_zip = 1;   -- <RUTA_SALIDA>\<aaaammdd>_corrida130\RETIROS_PAG_486_<mmddaaaahhmmss>.zip
 
 -- Lista negra de teléfonos con requerimiento (solo 10 dígitos; los demás se cuentan y se omiten)
 EXEC cfg.sp_exclusion_cargar @tipo = 'TELEFONO', @archivo = N'D:\Banbaj\486\blacklist.csv', @req = 'REQ 2026-…', @solicita = N'…';
@@ -128,7 +128,7 @@ Requiere `Ole Automation Procedures` activado (y `xp_cmdshell` solo para el ZIP 
 | Blanqueo de status | `BLANQUEA_486_<fecha>.csv`, `cyber/BLANQUEO_STATUS.sql` |
 | Etiquetado / mora | `SCBSDOS.TXT` |
 | Actualización | `SCBPAG.TXT`, `cyber/ACT_SALDOS.sql`, `ACT_VENCIDO.sql`, `ACT_PAGMIN.sql`, `ACT_PVS_REE.sql` (PVS y REE) |
-| Retiro | `MX_G1MCT_DVBJIG_<fecha>_<hora>`, `SCBACTH_486.TXT`, `RETIROS_486_<fecha>.csv`, `cyber/RETIRO.sql` |
+| Retiro | `SCBACTH_486.TXT`, `RETIROS_PAG_486_<fecha><hora>.zip`, `RETIROS_486_<fecha>.csv`, `cyber/RETIRO.sql` |
 
 Un archivo nuevo o un cambio de layout se configura en `cfg.SALIDA_ARCHIVO` (origen, nombre, separador) y `cfg.SALIDA` (campos), sin tocar los procedimientos. Alternativa con bcp:
 

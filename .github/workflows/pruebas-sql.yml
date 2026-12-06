@@ -110,12 +110,19 @@ jobs:
           echo "ACCESOS: $ok de $tot OK" | tee -a resultado.txt
           [ "$ok" = "$tot" ]
 
-      - name: Limpieza de migración y pruebas (sql/instalacion/05 y 06)
+      - name: Limpieza de migración, pruebas y salidas retiradas (sql/instalacion/05, 06 y 08)
         if: always()
         run: |
           set -o pipefail
           s() { docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -d Banbaj -I -b -f 65001 -W -s " | " "$@" 2>&1 | tee -a resultado.txt; }
-          for f in 05_limpiar_migracion 06_limpiar_pruebas; do
+          # Simula un servidor anterior a dic-2026: parámetros, salidas y líneas que la 08 debe borrar
+          s -Q "SET NOCOUNT ON;
+            INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR) VALUES ('486', 'RUTA_MIS', N'ruta-vieja'), ('486', 'CARPETA_ZIP', N'ruta-vieja'), ('486', 'RUTA_DEVOLUCION_CYBER', N'');
+            INSERT INTO cfg.SALIDA_ARCHIVO (CLIENTE, ARCHIVO, PROCESO, NOMBRE) VALUES ('486', 'DEVOL_CYBER', 'RETIRO', N'MX_G1MCT_DVBJIG_{AAAAMMDD}_{HHMMSS}'), ('486', 'DAT_MIS_ASIG', 'ASIG', N'DAT486_{AAAAMMDD}.csv');
+            INSERT INTO cfg.SALIDA (CLIENTE, ARCHIVO, ORDEN, CAMPO, ANCHO) VALUES ('486', 'DEVOL_CYBER', 1, 'CUENTA2', 28), ('486', 'DAT_MIS_ASIG', 1, 'FOLIO', 0);
+            INSERT INTO ops.SALIDA_LINEA (ID_CORRIDA, ARCHIVO, NUM, LINEA) SELECT TOP (1) ID_CORRIDA, 'DEVOL_CYBER', 1, N'486-1' FROM ops.CORRIDA;
+            EXEC (N'CREATE OR ALTER VIEW ops.v_DAT_486_MIS AS SELECT d.FOLIO FROM dat.DAT_486 d;');"
+          for f in 05_limpiar_migracion 06_limpiar_pruebas 08_limpiar_salidas_retiradas; do
             sed "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" "sql/instalacion/$f.sql" > "/tmp/${f}_0.sql"
             sed "s/^DECLARE @confirmar \(BIT\| \)*= 0;/DECLARE @confirmar BIT = 1;/" "/tmp/${f}_0.sql" > "/tmp/${f}_1.sql"
             grep -q "^DECLARE @confirmar BIT = 1;" "/tmp/${f}_1.sql" || { echo "FALLA  $f: no se pudo poner @confirmar = 1" | tee -a resultado.txt; exit 1; }
@@ -138,6 +145,17 @@ jobs:
           esperado="0|0|2|0|MIGRACION_LIMPIA=1,PRUEBAS_LIMPIAS=1"
           if [ "$out" = "$esperado" ]; then echo "OK  LIMPIEZA: sin objetos de migración ni de pruebas; quedan sp_mig_leer y sp_mig_diagnostico" | tee -a resultado.txt
           else echo "FALLA  LIMPIEZA: esperado=[$esperado] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+          out=$(docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -d Banbaj -I -b -h -1 -W -Q "SET NOCOUNT ON;
+            SELECT CONCAT(
+              (SELECT COUNT(*) FROM cfg.PARAMETRO WHERE CLAVE IN ('RUTA_MIS','CARPETA_ZIP','RUTA_DEVOLUCION_CYBER')), '|',
+              (SELECT COUNT(*) FROM cfg.SALIDA_ARCHIVO WHERE ARCHIVO = 'DEVOL_CYBER' OR ARCHIVO LIKE 'DAT[_]MIS%'), '|',
+              (SELECT COUNT(*) FROM cfg.SALIDA WHERE ARCHIVO = 'DEVOL_CYBER' OR ARCHIVO LIKE 'DAT[_]MIS%'), '|',
+              (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'DEVOL_CYBER' OR ARCHIVO LIKE 'DAT[_]MIS%'), '|',
+              (SELECT COUNT(*) FROM sys.views WHERE name = 'v_DAT_486_MIS'), '|',
+              (SELECT COUNT(*) FROM cfg.SALIDA_ARCHIVO WHERE ARCHIVO = 'SCBSDOS'));" 2>&1 | tr -d '\r' | tail -1)
+          esperado="0|0|0|0|0|1"
+          if [ "$out" = "$esperado" ]; then echo "OK  LIMPIEZA SALIDAS: sin RUTA_MIS, CARPETA_ZIP, RUTA_DEVOLUCION_CYBER, DAT_MIS, DEVOL_CYBER ni v_DAT_486_MIS; las demás salidas siguen" | tee -a resultado.txt
+          else echo "FALLA  LIMPIEZA SALIDAS: esperado=[$esperado] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
 
       - name: Publicar resultado en la rama ci-resultados
         if: always()

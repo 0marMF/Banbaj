@@ -25,8 +25,9 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ETIQUETA
 - **Llave única por riesgo.** La llave del DAT y del histórico es el riesgo en todos los segmentos (en TDC, el ACC_NUM). La cuenta armada de TDC queda en `CTA_BANCO` y sigue yendo a CYBER (DMSSNUM, SCBPAG, etiquetas). Consumo e Hipotecario devuelven por riesgo.
 - **Validación de la entrada.** Antes de tocar el DAT se revisa el layout y los datos de cada archivo: importes, teléfonos, correos, catálogos, cuentas repetidas, riesgo repetido o con letras, archivo idéntico al de un día anterior, saldos que no cruzan con el DAT y volumen. Si algo no pasa, la corrida se detiene (CANCELADA) y llega `VALIDACION_ENTRADA_486`. Avisos sin parar: riesgo con otro RFC, cambio de segmento y pagos repetidos.
 - **Una asignación por segmento.** Si el otro segmento llega más tarde, el job corre otra asignación solo con él; el arribo sigue cada asignación del día.
-- **Proceso autónomo.** El job corre actualización y asignación, escribe los archivos, avisa al equipo de asignaciones y corre solo las depuraciones en CYBER cuando detecta que subieron los planos. A mano quedan subir los planos de ancho fijo y copiar la devolución a `Cyber_00`.
+- **Proceso autónomo.** El job corre actualización y asignación, escribe los archivos, avisa al equipo de asignaciones y corre solo las depuraciones en CYBER cuando detecta que subieron los planos. A mano queda subir los planos de ancho fijo.
 - **Teléfonos.** Con `TEL_DEPURACION = ACTUAL` la remesa completa va a CYBER. Con `DIFERENCIA`, Banbaj compara una foto de `PHONE` con nuestro archivo y a CYBER solo sube lo que cambia. Solo van los teléfonos cuya lada y longitud están en `cfg.PHNVAL`, la copia de PHNVAL de CYBER que se renueva sola el día 1 de cada mes.
+- **Salidas solo en la carpeta de la corrida (dic-2026).** Todo lo que genera Banbaj queda en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`, incluido el ZIP de retiros. Ya no se escribe en `Q:` (el DAT para MIS `DAT486_<fecha>.csv` ya no se genera) ni en `\\192.168.50.1\Cyber_00` (ya no se genera `MX_G1MCT_DVBJIG_*`: AEM toma los retiros del día de `aem.RETIROS_HOY`). Los scripts de CYBER siguen igual. Al actualizar desde una versión anterior, corre una vez `sql/instalacion/08_limpiar_salidas_retiradas.sql` (paso 2).
 - **Usuarios AEM y MIS.** Consultan directo su esquema en SQL Server, cada uno con su login. No reciben archivos.
 
 ## Rutas de entrada y salida
@@ -41,9 +42,7 @@ Las rutas `C:\` son del **servidor de SQL Server**, no de la PC de quien ejecuta
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
 | **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
 | **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** Copia del DAT para MIS | `\\192.168.50.13\q\MIS\SERTEC98\CLIENTES\486\DAT486_<aaaammdd>.csv` | `RUTA_MIS` |
-| **Salida.** ZIP de retiros con contraseña | `C:\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` | `CARPETA_ZIP` (contraseña: credencial `ZIP_RETIROS`) |
-| **Salida.** Devolución para CYBER (`MX_G1MCT_DVBJIG_<aaaammdd>_<hhmmss>`) | Se escribe en la carpeta de la corrida; se copia a `\\192.168.50.1\Cyber_00\dev\` a mano mientras el parámetro esté vacío | `RUTA_DEVOLUCION_CYBER` |
+| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
 | Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
 | Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
@@ -52,10 +51,10 @@ Archivos que deja cada proceso en la carpeta de su corrida:
 
 | Proceso | Archivos |
 |---|---|
-| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos), `DAT486_<aaaammdd>.csv` |
-| Actualización | `SCBPAG.TXT`, `DAT486_<aaaammdd>.csv` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
-| Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv`, `MX_G1MCT_DVBJIG_<aaaammdd>_<hhmmss>`, `DAT486_<aaaammdd>.csv` y el ZIP en `CARPETA_ZIP` |
-| Etiquetado | `SCBSDOS.TXT`, `DAT486_<aaaammdd>.csv` |
+| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) |
+| Actualización | `SCBPAG.TXT` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
+| Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv` y el ZIP `RETIROS_PAG_486_<mmddaaaahhmmss>.zip` |
+| Etiquetado | `SCBSDOS.TXT` |
 | Blanqueo de status | `BLANQUEA_486_<aaaammdd>.csv` |
 
 Para ver las rutas que tiene el servidor:
@@ -64,7 +63,7 @@ Para ver las rutas que tiene el servidor:
 USE [BNABAJ_486];
 SELECT CODIGO, PROCESO, RUTA, PATRON_NOMBRE, ACTIVO FROM cfg.ARCHIVO WHERE CLIENTE = '486' ORDER BY PROCESO, ORDEN;
 SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
-  AND CLAVE IN ('RUTA_SALIDA', 'RUTA_MIS', 'CARPETA_ZIP', 'RUTA_DEVOLUCION_CYBER', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
+  AND CLAVE IN ('RUTA_SALIDA', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
 ## Revisión pendiente: teléfonos de CYBER
@@ -146,6 +145,8 @@ SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'CYBER_HOSTUP_
 SELECT CASE WHEN OBJECT_DEFINITION(OBJECT_ID('ops.sp_arribo_bajar')) LIKE '%CYBER_HOSTUP%' THEN 'nuevo' ELSE 'VIEJO' END AS SP_ARRIBO_BAJAR;
 ```
 
+**Si vienes de una versión anterior a dic-2026:** corre `sql/instalacion/08_limpiar_salidas_retiradas.sql`, primero con `@confirmar = 0` (muestra lo que borraría) y luego con `@confirmar = 1`. Borra los parámetros `RUTA_MIS`, `CARPETA_ZIP` y `RUTA_DEVOLUCION_CYBER`, las salidas `DAT_MIS_*` y `DEVOL_CYBER` con sus líneas de corridas pasadas, y la vista `ops.v_DAT_486_MIS`. Con `@borrar_zips_c = 1` también borra los ZIP viejos `C:\RETIROS_PAG_486_*.zip` (si no, bórralos a mano: traen datos de clientes). No toca el DAT, la bitácora ni la carpeta de MIS en `Q:`. Si ya no hay nada que borrar, no hace nada.
+
 ### 3. Reponer tus parámetros
 
 Revisa qué valores tuyos cambió la semilla:
@@ -161,8 +162,9 @@ ORDER BY a.CLAVE;
 
 - Repón siempre `CYBER_ORACLE_ORIGEN`, con puerto y servicio: `192.168.90.10:1521/NOMBRE_SERVICIO` (sale del `tnsnames.ora` de la PC donde corre sqlldr, o te lo da el DBA con `lsnrctl status`).
 - Repón también cualquier otro parámetro que hayas ajustado a mano, como rutas o tu correo de prueba.
+- `RUTA_MIS`, `CARPETA_ZIP` y `RUTA_DEVOLUCION_CYBER` ya no existen (la semilla no los crea): no los vuelvas a insertar. El ZIP queda en la carpeta de la corrida, dentro de `RUTA_SALIDA`.
 - **No** repongas `CYBER_PROC_CORREOS` ni `CYBER_PROC_TELEFONOS`: ahora apuntan a los stores nuevos de Banbaj (`RCVRY.JSP_CORREOS_486_BANBAJ`, `RCVRY.JSP_TEL_REMESA_486_BANBAJ`); los de producción no se tocan.
-- **No** repongas `ARRIBO_AUTOMATICO`, `ACT_CYBER_AUTOMATICO`, `RETIRO_CYBER_AUTOMATICO`, `BLANQUEO_AUTOMATICO`, `CONFIRMACION_AUTOMATICA` ni `RUTA_DEVOLUCION_CYBER`: sus valores de la semilla (1, 1, 1, 1, 1 y vacío) son el proceso autónomo.
+- **No** repongas `ARRIBO_AUTOMATICO`, `ACT_CYBER_AUTOMATICO`, `RETIRO_CYBER_AUTOMATICO`, `BLANQUEO_AUTOMATICO` ni `CONFIRMACION_AUTOMATICA`: sus valores de la semilla (1, 1, 1, 1 y 1) son el proceso autónomo.
 - `VALIDAR_LAYOUT` y `VALIDAR_DATOS` vienen en 1. No escriben en CYBER, solo detienen y avisan al equipo de asignaciones, así que conviene dejarlos prendidos también durante el paralelo.
 - Lo que cambies en `cfg.ARCHIVO` (carpeta, nombre), en `cfg.ARCHIVO_COLUMNA` (encabezados), en los catálogos y en las reglas de datos se conserva cuando vuelvas a correr la semilla. Si habías cambiado la carpeta de entrada de algún archivo, vuelve a dejar la de fábrica: `\\192.168.50.13\q\CYBER\C_486\{AAAA}\{MES}\{DD}\`.
 
@@ -321,7 +323,7 @@ USE [BNABAJ_486];
 SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
  AND CLAVE IN ('CYBER_ORACLE_ORIGEN', 'CYBER_HOSTUP_EXPR', 'ARRIBO_SDOS_MIN_PCT', 'ARRIBO_AUTOMATICO', 'ACT_CYBER_AUTOMATICO',
                'RETIRO_AUTOMATICO', 'RETIRO_CYBER_AUTOMATICO', 'BLANQUEO_AUTOMATICO', 'CONFIRMACION_AUTOMATICA',
-               'CUADRE_AUTOMATICO', 'EXPORTAR_AUTOMATICO', 'AVISO_ARCHIVOS', 'RUTA_DEVOLUCION_CYBER',
+               'CUADRE_AUTOMATICO', 'EXPORTAR_AUTOMATICO', 'AVISO_ARCHIVOS',
                'VALIDAR_LAYOUT', 'VALIDAR_DATOS', 'ETIQUETA6_BLANQUEO', 'LLAVE_RIESGO_MIGRADA', 'TEL_DEPURACION')
  ORDER BY CLAVE;
 SELECT PROCESO, CODIGO, PATRON_NOMBRE, NUM_COLUMNAS FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND ACTIVO = 1 ORDER BY PROCESO, ORDEN;   -- ACT en .txt, ASIG en .csv; TDC 100 y Consumo 115
@@ -359,7 +361,7 @@ Cuando todo cuadre, borra el respaldo de parámetros: `DROP TABLE dbo.PARAMETRO_
 
 ### 10. Limpieza (cuando ya estés en producción)
 
-Dos scripts de `sql/instalacion/`, se corren una vez y a mano. Cada uno viene con `@confirmar = 0` (solo muestra lo que borraría): se revisa la lista, se cambia a `1` y se corre otra vez.
+Dos scripts de `sql/instalacion/`, se corren una vez y a mano (el `08_limpiar_salidas_retiradas.sql` va en el paso 2, al actualizar). Cada uno viene con `@confirmar = 0` (solo muestra lo que borraría): se revisa la lista, se cambia a `1` y se corre otra vez.
 
 - `05_limpiar_migracion.sql`: borra `ops.sp_migrar_486`, `ops.sp_llave_riesgo_migrar`, `ops.fn_mig_faltan` y las tablas y vistas de paso `stg.MIG_*`. No borra `ops.sp_mig_leer` ni `ops.sp_mig_diagnostico` (`sql/18_sp_lectura_csv.sql`), que siguen usando las cargas de exclusiones. No toca el DAT, el histórico, los pagos, las etiquetas ni las exclusiones.
 - `06_limpiar_pruebas.sql`: borra los `ops.sp_prueba_*`, `ops.PRUEBA_PARAM`, `ops.PRUEBA_CORRIDA` y las corridas de lectura de prueba (`PROCESO = 'PRUEBA'`) con lo que dejaron. No borra las corridas ACT y ASIG del paso 7 de las pruebas: quedan en la bitácora como REVERTIDA. Los parámetros `CORREO_PRUEBA_PARA` y `CYBER_SOLO_LECTURA` se quedan (vacío y 0).
