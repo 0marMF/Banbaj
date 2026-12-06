@@ -141,12 +141,15 @@ Crea el job **Banbaj 486 diario** en el Agente de SQL Server. Corre un solo paso
 
 ### 3. Rutas, Oracle y credenciales (`03_parametros_y_credenciales.sql`)
 
-1. Copiar el script fuera del repo y reemplazar los cuatro valores `<<…>>`:
+1. Copiar el script fuera del repo y reemplazar los valores `<<…>>`:
    - origen de Oracle de CYBER (`host:1521/servicio`)
    - usuario y contraseña de Oracle
    - contraseña del ZIP; acepta `{MM}` y `{AAAA}` para el mes y el año
+   - usuario y contraseña de SQL Server del **192.168.50.53** (quejas), credencial `CYBER_SQL`
+   - usuario y contraseña de SQL Server del **192.168.50.51** (plan de numeración), credencial `PNM_SQL`. Son distintos a los del 50.53; si se dejan vacíos, el vínculo del 50.51 usa los del 50.53
 2. Correrlo (ya trae `USE [BNABAJ_486];`). Hace lo siguiente:
    - Guarda las credenciales cifradas.
+   - Crea los servidores vinculados `[192.168.50.53]` y `[192.168.50.51]`, cada uno con su credencial, y prueba los dos.
    - Crea el servidor vinculado `[CYBER]` y prueba una bajada de STATUS.
 3. Borrar la copia editada. Nunca se sube al repo.
 
@@ -820,7 +823,7 @@ Cada renglón en AVISO o FALLA trae en `QUE_HACER` el comando o los pasos para c
 | ORA-00942 / ORA-01031 | Falta permiso o la tabla o el store no existe | GRANT del DBA (ver *Permisos en CYBER para el arribo automático*) |
 | Proveedor de Oracle (OraOLEDB) | Falta el cliente de Oracle o *Permitir en proceso* | Ver *Proveedor de Oracle* |
 | Proveedor no registrado (MSOLEDBSQL) | El servidor no tiene ese proveedor | `TELBAJ_PROVEEDOR` = `SQLNCLI11` (o instalar MSOLEDBSQL) y `EXEC cfg.sp_telbaj_conectar;` |
-| Login failed en 192.168.50.53 | El SQL Server de CYBER rechaza el usuario | Capturar `CYBER_SQL` o dar acceso a la cuenta del servicio; `EXEC cfg.sp_telbaj_conectar;` |
+| Login failed en 192.168.50.53 o 192.168.50.51 | Ese SQL Server rechaza el usuario | Cada uno tiene su credencial: `CYBER_SQL` para el 50.53 y `PNM_SQL` para el 50.51. Capturar la del servidor que falló y correr `EXEC cfg.sp_telbaj_conectar;` |
 | Error de red con 192.168.50.53 o 192.168.50.51 | No se llega al puerto 1433 | `TELBAJ_ORIGEN` / `PNM_ORIGEN` y firewall |
 | Cannot resolve the collation conflict | Versión vieja de la lectura de quejas | Volver a correr `sql/45_sp_telefonos.sql` |
 | No se pudo escribir en una carpeta (permiso denegado) | La cuenta del servicio no tiene permiso | Propiedades → Seguridad (y Compartir) → Modificar para la cuenta del renglón *Cuenta del servicio* |

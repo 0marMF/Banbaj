@@ -198,10 +198,13 @@ SELECT FECHA, CUENTAS FROM stg.CYBER_HOSTUP ORDER BY FECHA DESC;   -- lo mismo q
 
 **SQL Server de CYBER (192.168.50.53 y 192.168.50.51).** En la 50.53 están las quejas de teléfonos (telbaj, telbaj1, TENOVA1), igual que en `G4_025_TELEFONOS`; en la 50.51, el plan de numeración (`PNM_TABLA`). El script 03 crea los dos servidores vinculados con `EXEC cfg.sp_telbaj_conectar;` y llena `cfg.PLAN_NUMERACION`. En el script pon el usuario y la contraseña de SQL Server de CYBER (se guardan como credencial `CYBER_SQL`), o déjalos vacíos para entrar con la cuenta de Windows del servicio de SQL Server. Para hacerlo sin el script:
 
+Cada servidor tiene su propia credencial porque sus usuarios y contraseñas son distintos: `CYBER_SQL` para el 50.53 y `PNM_SQL` para el 50.51. Si no capturas `PNM_SQL`, el vínculo del 50.51 usa `CYBER_SQL`. Después de capturar o cambiar cualquiera de las dos, corre `EXEC cfg.sp_telbaj_conectar;` para recrear los vínculos.
+
 ```sql
 USE [BNABAJ_486];
-INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', N'usuario', N'contraseña');   -- opcional
-EXEC cfg.sp_telbaj_conectar;                                   -- crea [192.168.50.53] (quejas) y [192.168.50.51] (plan)
+INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', N'usuario 50.53', N'contraseña 50.53');   -- quejas
+INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('PNM_SQL', N'usuario 50.51', N'contraseña 50.51');      -- plan de numeración
+EXEC cfg.sp_telbaj_conectar;                                   -- crea [192.168.50.53] con CYBER_SQL y [192.168.50.51] con PNM_SQL
 EXEC ops.sp_telefonos_refrescar_cyber;                         -- quejas y plan de numeración (mensajes en pantalla)
 SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;            -- debe ser > 0
 ```

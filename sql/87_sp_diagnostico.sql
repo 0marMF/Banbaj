@@ -51,7 +51,7 @@ BEGIN
         WHEN @e LIKE N'%MSOLEDBSQL%' OR @e LIKE N'%SQLNCLI%' OR @e LIKE N'%not registered%' OR @e LIKE N'%no está registrado%'
             THEN N'El proveedor del servidor vinculado no está instalado: pon UPDATE cfg.PARAMETRO SET VALOR = N''SQLNCLI11'' WHERE CLIENTE = ''486'' AND CLAVE = ''TELBAJ_PROVEEDOR''; (o instala MSOLEDBSQL) y corre EXEC cfg.sp_telbaj_conectar;'
         WHEN @e LIKE N'%Login failed%' OR @e LIKE N'%Error de inicio de sesión%' OR @e LIKE N'%inicio de sesión%'
-            THEN N'El SQL Server de CYBER rechazó el usuario: captura la credencial CYBER_SQL (usuario de SQL Server con SELECT en telbaj, telbaj1, TENOVA1 y CAT_PNM) o da acceso a la cuenta del servicio, y corre EXEC cfg.sp_telbaj_conectar;'
+            THEN N'El SQL Server rechazó el usuario: cada servidor tiene su credencial, CYBER_SQL para el 50.53 (SELECT en telbaj, telbaj1 y TENOVA1) y PNM_SQL para el 50.51 (SELECT en el plan de numeración). Captúrala con su usuario y contraseña y corre EXEC cfg.sp_telbaj_conectar;'
         WHEN @e LIKE N'%network-related%' OR @e LIKE N'%relacionado con la red%' OR @e LIKE N'%Named Pipes%' OR @e LIKE N'%TCP Provider%'
           OR @e LIKE N'%Proveedor TCP%' OR @e LIKE N'%timeout%' OR @e LIKE N'%tiempo de espera%'
             THEN N'No se llega al SQL Server de CYBER: revisa la dirección (TELBAJ_ORIGEN o el nombre del vínculo) y que el firewall deje pasar al puerto 1433.'
@@ -121,7 +121,8 @@ BEGIN
            IIF(c.SISTEMA IS NULL, CONCAT(N'INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES (''', s.SISTEMA, N''', N''usuario'', N''contraseña'');', s.SIN), NULL)
     FROM (VALUES ('CYBER_ORACLE', N' (Oracle de CYBER)', 1, N' Después: EXEC cfg.sp_cyber_conectar;'),
                  ('ZIP_RETIROS', N' (contraseña del ZIP de retiros)', 1, N' El usuario puede ser zip; la contraseña acepta {MM} y {AAAA} (ej. *Bajio{MM}{AAAA}).'),
-                 ('CYBER_SQL', N' (SQL Server de CYBER, opcional)', 0, N' Sin ella el vínculo entra con la cuenta de Windows del servicio. Después: EXEC cfg.sp_telbaj_conectar;')) s(SISTEMA, NOTA, OBLIGATORIA, SIN)
+                 ('CYBER_SQL', N' (SQL Server 192.168.50.53, quejas; opcional)', 0, N' Sin ella el vínculo entra con la cuenta de Windows del servicio. Después: EXEC cfg.sp_telbaj_conectar;'),
+                 ('PNM_SQL', N' (SQL Server 192.168.50.51, plan de numeración; opcional)', 0, N' Usuario y contraseña del 50.51 (son distintos a los del 50.53). Sin ella el vínculo del plan usa CYBER_SQL. Después: EXEC cfg.sp_telbaj_conectar;')) s(SISTEMA, NOTA, OBLIGATORIA, SIN)
     LEFT JOIN cfg.CREDENCIAL c ON c.SISTEMA = s.SISTEMA;
     DECLARE @u NVARCHAR(128), @k NVARCHAR(256);
     BEGIN TRY
@@ -222,7 +223,7 @@ BEGIN
                 SET @err = CONCAT(N'Msg ', ERROR_NUMBER(), N', Nivel ', ERROR_SEVERITY(), N', Estado ', ERROR_STATE(), N', Procedimiento ', ISNULL(ERROR_PROCEDURE(), N'-'), N', Línea ', ERROR_LINE(), N': ', ERROR_MESSAGE());
                 INSERT INTO #r VALUES (N'Conexiones', @sr, 'FALLA', NULL,
                                        LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N'') + N' · ', NULLIF(@sque, N'') + N' · ',
-                                                   N'Revisa TELBAJ_PROVEEDOR, el origen y la credencial CYBER_SQL; luego EXEC cfg.sp_telbaj_conectar; · Error: ', ERROR_MESSAGE()), 2000));
+                                                   N'Revisa TELBAJ_PROVEEDOR, el origen y la credencial (CYBER_SQL para el 50.53, PNM_SQL para el 50.51); luego EXEC cfg.sp_telbaj_conectar; · Error: ', ERROR_MESSAGE()), 2000));
                 INSERT INTO #e VALUES (SCOPE_IDENTITY(), CONCAT(@err, N' · Contexto: servidor vinculado ', QUOTENAME(@ss), N' (', @sp, N'), consulta: ', ISNULL(@sq, N'(sin consulta)'),
                                                         N' · La pestaña Mensajes de SSMS puede traer también el mensaje del proveedor: cópialo junto con esto.'));
             END CATCH;

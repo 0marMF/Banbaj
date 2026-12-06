@@ -1177,6 +1177,21 @@ SET @o = CONCAT((SELECT STRING_AGG(CONCAT(name, '|', provider, '|', data_source,
                  FROM sys.servers WHERE name IN ('PRU_TELBAJ', 'PRU_PNM')), NULLIF(CONCAT(' (', @err, ')'), ' ()'));
 EXEC pru.sp_igual N'TEL CYBER: cfg.sp_telbaj_conectar crea los vínculos de quejas y de plan (proveedor, origen, rpc out)',
      N'PRU_PNM|MSOLEDBSQL|localhost|1,PRU_TELBAJ|MSOLEDBSQL|localhost|1', @o;
+/* Cada servidor con su credencial: CYBER_SQL para el 50.53 y PNM_SQL para el 50.51; sin PNM_SQL el del plan usa CYBER_SQL */
+DELETE FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');
+INSERT INTO cfg.CAPTURA_CREDENCIAL (SISTEMA, USUARIO, CLAVE) VALUES ('CYBER_SQL', N'usuario_53', N'Clave$53'), ('PNM_SQL', N'usuario_51', N'Clave$51');
+SET @err = NULL;
+BEGIN TRY EXEC cfg.sp_telbaj_conectar; END TRY BEGIN CATCH SET @err = ERROR_MESSAGE(); END CATCH;
+SET @o = CONCAT((SELECT STRING_AGG(CONCAT(s.name, ':', l.remote_name), ',') WITHIN GROUP (ORDER BY s.name)
+                 FROM sys.servers s JOIN sys.linked_logins l ON l.server_id = s.server_id WHERE s.name IN ('PRU_TELBAJ', 'PRU_PNM')), NULLIF(CONCAT(' (', @err, ')'), ' ()'));
+DELETE FROM cfg.CREDENCIAL WHERE SISTEMA = 'PNM_SQL';
+SET @err = NULL;
+BEGIN TRY EXEC cfg.sp_telbaj_conectar; END TRY BEGIN CATCH SET @err = ERROR_MESSAGE(); END CATCH;
+SET @o = CONCAT(@o, '|', (SELECT STRING_AGG(CONCAT(s.name, ':', l.remote_name), ',') WITHIN GROUP (ORDER BY s.name)
+                          FROM sys.servers s JOIN sys.linked_logins l ON l.server_id = s.server_id WHERE s.name IN ('PRU_TELBAJ', 'PRU_PNM')), NULLIF(CONCAT(' (', @err, ')'), ' ()'));
+DELETE FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');
+EXEC pru.sp_igual N'TEL CYBER: cada vínculo con su credencial (CYBER_SQL al 50.53, PNM_SQL al 50.51; sin PNM_SQL el plan usa CYBER_SQL)',
+     N'PRU_PNM:usuario_51,PRU_TELBAJ:usuario_53|PRU_PNM:usuario_53,PRU_TELBAJ:usuario_53', @o;
 IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'PRU_TELBAJ') EXEC sp_dropserver 'PRU_TELBAJ', 'droplogins';
 IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'PRU_PNM') EXEC sp_dropserver 'PRU_PNM', 'droplogins';
 UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE IN ('TELBAJ_ORIGEN', 'PNM_ORIGEN', 'PNM_LINKED_SERVER');
