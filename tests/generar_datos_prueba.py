@@ -42,6 +42,9 @@ def main(destino):
             f"Pago mínimo {F}": "150.00", f"Saldo PRIME total asignado al {F}": sdo_vdo,
             f"Saldo actualizado VEN4/CCAS al {F}": sdo_act,
             "MONTO A CUBRIR 1 PAGO LIQUIDACION": "3000.00", "MONTO A CUBRIR PLAZOS PAGO LIQUIDACION": "4500.00",
+            # Temporada de descuentos (REQ 2026-091785/787): descuento por mes
+            "MONTO A CUBRIR 1 PAGO LIQUIDACION DICIEMBRE": "2500.00", "MONTO A CUBRIR 1 PAGO LIQUIDACION ENERO": "2600.00",
+            "MONTO A CUBRIR 1 PAGO LIQUIDACION FEBRERO": "2700.00",
             "ENFOQUE_LIQUIDACION_1_PAGO": enfoque, "TEL_CERT": tel, "CALLE": "CALLE FICTICIA 1", "COL": "Colonia Prueba",
             "CIUDAD": "Ciudad Prueba", "ESTADO": "CDMX", "CP": cp,
             f"Estatus al {F}": estatus, f"Tramo {F}": tramo, "COSECHAS": cosecha, "EMAIL 1": email1, "EMAIL 2": email2,
@@ -63,6 +66,8 @@ def main(destino):
             "TIPO DE CRÉDITO": tipo_cred, "CARTERA": cartera, f"CAPITAL AL {F}": "1000.00",
             f"ADEUDO TOTAL AL {F}": adeudo, f"MONTO VENCIDO AL {F}": vencido,
             "MONTO A 1 PAGO LIQUIDACION": "900.00", "MONTO A PAGO LIQUIDACION PLAZOS": "1200.00",
+            "MONTO A 1 PAGO LIQUIDACION DICIEMBRE": "800.00", "MONTO A 1 PAGO LIQUIDACION ENERO": "810.00",
+            "MONTO A 1 PAGO LIQUIDACION FEBRERO": "",
             f"DIAS MORA AL {F}": dias, f"ESTATUS AL {F}": estatus, f"TRAMO AL {F}": tramo,
             "TEL_CERT": tel, "CALLE": "CALLE FICTICIA 2", "COL": "Colonia Prueba", "CIUDAD": "Ciudad Prueba",
             "ESTADO": "CDMX", "CP": cp, "COSECHAS": cosecha, "CORREO1": correo1, "CORREO2": correo2,

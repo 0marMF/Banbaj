@@ -43,6 +43,21 @@ BEGIN
         FETCH NEXT FROM cur INTO @t;
     END;
     CLOSE cur; DEALLOCATE cur;
+    /* Saldos de temporada (sql/24): SALDO3 = 0 y vacíos en 0 en las bases que tomaron columnas del mes */
+    EXEC ops.sp_temporada_ceros @id_corrida;
+    /* Último renglón de cada base maestra por cuenta (ya con la llave derivada de la homologación) */
+    DECLARE @a INT;
+    DECLARE cg CURSOR LOCAL FAST_FORWARD FOR
+        SELECT a.ID_ARCHIVO FROM cfg.ARCHIVO a
+        JOIN ops.ARCHIVO_CARGADO c ON c.ID_ARCHIVO = a.ID_ARCHIVO AND c.ID_CORRIDA = @id_corrida AND c.ESTATUS = 'CARGADO'
+        WHERE a.GUARDAR_COMPLETO = 1 AND a.LLAVE_DAT IS NOT NULL ORDER BY a.ORDEN;
+    OPEN cg; FETCH NEXT FROM cg INTO @a;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        EXEC ops.sp_base_maestra_cuenta_guardar @id_corrida, @a;
+        FETCH NEXT FROM cg INTO @a;
+    END;
+    CLOSE cg; DEALLOCATE cg;
 END;
 GO
 
@@ -176,6 +191,7 @@ BEGIN
         EXEC ops.sp_act_aplicar        @id_corrida;
         EXEC ops.sp_act_pagos          @id_corrida;
         EXEC ops.sp_homologar          @id_corrida, 'dat.DAT_486';     -- estructura.prg: REE por segmento, tramo y tipo
+        EXEC ops.sp_temporada_act      @id_corrida;                    -- saldos de temporada: SALDO1-3 con el mes de la corrida (sql/24)
         EXEC ops.sp_etiqueta6_blanqueo @id_corrida;                    -- REE (ETIQUETA6) fuera si el tramo (SEG) ya no es elegible
         IF @aplicar_retiro = 1
             EXEC ops.sp_retiro         @id_corrida;

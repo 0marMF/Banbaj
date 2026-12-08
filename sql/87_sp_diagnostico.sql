@@ -452,6 +452,29 @@ BEGIN
                  ORDER BY c.FECHA_PROCESO, c.ID_CORRIDA) p
     ORDER BY a.SEGMENTO2;
 
+    /* ---------------- 8c. Saldos de temporada (descuentos navideños, sql/24) ---------------- */
+    SET @paso = N'8c. Saldos de temporada';
+    DECLARE @tm_on BIT = IIF(ISNULL(cfg.fn_param(@cliente, 'SALDOS_TEMPORADA'), N'0') = N'1', 1, 0),
+            @tm_meses NVARCHAR(200) = UPPER(REPLACE(ISNULL(NULLIF(cfg.fn_param(@cliente, 'SALDOS_TEMPORADA_MESES'), N''), N'NOVIEMBRE,DICIEMBRE,ENERO,FEBRERO'), N' ', N'')),
+            @tm_mes NVARCHAR(12) = cfg.fn_mes_nombre(CAST(GETDATE() AS DATE));
+    DECLARE @tm_en BIT = IIF(EXISTS (SELECT 1 FROM STRING_SPLIT(@tm_meses, N',') WHERE value = @tm_mes), 1, 0);
+    INSERT INTO #r VALUES (N'Asignación', N'Saldos de temporada (SALDOS_TEMPORADA)',
+                           CASE WHEN @tm_on = 1 AND @tm_en = 0 THEN 'AVISO' ELSE 'OK' END,
+                           CONCAT(IIF(@tm_on = 1, N'Encendida', N'Apagada'), N' · meses ', @tm_meses, N' · hoy es ', @tm_mes,
+                                  IIF(@tm_en = 1, N' (mes de temporada)', N' (fuera de temporada)')),
+                           CASE WHEN @tm_on = 1 AND @tm_en = 0
+                                THEN N'Ya terminó la temporada: UPDATE cfg.PARAMETRO SET VALOR = N''0'' WHERE CLIENTE = ''486'' AND CLAVE = ''SALDOS_TEMPORADA'';'
+                                WHEN @tm_on = 0 AND @tm_en = 1
+                                THEN N'Es mes de temporada y está apagada. Si el banco ya manda los descuentos por mes: UPDATE cfg.PARAMETRO SET VALOR = N''1'' WHERE CLIENTE = ''486'' AND CLAVE = ''SALDOS_TEMPORADA'';' END);
+    INSERT INTO #r
+    SELECT N'Asignación', CONCAT(N'Saldos de temporada, última base: ', t.CODIGO), 'OK',
+           LEFT(CONCAT(N'Corrida ', t.ID_CORRIDA, N' (', t.MES, N'): SALDO1 = "', t.COLUMNA_SALDO1, N'", SALDO2 = ', ISNULL(N'"' + t.COLUMNA_SALDO2 + N'"', N'0'), N', SALDO3 = 0'), 400),
+           NULL
+    FROM (SELECT x.*, ROW_NUMBER() OVER (PARTITION BY x.CODIGO ORDER BY x.ID_CORRIDA DESC) AS RN
+          FROM ops.TEMPORADA_SALDOS x JOIN ops.CORRIDA c ON c.ID_CORRIDA = x.ID_CORRIDA
+          WHERE c.CLIENTE = @cliente AND c.ESTATUS = 'OK' AND c.PROCESO = 'ASIG') t
+    WHERE t.RN = 1 AND @tm_on = 1;
+
     /* ---------------- 9. Configuración y datos ---------------- */
     SET @paso = N'9. Configuración y datos';
     INSERT INTO #r

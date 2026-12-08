@@ -20,6 +20,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 6 | El `SCBPAG.TXT` de la actualización va por CUENTA2 (486-folio), no por la cuenta del banco | La semilla `90_semilla_486.sql` (y `40_sp_actualizacion.sql`) |
 | 7 | Tras la actualización, las vistas y tablas de AEM y MIS se vuelven a refrescar cada vez que algo cambia después | `79_sp_vistas_usuario.sql`, `78_sp_automatico.sql`, `77_sp_retiro_automatico.sql` y `30_sp_asignacion.sql` |
 | 8 | Los correos usan el morado de BanBajío del sitio bb.com.mx (`#583b95`) en lugar del magenta (`#a54686`) | `25_sp_correo.sql` y la semilla `90_semilla_486.sql` (plantillas) |
+| 9 | Saldos de temporada (descuentos navideños): de noviembre a febrero SALDO1 = descuento del mes, SALDO2 = del mes siguiente, SALDO3 = 0 | `01_esquemas_tablas.sql`, `20_sp_comunes.sql`, `22_sp_validacion_entrada.sql`, **`24_sp_temporada.sql` (nuevo)**, `40_sp_actualizacion.sql`, `60_sp_orquestadores.sql`, `87_sp_diagnostico.sql` y la semilla; luego encender `SALDOS_TEMPORADA` |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -141,6 +142,41 @@ SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 
 - El color principal de los correos (encabezado, títulos y encabezados de tabla) pasó del magenta `#a54686`, que se veía rosa mexicano, al morado del sitio de BanBajío `#583b95`. El morado oscuro de los enlaces es `#42296f` y el rojo `#ed1c24` de la firma no cambia.
 - Se aplica al volver a correr `25_sp_correo.sql` (tablas dentro de los correos) y la semilla `90_semilla_486.sql` (cuerpo de las plantillas).
+
+### 9. Saldos de temporada (descuentos navideños)
+
+Regla completa, respuestas de Cristian y operación: documento **"Saldos de temporada Banbaj 486"** (`docs/SALDOS_TEMPORADA_486.md`).
+
+| Mes de la corrida | SALDO1 | SALDO2 | SALDO3 |
+| --- | --- | --- | --- |
+| Noviembre | columna habitual de 1 pago | DICIEMBRE | 0 |
+| Diciembre | DICIEMBRE | ENERO | 0 |
+| Enero | ENERO | FEBRERO | 0 |
+| Febrero | FEBRERO | 0 | 0 |
+| Marzo en adelante | habitual de 1 pago | plazos | SALDO2 / 3 |
+
+- Solo TDC y Consumo. En temporada ya no se exige la columna de plazos (el banco no la manda).
+- **Asignación:** las cuentas nuevas y las existentes que vienen en la base toman los descuentos y van a CYBER en el SCBSDOS.
+- **Actualización:** cada día recalcula SALDO1-3 con el mes de la corrida y el último renglón de la base maestra de cada cuenta; lo que cambia (sobre todo al cambiar de mes) sube a CYBER en el script `ACT_PVS_REE` con el formato del SCBSDOS.
+- El último renglón de la base maestra por cuenta ahora se guarda después de la homologación: Consumo también queda guardado (antes no, porque su llave RIESGO es derivada), y una corrida que se detiene en la validación ya no lo deja.
+- Avisos en la bitácora (`SALDOS TEMPORADA`) si está apagada y la base trae columnas de mes, si está encendida fuera de temporada o si falta la columna de un mes. `ops.sp_diagnostico` muestra el estado.
+
+Pasos en el servidor, después de correr los scripts de `sql/` y la semilla:
+
+```sql
+USE [BNABAJ_486];
+-- 1. (una vez) tipo de dato de los campos de CYBER que escribe la actualización
+SELECT * FROM OPENQUERY([CYBER], 'select column_name, data_type, data_length from all_tab_columns
+ where owner = ''RCVRY'' and table_name = ''UDA1'' and column_name in (''U1ACTASIG'',''U1VDOASIG'',''U1MINASIG'',''U1USO1'',''U1USO2'',''U1USO3'')');
+-- 2. Encender la temporada (la semilla la deja en 0)
+UPDATE cfg.PARAMETRO SET VALOR = N'1' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
+-- 3. Opcional: el último día del mes, desde las 15:00 ya cuenta el mes siguiente
+-- UPDATE cfg.PARAMETRO SET VALOR = N'15:00' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_HORA_CAMBIO';
+-- 4. Después de la siguiente asignación: qué columnas tomó cada base
+SELECT * FROM ops.TEMPORADA_SALDOS ORDER BY ID_CORRIDA DESC;
+```
+
+Al terminar febrero: `UPDATE cfg.PARAMETRO SET VALOR = N'0' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';` (si se queda encendida en marzo, se usan las columnas habituales y queda aviso).
 
 ### Verificación de estos cambios
 
