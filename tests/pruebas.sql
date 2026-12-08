@@ -1832,6 +1832,26 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_U
 EXEC pru.sp_igual N'VISTAS: tras un cambio posterior (pagos en CYBER, scripts, retiro) se vuelven a refrescar; sin refresco previo no',
      N'0|REFRESCADO|1', @rs;
 
+/* En un día con actualización y una o más asignaciones, cada corrida refresca las vistas una vez (la suya);
+   repetir el refresco de la misma corrida no lo duplica */
+DECLARE @vd_act INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND ESTATUS = 'OK'),
+        @vd_a1 INT, @vd_a2 INT;
+SELECT @vd_a1 = MIN(ID_CORRIDA), @vd_a2 = MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'OK';
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA IN (@vd_act, @vd_a1, @vd_a2) AND PASO = 'VISTAS USUARIO';
+EXEC ops.sp_vistas_usuario_refrescar @vd_act, @sin_bajar = 1, @solo_prueba = 1;   -- actualización
+EXEC ops.sp_vistas_usuario_refrescar @vd_a1, @sin_bajar = 1, @solo_prueba = 1;    -- primera asignación
+EXEC ops.sp_vistas_usuario_refrescar @vd_a2, @sin_bajar = 1, @solo_prueba = 1;    -- segunda asignación
+EXEC ops.sp_vistas_usuario_refrescar @vd_a2, @sin_bajar = 1, @solo_prueba = 1;    -- la misma otra vez: no repite
+SET @rs = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @vd_act AND PASO = 'VISTAS USUARIO'), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @vd_a1 AND PASO = 'VISTAS USUARIO'), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @vd_a2 AND PASO = 'VISTAS USUARIO'), '|',
+                 IIF(@vd_a1 <> @vd_a2, 'DOS ASIG', 'UNA ASIG'));
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA IN (@vd_act, @vd_a1, @vd_a2) AND PASO = 'VISTAS USUARIO';
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
+EXEC pru.sp_igual N'VISTAS: actualización y cada asignación del día refrescan una vez cada una; la misma corrida no repite',
+     N'1|1|1|DOS ASIG', @rs;
+
 /* Sin el parámetro no hace nada; con el paso ya OK no repite */
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
 EXEC ops.sp_vistas_usuario_refrescar @idv, 'VISTAS PRUEBA 3', @sin_ejecutar = 1, @sin_bajar = 1;

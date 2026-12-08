@@ -130,7 +130,8 @@ SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 | El RETIRO en CYBER se cierra a mano (`EXEC ops.sp_retiro_cerrar <corrida>, @con_cyber = 1;`) | `VISTAS USUARIO RETIRO CYBER` |
 | El cuadre automático de pagos termina (los pagos del SCBPAG ya están en CYBER, o llegó la hora límite) | `VISTAS USUARIO PAGOS` |
 
-- Lo hace `ops.sp_vistas_usuario_tras_cambio`. Solo refresca si la corrida ya tuvo su refresco (`VISTAS USUARIO`), así que en la corrida automática no se refresca dos veces.
+- **Cada corrida del día refresca una vez la suya:** la actualización al terminar y cada asignación al terminar (si ese día llegan una, dos o ninguna). Si solo llega actualización, solo se refresca por ella; con más de una asignación, se refresca por cada una y la última deja la foto más reciente.
+- Los refrescos por cambios posteriores los hace `ops.sp_vistas_usuario_tras_cambio`. Solo refresca si esa corrida ya tuvo su refresco (`VISTAS USUARIO`), para no repetir el mismo refresco dentro de la corrida.
 - Respeta el parámetro `VISTAS_USUARIO` (si está en 0, no hace nada). Si falla, la corrida no cambia y queda el error en la bitácora y el hallazgo de siempre.
 - Las tablas se rearman aparte y se cambian de golpe: AEM y MIS nunca las ven vacías ni a medias.
 - A mano, como siempre: `EXEC ops.sp_vistas_usuario_refrescar <corrida>, @forzar = 1;`
