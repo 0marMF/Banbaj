@@ -18,6 +18,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 4 | Diagnóstico con el error completo y resultado `PARA_COPIAR` | `87_sp_diagnostico.sql` |
 | 5 | Credencial propia para el 192.168.50.51 (`PNM_SQL`) | `74_sp_cyber.sql`, capturar `PNM_SQL` y `EXEC cfg.sp_telbaj_conectar;` |
 | 6 | El `SCBPAG.TXT` de la actualización va por CUENTA2 (486-folio), no por la cuenta del banco | La semilla `90_semilla_486.sql` (y `40_sp_actualizacion.sql`) |
+| 7 | Tras la actualización, las vistas y tablas de AEM y MIS se vuelven a refrescar cada vez que algo cambia después | `79_sp_vistas_usuario.sql`, `78_sp_automatico.sql`, `77_sp_retiro_automatico.sql` y `30_sp_asignacion.sql` |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -117,6 +118,22 @@ SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
   ```sql
   SELECT EXPRESION FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'SCBPAG' AND CAMPO = 'CUENTA';   -- ISNULL(d.CUENTA2, d.CUENTA)
   ```
+
+### 7. Vistas de AEM y MIS al día después de la actualización
+
+`aem.DAT_486`, `aem.RETIROS_HOY` y `mis.DAT_486` ya se refrescaban al terminar la actualización. Ahora también se vuelven a refrescar cuando algo cambia **después** de ese refresco:
+
+| Qué cambia después | Paso en la bitácora |
+| --- | --- |
+| Los scripts de saldos, vencido, pago mínimo y PVS/REE en CYBER se corren a mano (`EXEC ops.sp_act_cyber <corrida>;`) | `VISTAS USUARIO ACT CYBER` |
+| El retiro se aplica a mano (`EXEC ops.sp_retiro <corrida>;`) | `VISTAS USUARIO RETIRO` |
+| El RETIRO en CYBER se cierra a mano (`EXEC ops.sp_retiro_cerrar <corrida>, @con_cyber = 1;`) | `VISTAS USUARIO RETIRO CYBER` |
+| El cuadre automático de pagos termina (los pagos del SCBPAG ya están en CYBER, o llegó la hora límite) | `VISTAS USUARIO PAGOS` |
+
+- Lo hace `ops.sp_vistas_usuario_tras_cambio`. Solo refresca si la corrida ya tuvo su refresco (`VISTAS USUARIO`), así que en la corrida automática no se refresca dos veces.
+- Respeta el parámetro `VISTAS_USUARIO` (si está en 0, no hace nada). Si falla, la corrida no cambia y queda el error en la bitácora y el hallazgo de siempre.
+- Las tablas se rearman aparte y se cambian de golpe: AEM y MIS nunca las ven vacías ni a medias.
+- A mano, como siempre: `EXEC ops.sp_vistas_usuario_refrescar <corrida>, @forzar = 1;`
 
 ### Verificación de estos cambios
 

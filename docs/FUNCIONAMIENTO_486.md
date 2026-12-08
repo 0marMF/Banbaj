@@ -284,7 +284,8 @@ AEM y MIS no reciben archivos: consultan directo su esquema en SQL Server, con s
 - **Cuándo se actualiza:**
   - al terminar OK la actualización (después de los scripts de saldos en CYBER);
   - al terminar OK la asignación;
-  - otra vez cuando suben los saldos, para que las cuentas nuevas traigan ESTATUS y ABAN_SR de CYBER.
+  - otra vez cuando suben los saldos, para que las cuentas nuevas traigan ESTATUS y ABAN_SR de CYBER;
+  - otra vez después de la actualización cada vez que algo cambia: los scripts de saldos en CYBER corridos a mano, un retiro aplicado o cerrado a mano, y el cierre del cuadre de pagos (los pagos del SCBPAG ya en CYBER).
 
   Los datos de CYBER se leen directo de las tablas, sin ejecutar ningún store: ESTATUS de `DELQMST` y ABAN_SR de `RPT_DAT_486_1`, tal como la deja la última corrida de `PROC_DAT_486` en CYBER.
 - **Si algo falla:** la corrida no cambia de estatus; los usuarios se quedan con lo último y llega un hallazgo.

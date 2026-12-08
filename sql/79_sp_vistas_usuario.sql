@@ -22,6 +22,11 @@ GO
      1. ops.sp_dat_cyber_bajar     baja de CYBER los campos pedidos con una sola consulta
      2. ops.sp_vistas_usuario_armar arma la tabla de cada usuario (se rearma aparte y se
                                     cambia de golpe: nunca la ven vacía ni a medias)
+   ops.sp_vistas_usuario_tras_cambio vuelve a refrescar cuando algo cambia DESPUÉS del refresco de
+                                    la corrida: los scripts de la actualización en CYBER (ops.sp_act_cyber),
+                                    un retiro aplicado o cerrado después (ops.sp_retiro, ops.sp_retiro_cerrar)
+                                    y el cierre del cuadre de pagos (los pagos del SCBPAG ya en CYBER).
+                                    Así AEM y MIS siempre ven lo último de la actualización.
    cfg.sp_vista_columna_alta        agrega o cambia una columna (revisa que el campo exista)
    cfg.sp_vista_usuario_login       crea el login con su contraseña (no se guarda) y le da su rol
 
@@ -326,6 +331,34 @@ BEGIN
                         ELSE N'El equipo de asignaciones revisa cfg.VISTA_COLUMNA (el campo debe existir en su origen) y corre EXEC ops.sp_vistas_usuario_armar;' END;
         EXEC mail.sp_hallazgo @id_corrida, N'Vistas de usuarios con avisos', @msg, @acc, NULL, @solo_prueba;
     END;
+END;
+GO
+
+/* Vuelve a refrescar las vistas de usuarios cuando algo cambia DESPUÉS del refresco de la corrida
+   (scripts de la actualización en CYBER, retiro aplicado o cerrado a mano, pagos del SCBPAG ya en CYBER).
+   Si la corrida todavía no tiene su refresco (el orquestador lo hace al final), no hace nada: así en la
+   corrida automática no se refresca dos veces. Respeta VISTAS_USUARIO. Nunca truena: un error queda en la
+   bitácora (y refrescar avisa con su hallazgo). */
+CREATE OR ALTER PROCEDURE ops.sp_vistas_usuario_tras_cambio
+    @id_corrida  INT,
+    @paso        VARCHAR(40),        -- ej. VISTAS USUARIO ACT CYBER / VISTAS USUARIO RETIRO / VISTAS USUARIO PAGOS
+    @sin_bajar   BIT = 0,            -- pruebas
+    @solo_prueba BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida), @msg NVARCHAR(4000);
+    IF @cliente IS NULL OR ISNULL(cfg.fn_param(@cliente, 'VISTAS_USUARIO'), '0') <> '1' RETURN;
+    IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'VISTAS USUARIO' AND ESTATUS IN ('OK', 'AVISO'))
+        RETURN;
+    BEGIN TRY
+        EXEC ops.sp_vistas_usuario_refrescar @id_corrida, @paso, @sin_bajar = @sin_bajar, @forzar = 1, @solo_prueba = @solo_prueba;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        SET @msg = ERROR_MESSAGE();
+        EXEC ops.sp_log @id_corrida, @paso, 'ERROR', NULL, @msg;
+    END CATCH;
 END;
 GO
 

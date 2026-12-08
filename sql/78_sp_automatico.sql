@@ -106,6 +106,8 @@ BEGIN
     CLOSE c; DEALLOCATE c;
 
     SET @resultado = CASE WHEN @err = 0 THEN N'ACTUALIZACION EN CYBER OK' ELSE N'ACTUALIZACION EN CYBER CON ERRORES' END;
+    /* Si se corrió después del refresco de la corrida (a mano), AEM y MIS ven los saldos nuevos de CYBER */
+    EXEC ops.sp_vistas_usuario_tras_cambio @id_corrida, 'VISTAS USUARIO ACT CYBER';
     IF @err > 0
     BEGIN
         SET @tabla = (SELECT b.PASO AS [Script], b.ESTATUS AS [Estatus], ISNULL(b.MENSAJE, N'') AS [Mensaje]
@@ -266,6 +268,8 @@ BEGIN
 
     /* Cierre: deja el cuadre en ops.RECHAZO y en la bitácora (CUADRE PAGOS) */
     EXEC ops.sp_cuadrar_pagos @id, @silencioso = 1;
+    /* Los pagos del SCBPAG ya están en CYBER: AEM y MIS ven los datos de CYBER con los pagos */
+    EXEC ops.sp_vistas_usuario_tras_cambio @id, 'VISTAS USUARIO PAGOS', @sin_bajar = @sin_bajar;
     SET @no = (SELECT COUNT(*) FROM ops.RECHAZO WHERE ID_CORRIDA = @id AND ORIGEN = 'CUADRE_PAGOS');
     IF @no = 0
     BEGIN

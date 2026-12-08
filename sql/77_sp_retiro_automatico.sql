@@ -151,6 +151,9 @@ BEGIN
     END;
 
     SET @resultado = CASE WHEN @ok_a = 1 AND @ok_c = 1 THEN N'RETIRO CERRADO' ELSE N'RETIRO CON PASOS PENDIENTES' END;
+    /* Cerrado a mano después del refresco de la corrida: AEM y MIS ven el status de CYBER con el RETIRO */
+    IF @ok_c = 1 AND @con_cyber = 1
+        EXEC ops.sp_vistas_usuario_tras_cambio @id_corrida, 'VISTAS USUARIO RETIRO CYBER';
     IF @resultado <> N'RETIRO CERRADO'
     BEGIN
         SET @tabla = (SELECT b.PASO AS [Paso], b.ESTATUS AS [Estatus], ISNULL(b.MENSAJE, N'') AS [Mensaje]

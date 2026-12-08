@@ -1811,6 +1811,25 @@ SET @err = NULL;
 BEGIN TRY EXEC cfg.sp_vista_columna_alta 'MIS', N'X_CYBER', 'CYBER', N'NO_EXISTE'; END TRY BEGIN CATCH SET @err = CAST(ERROR_NUMBER() AS NVARCHAR(10)); END CATCH;
 EXEC pru.sp_igual N'VISTAS: un campo de CYBER que no está en cfg.CYBER_CAMPO no se puede dar de alta', N'50838', @err;
 
+/* Cambios después del refresco de la corrida (scripts de la actualización en CYBER, retiro a mano, pagos ya en CYBER):
+   sin refresco previo no hace nada (el orquestador lo hace al final); con refresco previo, AEM y MIS ven el cambio */
+DECLARE @tc_folio VARCHAR(30) = (SELECT TOP (1) FOLIO FROM aem.DAT_486 ORDER BY FOLIO), @tc_nom NVARCHAR(200), @tc1 INT, @tc2 NVARCHAR(10);
+SET @tc_nom = (SELECT TOP (1) NOMBRE1 FROM dat.DAT_486 WHERE FOLIO = @tc_folio);
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO IN ('VISTAS USUARIO', 'VISTAS USUARIO PAGOS');
+UPDATE dat.DAT_486 SET NOMBRE1 = 'NOMBRE TRAS CAMBIO' WHERE FOLIO = @tc_folio;
+EXEC ops.sp_vistas_usuario_tras_cambio @idv, 'VISTAS USUARIO PAGOS', @sin_bajar = 1, @solo_prueba = 1;
+SET @tc1 = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO = 'VISTAS USUARIO PAGOS');
+EXEC ops.sp_log @idv, 'VISTAS USUARIO', 'OK', NULL, N'Refresco de la corrida (prueba)';
+EXEC ops.sp_vistas_usuario_tras_cambio @idv, 'VISTAS USUARIO PAGOS', @sin_bajar = 1, @solo_prueba = 1;
+SET @tc2 = (SELECT TOP (1) ESTATUS FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO = 'VISTAS USUARIO PAGOS' ORDER BY ID DESC);
+SET @rs = CONCAT(@tc1, '|', IIF(@tc2 IN ('OK', 'AVISO'), 'REFRESCADO', ISNULL(@tc2, 'SIN PASO')), '|',
+                 (SELECT COUNT(*) FROM aem.DAT_486 WHERE FOLIO = @tc_folio AND NOMBRE1 = 'NOMBRE TRAS CAMBIO'));
+UPDATE dat.DAT_486 SET NOMBRE1 = @tc_nom WHERE FOLIO = @tc_folio;
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO IN ('VISTAS USUARIO', 'VISTAS USUARIO PAGOS');
+EXEC ops.sp_vistas_usuario_armar @idv;
+EXEC pru.sp_igual N'VISTAS: tras un cambio posterior (pagos en CYBER, scripts, retiro) se vuelven a refrescar; sin refresco previo no',
+     N'0|REFRESCADO|1', @rs;
+
 /* Sin el parámetro no hace nada; con el paso ya OK no repite */
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
 EXEC ops.sp_vistas_usuario_refrescar @idv, 'VISTAS PRUEBA 3', @sin_ejecutar = 1, @sin_bajar = 1;
