@@ -802,10 +802,11 @@ ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GES
 
 # ---------------------------------------------------------------- correo
 # Diseño de los correos: formato HTML que compartió el equipo (Documento1.txt de Banbaj_banc), con el buzón del 486
-# y la paleta de BanBajío: morado #a54686 y rojo #ed1c24 del logotipo; grises neutros del formato de ejemplo.
+# y la paleta de BanBajío: morado #583b95 (el de bb.com.mx: botones y bloques del sitio) y rojo #ed1c24 del logotipo;
+# grises neutros del formato de ejemplo.
 # Todo con estilos en línea y tablas (Outlook no respeta CSS externo). El cuerpo de las plantillas lo arma el código:
 # la semilla lo actualiza en cada instalación (el asunto, la lista y la importancia los puede cambiar el equipo).
-COLOR = {"morado": "#a54686", "morado_osc": "#7d3466", "rojo": "#ed1c24", "fondo": "#f0f2f5", "texto": "#475569",
+COLOR = {"morado": "#583b95", "morado_osc": "#42296f", "rojo": "#ed1c24", "fondo": "#f0f2f5", "texto": "#475569",
          "texto_fuerte": "#1e293b", "tenue": "#64748b", "borde": "#e2e8f0", "tarjeta": "#f8fafc", "pie": "#f1f5f9"}
 FUENTE = "Segoe UI, Arial, sans-serif"   # sin comillas: va dentro de style='…'
 FIRMA = (
@@ -851,7 +852,7 @@ def cuerpo_correo(titulo, texto, extra, importancia):
         "<tr><td align='center' style='font-size:36px;color:#ffffff;line-height:1;'>"
         f"<div style='background-color:rgba(255,255,255,0.18);width:64px;height:64px;line-height:64px;border-radius:50%;text-align:center;font-weight:700;'>{icono}</div></td></tr>"
         f"<tr><td align='center' style='padding-top:18px;'><h1 style='margin:0;color:#ffffff;font-size:22px;font-weight:600;letter-spacing:0.5px;font-family:{FUENTE};'>{titulo}</h1>"
-        f"<div style='color:#f6e6f1;font-size:13px;margin-top:6px;font-family:{FUENTE};'>Banco del Bajío · cliente 486</div></td></tr>"
+        f"<div style='color:#e9e3f4;font-size:13px;margin-top:6px;font-family:{FUENTE};'>Banco del Bajío · cliente 486</div></td></tr>"
         "</table></td></tr>"
         f"<tr><td style='padding:36px 44px;color:{COLOR['texto']};font-size:15px;line-height:1.6;font-family:{FUENTE};'>"
         "<p style='margin:0 0 15px 0;'>Buen día,</p>"

@@ -176,14 +176,14 @@ GO
 
 /* Tabla HTML a partir de un arreglo JSON de objetos (una columna por llave), con los valores escapados.
    La usan el correo de hallazgos y el de archivos listos. Colores del diseño de correos: encabezado
-   morado BanBajío #a54686, bordes grises #e2e8f0. */
+   morado BanBajío #583b95 (el del sitio bb.com.mx), bordes grises #e2e8f0. */
 CREATE OR ALTER FUNCTION mail.fn_tabla_html (@tabla_json NVARCHAR(MAX))
 RETURNS NVARCHAR(MAX)
 AS
 BEGIN
     DECLARE @th NVARCHAR(MAX), @tr NVARCHAR(MAX);
     IF ISJSON(@tabla_json) = 0 OR LEFT(LTRIM(@tabla_json), 1) <> N'[' RETURN N'';
-    SELECT @th = STRING_AGG(CAST(N'<th style="padding:10px 12px;background-color:#a54686;color:#ffffff;text-align:left;font-size:13px;font-weight:600;border:1px solid #a54686">'
+    SELECT @th = STRING_AGG(CAST(N'<th style="padding:10px 12px;background-color:#583b95;color:#ffffff;text-align:left;font-size:13px;font-weight:600;border:1px solid #583b95">'
                  + REPLACE(REPLACE(REPLACE([key], N'&', N'&amp;'), N'<', N'&lt;'), N'>', N'&gt;') + N'</th>' AS NVARCHAR(MAX)), N'')
     FROM OPENJSON(JSON_QUERY(@tabla_json, '$[0]'));
     SELECT @tr = STRING_AGG(CAST(N'<tr>' + c.TD + N'</tr>' AS NVARCHAR(MAX)), N'') WITHIN GROUP (ORDER BY CAST(r.[key] AS INT))

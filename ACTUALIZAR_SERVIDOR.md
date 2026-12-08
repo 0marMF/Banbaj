@@ -19,6 +19,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 5 | Credencial propia para el 192.168.50.51 (`PNM_SQL`) | `74_sp_cyber.sql`, capturar `PNM_SQL` y `EXEC cfg.sp_telbaj_conectar;` |
 | 6 | El `SCBPAG.TXT` de la actualización va por CUENTA2 (486-folio), no por la cuenta del banco | La semilla `90_semilla_486.sql` (y `40_sp_actualizacion.sql`) |
 | 7 | Tras la actualización, las vistas y tablas de AEM y MIS se vuelven a refrescar cada vez que algo cambia después | `79_sp_vistas_usuario.sql`, `78_sp_automatico.sql`, `77_sp_retiro_automatico.sql` y `30_sp_asignacion.sql` |
+| 8 | Los correos usan el morado de BanBajío del sitio bb.com.mx (`#583b95`) en lugar del magenta (`#a54686`) | `25_sp_correo.sql` y la semilla `90_semilla_486.sql` (plantillas) |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -135,6 +136,11 @@ SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 - Respeta el parámetro `VISTAS_USUARIO` (si está en 0, no hace nada). Si falla, la corrida no cambia y queda el error en la bitácora y el hallazgo de siempre.
 - Las tablas se rearman aparte y se cambian de golpe: AEM y MIS nunca las ven vacías ni a medias.
 - A mano, como siempre: `EXEC ops.sp_vistas_usuario_refrescar <corrida>, @forzar = 1;`
+
+### 8. Color de los correos
+
+- El color principal de los correos (encabezado, títulos y encabezados de tabla) pasó del magenta `#a54686`, que se veía rosa mexicano, al morado del sitio de BanBajío `#583b95`. El morado oscuro de los enlaces es `#42296f` y el rojo `#ed1c24` de la firma no cambia.
+- Se aplica al volver a correr `25_sp_correo.sql` (tablas dentro de los correos) y la semilla `90_semilla_486.sql` (cuerpo de las plantillas).
 
 ### Verificación de estos cambios
 

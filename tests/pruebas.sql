@@ -165,7 +165,7 @@ INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'Correo: TO armado desde
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'Correo: BCC armado desde la tabla', ISNULL(CASE WHEN @cco LIKE N'%asig.cdmx@sertec.com.mx%' THEN 1 ELSE 0 END, 0), CAST(@cco AS NVARCHAR(4000));
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'Correo: firma y aviso insertados', ISNULL(CASE WHEN @cuerpo NOT LIKE N'%{{%' AND @cuerpo LIKE N'%SERTEC%' THEN 1 ELSE 0 END, 0), CAST(LEFT(@cuerpo, 300) AS NVARCHAR(4000));
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'Correo: diseño del 26/11 (encabezado morado BanBajío, título, firma con el buzón del 486, sin Book Antiqua)',
-       ISNULL(CASE WHEN @cuerpo LIKE N'%background-color:#a54686%' AND @cuerpo LIKE N'%Asignación realizada%'
+       ISNULL(CASE WHEN @cuerpo LIKE N'%background-color:#583b95%' AND @cuerpo LIKE N'%Asignación realizada%'
                     AND @cuerpo LIKE N'%mailto:asig.486.cdmx@sertec.com.mx%' AND @cuerpo NOT LIKE N'%Book Antiqua%'
                     AND @cuerpo LIKE N'%CONFIDENCIALIDAD%' THEN 1 ELSE 0 END, 0), CAST(LEFT(@cuerpo, 300) AS NVARCHAR(4000));
 
