@@ -28,7 +28,7 @@ pandoc pruebas_entorno/GUIA_PRUEBAS_ENTORNO.md -f markdown --reference-doc=tools
 pandoc ACTUALIZAR_SERVIDOR.md -f gfm --reference-doc=tools/plantilla_word.docx \
   --shift-heading-level-by=-1 --toc --toc-depth=2 -M toc-title=Contenido -M lang=es-MX -s \
   -o "docs/Actualizar servidor Banbaj 486.docx"
-# Saldos de temporada: preguntas para el banco (pendiente)
-pandoc docs/PREGUNTAS_SALDOS_TEMPORADA_486.md -f gfm --reference-doc=tools/plantilla_word.docx \
-  -o "docs/Preguntas saldos de temporada Banbaj 486.docx"
+# Saldos de temporada (descuentos navideños): regla, respuestas del banco y operación
+pandoc docs/SALDOS_TEMPORADA_486.md -f gfm --reference-doc=tools/plantilla_word.docx \
+  -o "docs/Saldos de temporada Banbaj 486.docx"
 echo "Listo: docs/*.docx"

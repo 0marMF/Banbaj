@@ -16,6 +16,7 @@ Para instalar en el servidor, migrar desde FoxPro y operar día a día, sigue el
 | `05_tabla_dat_486.sql` | Tabla fija DAT del 486 (generada desde el mapeo) |
 | `10_funciones.sql` | Limpieza de importes y fechas, formato de ancho fijo, CP → estado |
 | `20_sp_comunes.sql` | Corrida, bitácora, carga dinámica de archivos, homologación, validación |
+| `24_sp_temporada.sql` | Saldos de temporada (descuentos navideños): columnas del mes en la asignación y recálculo en la actualización (`SALDOS_TEMPORADA`) |
 | `25_sp_correo.sql` | Envío de correo dinámico y alta / baja de destinatarios |
 | `18_sp_lectura_csv.sql` | Lectura de CSV a tablas de paso (`ops.sp_mig_leer`, `ops.sp_mig_diagnostico`): la usan la migración y las cargas de exclusiones |
 | `27_sp_etiquetas.sql` | Carga de etiquetas externas (TOP: folio + etiqueta de Operación) y blanqueo de ETIQUETA6 por tramo (`ops.sp_etiqueta6_blanqueo`) |

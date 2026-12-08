@@ -204,7 +204,7 @@ BEGIN
                                          N' (', PCT, N' %', CASE WHEN PCT_MAX IS NOT NULL THEN CONCAT(N', tolera ', PCT_MAX, N' %') END, N')',
                                          CASE WHEN DETIENE = 1 THEN N' DETIENE' END) AS NVARCHAR(MAX)), N'; '),
            @est = CASE WHEN MAX(CAST(DETIENE AS INT)) = 1 THEN 'ERROR' ELSE 'AVISO' END
-    FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @id_corrida AND CODIGO = @codigo AND TIPO <> 'LAYOUT';
+    FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @id_corrida AND CODIGO = @codigo AND TIPO NOT IN ('LAYOUT', 'TEMPORADA');   -- TEMPORADA queda en su propio paso (SALDOS TEMPORADA)
     SET @msg = CONCAT(@reglas, N' reglas revisadas', CASE WHEN @msg IS NOT NULL THEN N' · ' + @msg ELSE N', sin anomalías' END);
     SET @est = ISNULL(@est, 'OK');
     EXEC ops.sp_log @id_corrida, @paso, @est, @reglas, @msg;

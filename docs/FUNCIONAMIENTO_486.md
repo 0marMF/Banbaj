@@ -162,7 +162,8 @@ Llegan de lunes a viernes los archivos de saldos y pagos.
 | 7 | `sp_act_aplicar` | Actualiza saldos en el DAT |
 | 8 | `sp_act_pagos` | Arma el SCBPAG con los pagos nuevos (quita los que ya se arribaron), por CUENTA2 (486-folio), y los guarda en `dat.PAGO_ARRIBADO` |
 | 9 | `sp_homologar` sobre el DAT | REE por segmento, tramo y tipo (`estructura.prg`) |
-| 10 | `sp_act_script_pvs_ree` | Script `ACT_PVS_REE` que sube PVS y REE a `RCVRY.uda1` |
+| 9b | `sp_temporada_act` | En temporada de descuentos (`SALDOS_TEMPORADA = 1`, noviembre a febrero): SALDO1-3 de TDC y Consumo con el mes de la corrida |
+| 10 | `sp_act_script_pvs_ree` | Script `ACT_PVS_REE` que sube PVS y REE a `RCVRY.uda1` (y, en temporada, los saldos que cambiaron) |
 | 11 | `sp_generar_salidas 'ACT'` | Genera el SCBPAG |
 
 **Saldos negativos:** suben a CYBER como cero (`NEGATIVO_MODO = CERO`). Una cuenta con saldo menor o igual a cero se va a retiro, así que antes de retirarse CYBER recibe 0 y no un negativo.

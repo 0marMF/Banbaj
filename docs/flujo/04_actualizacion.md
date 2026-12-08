@@ -15,8 +15,9 @@ Fuente: [`mmd/04_actualizacion.mmd`](mmd/04_actualizacion.mmd) · Código: `ops.
 | Aplicar | `ops.sp_act_aplicar` | Saldos al DAT y scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` |
 | Pagos | `ops.sp_act_pagos` | `dat.PAGO_ARRIBADO` (lo que sube en el SCBPAG) |
 | Homologar | `ops.sp_homologar 'dat.DAT_486'` | REE por segmento, tramo y tipo |
+| Saldos de temporada | `ops.sp_temporada_act` (24) | En temporada, SALDO1-3 de TDC y Consumo con el mes de la corrida y su último renglón de la base maestra; los que cambian van en `ACT_PVS_REE` |
 | Retiro | `ops.sp_retiro` | Solo si se decidió aplicarlo |
-| PVS/REE | `ops.sp_act_script_pvs_ree` | Script `ACT_PVS_REE` |
+| PVS/REE | `ops.sp_act_script_pvs_ree` | Script `ACT_PVS_REE` (más los saldos de temporada que cambiaron) |
 | Salidas | `ops.sp_generar_salidas 'ACT'` | SCBPAG |
 
 **Al terminar OK:**
