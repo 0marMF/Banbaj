@@ -247,9 +247,10 @@ FROM (SELECT N'ASIG: base maestra vigente y anterior por segmento' AS p, N'0|1' 
              CONCAT((SELECT CAST(VIGENTE AS INT) FROM dat.BASE_RECIBIDA_ARCHIVO WHERE ID_CORRIDA = 0 AND CODIGO = 'MAESTRA_TDC'), '|',
                     (SELECT CAST(VIGENTE AS INT) FROM dat.BASE_RECIBIDA_ARCHIVO WHERE ID_CORRIDA = @id AND CODIGO = 'MAESTRA_TDC')) AS o) x;
 /* El último renglón por cuenta se guarda después de la homologación: también Consumo (RIESGO = CUENTA, derivado) */
-EXEC pru.sp_igual N'ASIG: último renglón de la base maestra por cuenta guardado para TDC (ACC_NUM) y Consumo (CUENTA)', N'1000000001|20000001',
-     CONCAT((SELECT LLAVE FROM dat.BASE_MAESTRA_CUENTA WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_TDC' AND ID_CORRIDA = @id AND LLAVE = '1000000001'), '|',
-            (SELECT LLAVE FROM dat.BASE_MAESTRA_CUENTA WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO' AND ID_CORRIDA = @id AND LLAVE = '20000001')));
+INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
+FROM (SELECT N'ASIG: último renglón de la base maestra por cuenta guardado para TDC (ACC_NUM) y Consumo (CUENTA)' AS p, N'1000000001|20000001' AS e,
+             CONCAT((SELECT LLAVE FROM dat.BASE_MAESTRA_CUENTA WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_TDC' AND ID_CORRIDA = @id AND LLAVE = '1000000001'), '|',
+                    (SELECT LLAVE FROM dat.BASE_MAESTRA_CUENTA WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO' AND ID_CORRIDA = @id AND LLAVE = '20000001')) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: consecutivo actualizado' AS p, CAST(N'100004' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(ULTIMO_FOLIO AS NVARCHAR(10)) FROM dat.FOLIO_CONSECUTIVO WHERE CLIENTE = '486') AS NVARCHAR(4000)) AS o) x;
 
@@ -2241,7 +2242,8 @@ UPDATE ops.CORRIDA SET INICIO = '2026-11-30T10:00:00' WHERE ID_CORRIDA = @tc;
 EXEC ops.sp_temporada_estado @tc, NULL, NULL, @te2 OUTPUT;
 DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @tc;
 UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_HORA_CAMBIO';
-EXEC pru.sp_igual N'TEMPORADA: con SALDOS_TEMPORADA_HORA_CAMBIO el 30 de noviembre por la tarde ya es diciembre', N'DICIEMBRE|NOVIEMBRE', CONCAT(@te1, '|', @te2);
+SET @rs = CONCAT(@te1, '|', @te2);
+EXEC pru.sp_igual N'TEMPORADA: con SALDOS_TEMPORADA_HORA_CAMBIO el 30 de noviembre por la tarde ya es diciembre', N'DICIEMBRE|NOVIEMBRE', @rs;
 
 /* Actualización: al cambiar de mes, SALDO1-3 se recalculan con el último renglón de la base maestra y suben a CYBER.
    Una cuenta TDC y una de Consumo del DAT con su renglón de la base maestra (encabezados como los manda el banco) */
