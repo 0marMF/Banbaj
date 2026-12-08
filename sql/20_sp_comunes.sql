@@ -279,6 +279,9 @@ BEGIN
                  WHERE UPPER(h.NOMBRE) COLLATE Latin1_General_CI_AI LIKE UPPER(c.PATRON_ENCABEZADO) COLLATE Latin1_General_CI_AI) m
     WHERE c.ID_ARCHIVO = @id_archivo AND c.ACTIVO = 1;
 
+    /* 4b. Saldos de temporada (sql/24): en temporada SALDO1 y SALDO2 salen de las columnas del mes */
+    EXEC ops.sp_temporada_mapear @id_corrida, @id_archivo, @codigo;
+
     /* 5. Validación del layout: con VALIDAR_LAYOUT = 1 cada campo que toma el proceso
           tiene que estar en el archivo, obligatorio u opcional. Si falta uno, el archivo no se carga,
           se siguen revisando los demás archivos y al final ops.sp_cargar_proceso detiene la corrida y
@@ -388,26 +391,9 @@ BEGIN
     DECLARE @leidos INT;
     EXEC sp_executesql @sql, N'@id_corrida INT, @fila INT, @n INT OUTPUT', @id_corrida = @id_corrida, @fila = @fila_enc, @n = @leidos OUTPUT;
 
-    /* 8b. Último renglón de la base maestra por cuenta (vistas de usuarios): llave = cfg.ARCHIVO.LLAVE_DAT */
-    DECLARE @llave_dat SYSNAME = (SELECT LLAVE_DAT FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo AND GUARDAR_COMPLETO = 1);
-    IF @es_prueba = 0 AND @llave_dat IS NOT NULL AND EXISTS (SELECT 1 FROM #map WHERE CAMPO = @llave_dat AND POS IS NOT NULL)
-    BEGIN
-        SET @sql = N';WITH n AS (SELECT CAST(LTRIM(RTRIM(CAST(e.' + QUOTENAME(@llave_dat) + N' AS NVARCHAR(60)))) AS NVARCHAR(60)) AS LLAVE, b.DATOS,
-                          ROW_NUMBER() OVER (PARTITION BY LTRIM(RTRIM(CAST(e.' + QUOTENAME(@llave_dat) + N' AS NVARCHAR(60)))) ORDER BY e.FILA DESC) AS RN
-                     FROM ' + @dest_q + N' e
-                     JOIN dat.BASE_RECIBIDA b ON b.ID_CORRIDA = @id_corrida AND b.CODIGO = @codigo AND b.FILA = e.FILA
-                     WHERE NULLIF(LTRIM(RTRIM(CAST(e.' + QUOTENAME(@llave_dat) + N' AS NVARCHAR(60)))), N'''') IS NOT NULL)
-            MERGE dat.BASE_MAESTRA_CUENTA AS t
-            USING (SELECT LLAVE, DATOS FROM n WHERE RN = 1) AS s
-               ON t.CLIENTE = @cliente AND t.CODIGO = @codigo AND t.LLAVE = s.LLAVE
-            WHEN MATCHED THEN
-                UPDATE SET ID_CORRIDA_ANT = CASE WHEN t.ID_CORRIDA <> @id_corrida THEN t.ID_CORRIDA ELSE t.ID_CORRIDA_ANT END,
-                           DATOS_ANT      = CASE WHEN t.ID_CORRIDA <> @id_corrida THEN t.DATOS ELSE t.DATOS_ANT END,
-                           ID_CORRIDA = @id_corrida, DATOS = s.DATOS, FE_CARGA = SYSDATETIME()
-            WHEN NOT MATCHED THEN
-                INSERT (CLIENTE, CODIGO, LLAVE, ID_CORRIDA, DATOS) VALUES (@cliente, @codigo, s.LLAVE, @id_corrida, s.DATOS);';
-        EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @cliente VARCHAR(10)', @id_corrida = @id_corrida, @codigo = @codigo, @cliente = @cliente;
-    END;
+    /* 8b. El último renglón de la base maestra por cuenta (dat.BASE_MAESTRA_CUENTA) se guarda después de la
+           homologación (ops.sp_base_maestra_cuenta_guardar), cuando ya existe la llave derivada (RIESGO = CUENTA
+           en Consumo e Hipotecario). */
 
     /* 9. Rechazos -> ops.RECHAZO (con el renglón crudo en JSON) y se quitan del destino */
     SET @sql = N'INSERT INTO ops.RECHAZO (ID_CORRIDA, ORIGEN, FILA, MOTIVO, DATOS) '
@@ -514,6 +500,48 @@ BEGIN
     END;
     IF @recibidos = 0
         THROW 50024, 'No se recibió ningún archivo para este proceso.', 1;
+END;
+GO
+
+/* ---------------------------------------------------------------------
+   Último renglón de la base maestra por cuenta (dat.BASE_MAESTRA_CUENTA): lo usan
+   las vistas de usuarios (columnas MAESTRA) y los saldos de temporada en la
+   actualización (sql/24). Llave = cfg.ARCHIVO.LLAVE_DAT. Se guarda después de la
+   homologación, para que en Consumo e Hipotecario exista RIESGO (= CUENTA).
+   --------------------------------------------------------------------- */
+CREATE OR ALTER PROCEDURE ops.sp_base_maestra_cuenta_guardar
+    @id_corrida INT,
+    @id_archivo INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10), @codigo VARCHAR(50), @destino SYSNAME, @es_prueba BIT, @sql NVARCHAR(MAX), @dest_q NVARCHAR(300);
+    SELECT @cliente = a.CLIENTE, @codigo = a.CODIGO, @destino = a.TABLA_DESTINO,
+           @es_prueba = CASE WHEN c.PROCESO = 'PRUEBA' THEN 1 ELSE 0 END
+    FROM cfg.ARCHIVO a JOIN ops.CORRIDA c ON c.ID_CORRIDA = @id_corrida
+    WHERE a.ID_ARCHIVO = @id_archivo;
+    IF @destino IS NULL OR OBJECT_ID(@destino) IS NULL RETURN;
+    SET @dest_q = QUOTENAME(ISNULL(PARSENAME(@destino, 2), 'stg')) + N'.' + QUOTENAME(PARSENAME(@destino, 1));
+    DECLARE @llave_dat SYSNAME = (SELECT LLAVE_DAT FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo AND GUARDAR_COMPLETO = 1);
+    IF @es_prueba = 0 AND @llave_dat IS NOT NULL AND COL_LENGTH(@destino, @llave_dat) IS NOT NULL
+    BEGIN
+        SET @sql = N';WITH n AS (SELECT CAST(LTRIM(RTRIM(CAST(e.' + QUOTENAME(@llave_dat) + N' AS NVARCHAR(60)))) AS NVARCHAR(60)) AS LLAVE, b.DATOS,
+                          ROW_NUMBER() OVER (PARTITION BY LTRIM(RTRIM(CAST(e.' + QUOTENAME(@llave_dat) + N' AS NVARCHAR(60)))) ORDER BY e.FILA DESC) AS RN
+                     FROM ' + @dest_q + N' e
+                     JOIN dat.BASE_RECIBIDA b ON b.ID_CORRIDA = @id_corrida AND b.CODIGO = @codigo AND b.FILA = e.FILA
+                     WHERE NULLIF(LTRIM(RTRIM(CAST(e.' + QUOTENAME(@llave_dat) + N' AS NVARCHAR(60)))), N'''') IS NOT NULL)
+            MERGE dat.BASE_MAESTRA_CUENTA AS t
+            USING (SELECT LLAVE, DATOS FROM n WHERE RN = 1) AS s
+               ON t.CLIENTE = @cliente AND t.CODIGO = @codigo AND t.LLAVE = s.LLAVE
+            WHEN MATCHED THEN
+                UPDATE SET ID_CORRIDA_ANT = CASE WHEN t.ID_CORRIDA <> @id_corrida THEN t.ID_CORRIDA ELSE t.ID_CORRIDA_ANT END,
+                           DATOS_ANT      = CASE WHEN t.ID_CORRIDA <> @id_corrida THEN t.DATOS ELSE t.DATOS_ANT END,
+                           ID_CORRIDA = @id_corrida, DATOS = s.DATOS, FE_CARGA = SYSDATETIME()
+            WHEN NOT MATCHED THEN
+                INSERT (CLIENTE, CODIGO, LLAVE, ID_CORRIDA, DATOS) VALUES (@cliente, @codigo, s.LLAVE, @id_corrida, s.DATOS);';
+        EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @cliente VARCHAR(10)', @id_corrida = @id_corrida, @codigo = @codigo, @cliente = @cliente;
+    END;
+
 END;
 GO
 

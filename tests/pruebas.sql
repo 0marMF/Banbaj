@@ -2171,6 +2171,93 @@ SET @rs = CONCAT(@rs, '|', @res);
 EXEC pru.sp_igual N'PRUEBA ENTORNO: con el modo de prueba encendido la corrida queda anotada al iniciar; con el modo apagado no; @anotar_corrida inválida 50856', N'ACT|0|50856', @rs;
 GO
 
+/* ---------------------------------------------------------------------
+   Saldos de temporada (descuentos navideños, sql/24). Al final del archivo: crea corridas.
+   --------------------------------------------------------------------- */
+DECLARE @tp INT, @rs NVARCHAR(4000), @tc INT, @ta INT, @t1 NVARCHAR(400);
+DECLARE @tsal TABLE (CUENTA VARCHAR(30), S1 DECIMAL(18,2), S2 DECIMAL(18,2), S3 DECIMAL(18,2), ULT INT);
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
+
+/* Diciembre: SALDO1 = DICIEMBRE, SALDO2 = ENERO, SALDO3 = 0; la columna de plazos no hace falta */
+EXEC ops.sp_prueba_lectura @proceso = 'ASIG', @fecha = '2026-12-10';
+SET @tp = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'PRUEBA');
+EXEC ops.sp_temporada_ceros @tp;
+SET @rs = CONCAT((SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM stg.ENT_MAESTRA_TDC WHERE ID_CORRIDA = @tp AND RIESGO = '1000000001'), '|',
+                 (SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM stg.ENT_MAESTRA_CONSUMO WHERE ID_CORRIDA = @tp AND CUENTA = '20000001'), '|',
+                 (SELECT STRING_AGG(CONCAT(CODIGO, ':', MES, ':', MES_SIGUIENTE), ',') WITHIN GROUP (ORDER BY CODIGO) FROM ops.TEMPORADA_SALDOS WHERE ID_CORRIDA = @tp), '|',
+                 (SELECT COUNT(*) FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @tp AND DETIENE = 1));
+EXEC pru.sp_igual N'TEMPORADA: diciembre toma SALDO1 = DICIEMBRE, SALDO2 = ENERO y SALDO3 = 0 (sin columna de plazos)',
+     N'2500.00:2600.00:0.00|800.00:810.00:0.00|MAESTRA_CONSUMO:DICIEMBRE:ENERO,MAESTRA_TDC:DICIEMBRE:ENERO|0', @rs;
+
+/* Noviembre (primer mes): SALDO1 = columna habitual, SALDO2 = DICIEMBRE */
+EXEC ops.sp_prueba_lectura @proceso = 'ASIG', @fecha = '2026-11-20';
+SET @tp = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'PRUEBA');
+EXEC ops.sp_temporada_ceros @tp;
+SET @rs = CONCAT((SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM stg.ENT_MAESTRA_TDC WHERE ID_CORRIDA = @tp AND RIESGO = '1000000001'), '|',
+                 (SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM stg.ENT_MAESTRA_CONSUMO WHERE ID_CORRIDA = @tp AND CUENTA = '20000001'));
+EXEC pru.sp_igual N'TEMPORADA: noviembre toma SALDO1 de la columna habitual y SALDO2 = DICIEMBRE', N'3000.00:2500.00:0.00|900.00:800.00:0.00', @rs;
+
+/* Febrero (último mes): SALDO1 = FEBRERO, SALDO2 y SALDO3 en 0; vacío = 0 */
+EXEC ops.sp_prueba_lectura @proceso = 'ASIG', @fecha = '2027-02-10';
+SET @tp = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'PRUEBA');
+EXEC ops.sp_temporada_ceros @tp;
+SET @rs = CONCAT((SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM stg.ENT_MAESTRA_TDC WHERE ID_CORRIDA = @tp AND RIESGO = '1000000001'), '|',
+                 (SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM stg.ENT_MAESTRA_CONSUMO WHERE ID_CORRIDA = @tp AND CUENTA = '20000001'), '|',
+                 (SELECT COUNT(*) FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @tp AND TIPO = 'TEMPORADA'));
+EXEC pru.sp_igual N'TEMPORADA: febrero toma SALDO1 = FEBRERO, SALDO2 y SALDO3 en 0; descuento vacío = 0', N'2700.00:0.00:0.00|0.00:0.00:0.00|0', @rs;
+
+/* Encendida fuera de los meses (marzo): columnas habituales y aviso para apagarla */
+EXEC ops.sp_prueba_lectura @proceso = 'ASIG', @fecha = '2027-03-10';
+SET @tp = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'PRUEBA');
+SET @rs = CONCAT((SELECT CONCAT(SALDO1, ':', SALDO2) FROM stg.ENT_MAESTRA_TDC WHERE ID_CORRIDA = @tp AND RIESGO = '1000000001'), '|',
+                 (SELECT COUNT(*) FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @tp AND TIPO = 'TEMPORADA' AND DETIENE = 0), '|',
+                 (SELECT COUNT(*) FROM ops.TEMPORADA_SALDOS WHERE ID_CORRIDA = @tp));
+EXEC pru.sp_igual N'TEMPORADA: encendida en marzo usa las columnas habituales y avisa que hay que apagarla', N'3000.00:4500.00|2|0', @rs;
+
+/* Apagada con columnas de temporada en la base: columnas habituales y aviso para encenderla */
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
+EXEC ops.sp_prueba_lectura @proceso = 'ASIG', @fecha = '2026-12-10';
+SET @tp = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'PRUEBA');
+SET @rs = CONCAT((SELECT CONCAT(SALDO1, ':', SALDO2) FROM stg.ENT_MAESTRA_TDC WHERE ID_CORRIDA = @tp AND RIESGO = '1000000001'), '|',
+                 (SELECT COUNT(*) FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @tp AND TIPO = 'TEMPORADA' AND DETIENE = 0
+                  AND EJEMPLOS LIKE N'%SALDOS[_]TEMPORADA = 0%'));
+EXEC pru.sp_igual N'TEMPORADA: apagada con columnas de temporada en la base usa las habituales y avisa', N'3000.00:4500.00|2', @rs;
+
+/* Hora de cambio: el último día del mes por la tarde ya cuenta como el mes siguiente */
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
+UPDATE cfg.PARAMETRO SET VALOR = '15:00' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_HORA_CAMBIO';
+DECLARE @te1 NVARCHAR(12), @te2 NVARCHAR(12);
+INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, INICIO, ESTATUS) VALUES ('486', 'PRUEBA', '2026-11-30', '2026-11-30T16:10:00', 'CANCELADA');
+SET @tc = SCOPE_IDENTITY();
+EXEC ops.sp_temporada_estado @tc, NULL, NULL, @te1 OUTPUT;
+UPDATE ops.CORRIDA SET INICIO = '2026-11-30T10:00:00' WHERE ID_CORRIDA = @tc;
+EXEC ops.sp_temporada_estado @tc, NULL, NULL, @te2 OUTPUT;
+DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @tc;
+UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_HORA_CAMBIO';
+EXEC pru.sp_igual N'TEMPORADA: con SALDOS_TEMPORADA_HORA_CAMBIO el 30 de noviembre por la tarde ya es diciembre', N'DICIEMBRE|NOVIEMBRE', CONCAT(@te1, '|', @te2);
+
+/* Actualización: al cambiar de mes, SALDO1-3 se recalculan con el último renglón de la base maestra y suben a CYBER */
+INSERT INTO @tsal SELECT CUENTA, SALDO1, SALDO2, SALDO3, ID_CORRIDA_ULT FROM dat.DAT_486 WHERE CUENTA IN ('1000000001', '20000001');
+INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, ESTATUS) VALUES ('486', 'ACT', '2027-01-12', 'CANCELADA');
+SET @ta = SCOPE_IDENTITY();
+EXEC ops.sp_temporada_act @ta;
+EXEC ops.sp_act_script_pvs_ree @ta;
+SET @t1 = (SELECT CUENTA2 FROM dat.DAT_486 WHERE CUENTA = '1000000001');
+SET @rs = CONCAT((SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM dat.DAT_486 WHERE CUENTA = '1000000001'), '|',
+                 (SELECT CONCAT(SALDO1, ':', SALDO2, ':', SALDO3) FROM dat.DAT_486 WHERE CUENTA = '20000001'), '|',
+                 (SELECT COUNT(*) FROM ops.TEMPORADA_CAMBIO WHERE ID_CORRIDA = @ta AND CUENTA IN ('1000000001', '20000001')), '|',
+                 (SELECT COUNT(*) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @ta AND SCRIPT = 'ACT_PVS_REE'
+                    AND SENTENCIA = CONCAT(N'update RCVRY.uda1 set u1actasig=''000000002600.00'' ,u1vdoasig=''000000002700.00'' ,u1minasig=''000000000000.00'' ,u1uso1=''2600.00'' ,u1uso2=''2700.00'' ,u1uso3=''0.00'' Where u1acct=''', @t1, N''';')));
+DELETE FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @ta;
+DELETE FROM ops.TEMPORADA_CAMBIO WHERE ID_CORRIDA = @ta;
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @ta;
+DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @ta;
+UPDATE d SET SALDO1 = t.S1, SALDO2 = t.S2, SALDO3 = t.S3, ID_CORRIDA_ULT = t.ULT FROM dat.DAT_486 d JOIN @tsal t ON t.CUENTA = d.CUENTA;
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
+EXEC pru.sp_igual N'TEMPORADA: la actualización de enero recalcula SALDO1 = ENERO y SALDO2 = FEBRERO con la base guardada (TDC y Consumo) y los sube en ACT_PVS_REE',
+     N'2600.00:2700.00:0.00|810.00:0.00:0.00|2|1', @rs;
+GO
+
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
 DECLARE @dg NVARCHAR(4000) = N'OK';
 BEGIN TRY EXEC ops.sp_diagnostico @escribir = 0, @cyber = 0; END TRY BEGIN CATCH SET @dg = CONCAT(ERROR_NUMBER(), N' ', ERROR_MESSAGE()); END CATCH;

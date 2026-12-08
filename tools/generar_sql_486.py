@@ -603,6 +603,11 @@ PARAMETROS = [
     ("ALERTA_NUEVAS", "100", "Más cuentas nuevas que esto dispara la alerta (aem_alerta)"),
     ("DIAS_FE_REG", "30", "FE_REG = FE_REC + días"),
     ("ASIG_FECHAS_INICIO_MES", "1", "1 = en la primera asignación del mes de cada segmento, las cuentas que ya estaban y llegan en la base maestra quedan con FE_REC y FE_ASIG del día (FE_REG = FE_REC + DIAS_FE_REG); 0 = conservan sus fechas"),
+    # Saldos de temporada (descuentos navideños, REQ 2026-091785/787; sql/24_sp_temporada.sql)
+    ("SALDOS_TEMPORADA", "0", "1 = temporada de descuentos encendida (se prende y apaga a mano): SALDO1 = descuento del mes, SALDO2 = descuento del mes siguiente (0 en el último), SALDO3 = 0. Fuera de los meses de SALDOS_TEMPORADA_MESES se usan las columnas habituales"),
+    ("SALDOS_TEMPORADA_MESES", "NOVIEMBRE,DICIEMBRE,ENERO,FEBRERO", "Meses de la temporada, en orden. La columna del mes es la de SALDO1 + ' ' + el mes; en el primero SALDO1 sale de la columna habitual"),
+    ("SALDOS_TEMPORADA_ARCHIVOS", "MAESTRA_TDC,MAESTRA_CONSUMO", "Bases maestras a las que aplica la temporada (Hipotecario no entra)"),
+    ("SALDOS_TEMPORADA_HORA_CAMBIO", "", "Vacío = el mes es el de la fecha de la corrida. Con una hora (ej. 15:00), el último día del mes una corrida que empieza a esa hora o después ya toma el mes siguiente"),
     ("NEGATIVO_MODO", "CERO", "Importes negativos en SCBSDOS (DMCURBAL, U1PAGMIN, DMAMTDLQ) y scripts de saldos: CERO (: saldo <= 0 se retira, sube en cero antes del retiro) | ABS_LEGADO | SIGNO"),
     ("LADAS_2_DIGITOS", "33,55,56,81", "Ladas de 2 dígitos (telbnx.prg); el resto son de 3"),
     ("LADAS_044", "55,56", "Celulares de estas ladas van con área 044; el resto con 045"),

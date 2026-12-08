@@ -276,9 +276,30 @@ BEGIN
       AND EXISTS (SELECT 1 FROM ops.ETIQUETA6_BLANQUEO b WHERE b.ID_CORRIDA = @id_corrida AND b.TIPO = 'TRAMO' AND b.CUENTA = d.CUENTA);
     SET @b = @@ROWCOUNT;
     SET @n += @b;
+    /* Saldos de temporada (sql/24): las cuentas a las que la actualización les cambió SALDO1-3, con el formato del SCBSDOS
+       (U1ACTASIG/U1VDOASIG/U1MINASIG con signo y ceros a la izquierda; U1USO1-3 como texto con dos decimales) */
+    DECLARE @s INT, @w1 INT, @w2 INT, @w3 INT;
+    SELECT @w1 = MAX(CASE WHEN CAMPO = 'U1ACTASIG' THEN ANCHO END), @w2 = MAX(CASE WHEN CAMPO = 'U1VDOASIG' THEN ANCHO END),
+           @w3 = MAX(CASE WHEN CAMPO = 'U1MINASIG' THEN ANCHO END)
+    FROM cfg.SALIDA WHERE CLIENTE = @cliente AND ARCHIVO = 'SCBSDOS';
+    INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
+    SELECT @id_corrida, 'ACT_PVS_REE', @n + ROW_NUMBER() OVER (ORDER BY c.CUENTA2),
+           CONCAT(N'update RCVRY.uda1 set u1actasig=''', cfg.fn_pad_importe(c.SALDO1, ISNULL(@w1, 13), 'SIGNO'),
+                  N''' ,u1vdoasig=''', cfg.fn_pad_importe(c.SALDO2, ISNULL(@w2, 13), 'SIGNO'),
+                  N''' ,u1minasig=''', cfg.fn_pad_importe(c.SALDO3, ISNULL(@w3, 13), 'SIGNO'),
+                  N''' ,u1uso1=''', CONVERT(VARCHAR(20), CAST(ISNULL(c.SALDO1, 0) AS DECIMAL(13,2))),
+                  N''' ,u1uso2=''', CONVERT(VARCHAR(20), CAST(ISNULL(c.SALDO2, 0) AS DECIMAL(13,2))),
+                  N''' ,u1uso3=''', CONVERT(VARCHAR(20), CAST(ISNULL(c.SALDO3, 0) AS DECIMAL(13,2))),
+                  N''' Where u1acct=''', c.CUENTA2, N''';')
+    FROM ops.TEMPORADA_CAMBIO c
+    JOIN dat.DAT_486 d ON d.CLIENTE = @cliente AND d.CUENTA = c.CUENTA
+    WHERE c.ID_CORRIDA = @id_corrida AND c.CUENTA2 IS NOT NULL;
+    SET @s = @@ROWCOUNT;
+    SET @n += @s;
     INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
     VALUES (@id_corrida, 'ACT_PVS_REE', @n + 1, N'commit;'), (@id_corrida, 'ACT_PVS_REE', @n + 2, N'exit;');
-    SET @msg = CONCAT(N'ACT_PVS_REE: ', @n - @b, N' cuentas (PVS -> U1ARCOD1, REE -> U1ARCOD3); ', @b, N' blanqueos de ETIQUETA6 (U1EXT2)');
+    SET @msg = CONCAT(N'ACT_PVS_REE: ', @n - @b - @s, N' cuentas (PVS -> U1ARCOD1, REE -> U1ARCOD3); ', @b, N' blanqueos de ETIQUETA6 (U1EXT2)',
+                      CASE WHEN @s > 0 THEN CONCAT(N'; ', @s, N' saldos de temporada (U1ACTASIG, U1VDOASIG, U1MINASIG, U1USO1-3)') ELSE N'' END);
     EXEC ops.sp_log @id_corrida, 'SCRIPT PVS REE', 'OK', @n, @msg;
 END;
 GO
