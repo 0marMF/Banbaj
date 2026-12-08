@@ -8,9 +8,9 @@ Todos llevan la firma de Asignaciones y el aviso de confidencialidad.
 
 | Uso | Color |
 |---|---|
-| Encabezado del correo y de las tablas | Morado del logotipo `#a54686` |
+| Encabezado del correo y de las tablas | Morado de BanBajío `#583b95` (el del sitio bb.com.mx) |
 | Franja de los correos de alerta (importancia alta) y línea de la firma | Rojo del logotipo `#ed1c24` |
-| Enlaces secundarios | Morado oscuro `#7d3466` |
+| Enlaces secundarios | Morado oscuro `#42296f` |
 | Fondo, tarjeta, texto y bordes | Grises del formato de ejemplo (`#f0f2f5`, `#f8fafc`, `#475569`, `#e2e8f0`) |
 
 Cada correo tiene un título en el encabezado (por ejemplo "Asignación realizada" o el tipo de hallazgo), el texto principal y una tarjeta con el detalle. El cuerpo lo arma el código (`tools/generar_sql_486.py`, función `cuerpo_correo`) y la semilla lo actualiza en cada instalación. El asunto, la lista y la importancia los puede cambiar el equipo sin que la semilla los pise.

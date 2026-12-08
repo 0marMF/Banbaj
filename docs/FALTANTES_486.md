@@ -50,7 +50,7 @@ Banbaj usa stores propios en CYBER. Los que usa hoy producción (`JSP_CORREOS_48
 ## Correos y formato
 
 - [ ] **Teléfono de la firma:** el formato del equipo trae (0155) 7099 0104 Ext. 1416; la firma anterior tenía (55) 5276 8513. Confirmar cuál va.
-- [ ] **Colores:** morado `#a54686` y rojo `#ed1c24` salen de fuentes públicas del logotipo de BanBajío; si el banco o SERTEC tienen un manual de marca, ajustar `COLOR` en `tools/generar_sql_486.py`.
+- [ ] **Colores:** morado `#583b95` (el del sitio bb.com.mx, elegido por el equipo) y rojo `#ed1c24` del logotipo de BanBajío; si el banco o SERTEC tienen un manual de marca, ajustar `COLOR` en `tools/generar_sql_486.py`.
 
 ## Operación
 
