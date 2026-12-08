@@ -1815,6 +1815,7 @@ EXEC pru.sp_igual N'VISTAS: un campo de CYBER que no está en cfg.CYBER_CAMPO no
    sin refresco previo no hace nada (el orquestador lo hace al final); con refresco previo, AEM y MIS ven el cambio */
 DECLARE @tc_folio VARCHAR(30) = (SELECT TOP (1) FOLIO FROM aem.DAT_486 ORDER BY FOLIO), @tc_nom NVARCHAR(200), @tc1 INT, @tc2 NVARCHAR(10);
 SET @tc_nom = (SELECT TOP (1) NOMBRE1 FROM dat.DAT_486 WHERE FOLIO = @tc_folio);
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
 DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO IN ('VISTAS USUARIO', 'VISTAS USUARIO PAGOS');
 UPDATE dat.DAT_486 SET NOMBRE1 = 'NOMBRE TRAS CAMBIO' WHERE FOLIO = @tc_folio;
 EXEC ops.sp_vistas_usuario_tras_cambio @idv, 'VISTAS USUARIO PAGOS', @sin_bajar = 1, @solo_prueba = 1;
@@ -1827,6 +1828,7 @@ SET @rs = CONCAT(@tc1, '|', IIF(@tc2 IN ('OK', 'AVISO'), 'REFRESCADO', ISNULL(@t
 UPDATE dat.DAT_486 SET NOMBRE1 = @tc_nom WHERE FOLIO = @tc_folio;
 DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO IN ('VISTAS USUARIO', 'VISTAS USUARIO PAGOS');
 EXEC ops.sp_vistas_usuario_armar @idv;
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
 EXEC pru.sp_igual N'VISTAS: tras un cambio posterior (pagos en CYBER, scripts, retiro) se vuelven a refrescar; sin refresco previo no',
      N'0|REFRESCADO|1', @rs;
 
