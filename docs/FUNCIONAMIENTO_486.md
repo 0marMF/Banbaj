@@ -160,10 +160,10 @@ Llegan de lunes a viernes los archivos de saldos y pagos.
 | 5 | `sp_act_preparar` | Cruza saldos con el DAT (TDC por crédito, Consumo por número de CYBER) y arma los scripts de saldos, vencido y pago mínimo |
 | 6 | `sp_validar 'RETIRO'` | Criterios de retiro: TDC cerrada o normalizada, Consumo sin tramo, saldo actual menor o igual a cero |
 | 7 | `sp_act_aplicar` | Actualiza saldos en el DAT |
-| 8 | `sp_act_pagos` | Arma el SCBPAG con los pagos nuevos (quita los que ya se arribaron) y los guarda en `dat.PAGO_ARRIBADO` |
+| 8 | `sp_act_pagos` | Arma el SCBPAG con los pagos nuevos (quita los que ya se arribaron), por CUENTA2 (486-folio), y los guarda en `dat.PAGO_ARRIBADO` |
 | 9 | `sp_homologar` sobre el DAT | REE por segmento, tramo y tipo (`estructura.prg`) |
 | 10 | `sp_act_script_pvs_ree` | Script `ACT_PVS_REE` que sube PVS y REE a `RCVRY.uda1` |
-| 11 | `sp_generar_salidas 'ACT'` | Genera SCBPAG y la copia del DAT para MIS |
+| 11 | `sp_generar_salidas 'ACT'` | Genera el SCBPAG |
 
 **Saldos negativos:** suben a CYBER como cero (`NEGATIVO_MODO = CERO`). Una cuenta con saldo menor o igual a cero se va a retiro, así que antes de retirarse CYBER recibe 0 y no un negativo.
 
@@ -284,7 +284,8 @@ AEM y MIS no reciben archivos: consultan directo su esquema en SQL Server, con s
 - **Cuándo se actualiza:**
   - al terminar OK la actualización (después de los scripts de saldos en CYBER);
   - al terminar OK la asignación;
-  - otra vez cuando suben los saldos, para que las cuentas nuevas traigan ESTATUS y ABAN_SR de CYBER.
+  - otra vez cuando suben los saldos, para que las cuentas nuevas traigan ESTATUS y ABAN_SR de CYBER;
+  - otra vez después de la actualización cada vez que algo cambia: los scripts de saldos en CYBER corridos a mano, un retiro aplicado o cerrado a mano, y el cierre del cuadre de pagos (los pagos del SCBPAG ya en CYBER).
 
   Los datos de CYBER se leen directo de las tablas, sin ejecutar ningún store: ESTATUS de `DELQMST` y ABAN_SR de `RPT_DAT_486_1`, tal como la deja la última corrida de `PROC_DAT_486` en CYBER.
 - **Si algo falla:** la corrida no cambia de estatus; los usuarios se quedan con lo último y llega un hallazgo.
@@ -384,7 +385,7 @@ Las salidas se definen en `cfg.SALIDA_ARCHIVO` (archivo, proceso, origen, nombre
 | ASIG | sub_mst.TXT | Teléfonos para la remesa de CYBER |
 | ASIG | sub_mail.TXT | Correos para la remesa de CYBER |
 | ASIG | SCBACTH_486NU.TXT / SCBACTH_486REA.TXT | Gescar de nuevas y reasignadas |
-| ACT | SCBPAG.TXT | Arribo de pagos |
+| ACT | SCBPAG.TXT | Arribo de pagos, por CUENTA2 (486-folio) |
 | ACT | scripts ACT_SALDOS, ACT_VENCIDO, ACT_PAGMIN, ACT_PVS_REE | Saldos y PVS/REE en CYBER |
 | RETIRO | SCBACTH_486.TXT, RETIROS_486_<fecha>.csv | Gescar de retiro y folios retirados |
 | ETI | SCBSDOS.TXT | SCBSDOS de etiquetado |

@@ -56,7 +56,7 @@ Este manual explica el proceso en ese orden. No hace falta saber programar: todo
 
 **Entra:** `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv` y `BASE MAESTRA_HIPOTECARIO*.csv`. Solo corre si la actualización del día ya terminó OK.
 
-**Llave única: el riesgo.** En TDC es el ACC_NUM; en Consumo e Hipotecario, el crédito. Con él se reparten los folios nuevos, se reconocen las reasignadas (el riesgo ya tuvo folio) y se decide qué se devuelve (el riesgo no viene en su base). La cuenta armada de TDC (últimos 4 dígitos de PRIME+4DIG + RFC) sigue yendo a CYBER como cuenta del banco (DMSSNUM, SCBPAG), pero no es la llave.
+**Llave única: el riesgo.** En TDC es el ACC_NUM; en Consumo e Hipotecario, el crédito. Con él se reparten los folios nuevos, se reconocen las reasignadas (el riesgo ya tuvo folio) y se decide qué se devuelve (el riesgo no viene en su base). La cuenta armada de TDC (últimos 4 dígitos de PRIME+4DIG + RFC) sigue yendo a CYBER como cuenta del banco (DMSSNUM), pero no es la llave. El SCBPAG va por CUENTA2 (486-folio).
 
 **Un segmento a la vez.** Si llega TDC y Consumo llega más tarde, cada uno tiene su propia asignación, con sus archivos, sus avisos y su confirmación. Una base que ya se asignó ese día no se vuelve a tomar.
 

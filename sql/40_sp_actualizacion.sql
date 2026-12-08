@@ -157,10 +157,11 @@ GO
 
 /* ---------------------------------------------------------------------
    Pagos (pagos.prg). Se arriban TODOS los pagos (decisión): la CUENTA de
-   SCBPAG (cuenta del banco: CTA_BANCO, en TDC la armada) se busca en este orden:
+   El SCBPAG va por CUENTA2 (486-folio), como lo carga CYBER. Para encontrar la cuenta del pago
+   (CUENTA = cuenta del banco, CTA_BANCO; y su CUENTA2) se busca en este orden:
      1. DAT por RIESGO   2. DAT por CUENTA
      3. histórico de folios por RIESGO   4. histórico por CUENTA (cuentas retiradas)
-     5. si no aparece, el CREDITO tal como llegó (sin CUENTA2)
+     5. si no aparece, el CREDITO tal como llegó (sin CUENTA2: en el SCBPAG va el crédito y se avisa)
    No se repite lo ya arribado (dat.PAGO_ARRIBADO: CUENTA + FE_PAG + IMPORTE).
    Dos pagos iguales en el mismo archivo se arriban los dos, como hoy.
    Los negativos no llegan aquí: la regla PAGOS_NEGATIVOS los excluye y avisa.
@@ -182,8 +183,8 @@ BEGIN
     END;
 
     SELECT p.FILA, p.RIESGO, p.IMPORTE, p.FECHA,
-           COALESCE(d.CTA_BANCO, d.CUENTA, h.CTA_BANCO, h.CUENTA, LEFT(LTRIM(RTRIM(p.RIESGO)), 25)) AS CUENTA,   -- cuenta del banco, como va en SCBPAG
-           COALESCE(d.CUENTA2, h.CUENTA2) AS CUENTA2,
+           COALESCE(d.CTA_BANCO, d.CUENTA, h.CTA_BANCO, h.CUENTA, LEFT(LTRIM(RTRIM(p.RIESGO)), 25)) AS CUENTA,   -- cuenta del banco (llave para no repetir pagos)
+           COALESCE(d.CUENTA2, h.CUENTA2) AS CUENTA2,                                                         -- 486-folio, como va en el SCBPAG
            CASE WHEN d.CUENTA IS NOT NULL THEN 'DAT' WHEN h.CUENTA IS NOT NULL THEN 'HISTORICO' ELSE 'SIN CRUCE' END AS FUENTE
     INTO #p
     FROM stg.ENT_PAGOS p

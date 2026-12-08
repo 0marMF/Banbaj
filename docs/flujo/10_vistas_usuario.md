@@ -54,6 +54,14 @@ SELECT * FROM cfg.VISTA_COLUMNA WHERE CLIENTE = '486' AND VISTA = 'MIS' ORDER BY
 | Al terminar OK la **actualización**, después de los scripts de saldos y PVS en CYBER | `VISTAS USUARIO` |
 | Al terminar OK la **asignación**, después de escribir los archivos | `VISTAS USUARIO` |
 | Cuando el arribo detecta que **subieron los saldos**: las cuentas nuevas ya existen en CYBER y salen con ESTATUS y ABAN_SR | `VISTAS USUARIO SALDOS` |
+| Después de la actualización, si los **scripts de saldos/PVS en CYBER** se corren después (a mano con `ops.sp_act_cyber`) | `VISTAS USUARIO ACT CYBER` |
+| Después de la actualización, si el **retiro se aplica a mano** (`ops.sp_retiro`) | `VISTAS USUARIO RETIRO` |
+| Si el **RETIRO en CYBER** se cierra a mano (`ops.sp_retiro_cerrar … @con_cyber = 1`) | `VISTAS USUARIO RETIRO CYBER` |
+| Cuando el **cuadre de pagos** termina (los pagos del SCBPAG ya están en CYBER, o a la hora límite) | `VISTAS USUARIO PAGOS` |
+
+**Cada corrida refresca una vez la suya.** En un día con actualización y una o más asignaciones (o solo actualización), las vistas se refrescan al terminar la actualización y otra vez al terminar cada asignación; la última que termina deja la foto más reciente.
+
+Los últimos cuatro los hace `ops.sp_vistas_usuario_tras_cambio`: solo refresca si esa corrida ya tuvo su refresco (`VISTAS USUARIO`), así que la misma corrida no se refresca dos veces seguidas por la misma razón. Así, tras la actualización, AEM y MIS siempre ven lo último del DAT y de CYBER.
 
 Va fuera del `TRY` de la corrida: si falla, la corrida no cambia de estatus.
 

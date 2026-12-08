@@ -495,8 +495,10 @@ BEGIN
     COMMIT TRANSACTION;
     EXEC ops.sp_log @id_corrida, 'RETIRO', 'OK', @n;
 
-    /* Archivos planos del retiro (cfg.SALIDA_ARCHIVO, PROCESO = 'RETIRO'): devolución para CYBER
-       (MX_G1MCT_DVBJIG_*), gescar de retiro (SCBACTH_486) y lista de folios para operación */
+    /* Archivos planos del retiro (cfg.SALIDA_ARCHIVO, PROCESO = 'RETIRO'): gescar de retiro (SCBACTH_486)
+       y lista de folios para operación */
     EXEC ops.sp_generar_salidas @id_corrida, 'RETIRO';
+    /* Retiro aplicado a mano después del refresco de la corrida: AEM y MIS dejan de ver esas cuentas */
+    EXEC ops.sp_vistas_usuario_tras_cambio @id_corrida, 'VISTAS USUARIO RETIRO';
 END;
 GO

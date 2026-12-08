@@ -650,9 +650,9 @@ FROM (SELECT N'SCBPAG: 4 líneas de 104' AS p, N'4|0' AS e,
              CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG'), '|',
                     (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG' AND DATALENGTH(LINEA) / 2 <> 104)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'SCBPAG: línea completa (pagos.prg)' AS p,
-             CONCAT(N'5001', LEFT(N'20000001' + SPACE(25), 25), N'11022026', N'000000001000.00', N'pbank ', N'SERTEC  ', N'11032026', LEFT(N'PAGO' + SPACE(15), 15), N'000000001000.00') AS e,
-             (SELECT LINEA FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG' AND LINEA LIKE N'500120000001 %') AS o) x;
+FROM (SELECT N'SCBPAG: línea completa por CUENTA2 (486-folio)' AS p,
+             CONCAT(N'5001', LEFT(N'486-102' + SPACE(25), 25), N'11022026', N'000000001000.00', N'pbank ', N'SERTEC  ', N'11032026', LEFT(N'PAGO' + SPACE(15), 15), N'000000001000.00') AS e,
+             (SELECT LINEA FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG' AND LINEA LIKE N'5001486-102 %') AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ACT: REE (estructura.prg): TDC 60-89 = REEST, personal 90+ vacío' AS p, CAST(N'REEST|' AS NVARCHAR(4000)) AS e,
              CAST(CONCAT((SELECT REE FROM dat.DAT_486 WHERE CUENTA = '1000000003'), '|', (SELECT REE FROM dat.DAT_486 WHERE CUENTA = '20000001')) AS NVARCHAR(4000)) AS o) x;
@@ -1810,6 +1810,47 @@ EXEC pru.sp_igual N'VISTAS: la tabla y la columna de cuenta de ABAN_SR se cambia
 SET @err = NULL;
 BEGIN TRY EXEC cfg.sp_vista_columna_alta 'MIS', N'X_CYBER', 'CYBER', N'NO_EXISTE'; END TRY BEGIN CATCH SET @err = CAST(ERROR_NUMBER() AS NVARCHAR(10)); END CATCH;
 EXEC pru.sp_igual N'VISTAS: un campo de CYBER que no está en cfg.CYBER_CAMPO no se puede dar de alta', N'50838', @err;
+
+/* Cambios después del refresco de la corrida (scripts de la actualización en CYBER, retiro a mano, pagos ya en CYBER):
+   sin refresco previo no hace nada (el orquestador lo hace al final); con refresco previo, AEM y MIS ven el cambio */
+DECLARE @tc_folio VARCHAR(30) = (SELECT TOP (1) FOLIO FROM aem.DAT_486 ORDER BY FOLIO), @tc_nom NVARCHAR(200), @tc1 INT, @tc2 NVARCHAR(10);
+SET @tc_nom = (SELECT TOP (1) NOMBRE1 FROM dat.DAT_486 WHERE FOLIO = @tc_folio);
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO IN ('VISTAS USUARIO', 'VISTAS USUARIO PAGOS');
+UPDATE dat.DAT_486 SET NOMBRE1 = 'NOMBRE TRAS CAMBIO' WHERE FOLIO = @tc_folio;
+EXEC ops.sp_vistas_usuario_tras_cambio @idv, 'VISTAS USUARIO PAGOS', @sin_bajar = 1, @solo_prueba = 1;
+SET @tc1 = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO = 'VISTAS USUARIO PAGOS');
+EXEC ops.sp_log @idv, 'VISTAS USUARIO', 'OK', NULL, N'Refresco de la corrida (prueba)';
+EXEC ops.sp_vistas_usuario_tras_cambio @idv, 'VISTAS USUARIO PAGOS', @sin_bajar = 1, @solo_prueba = 1;
+SET @tc2 = (SELECT TOP (1) ESTATUS FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO = 'VISTAS USUARIO PAGOS' ORDER BY ID DESC);
+SET @rs = CONCAT(@tc1, '|', IIF(@tc2 IN ('OK', 'AVISO'), 'REFRESCADO', ISNULL(@tc2, 'SIN PASO')), '|',
+                 (SELECT COUNT(*) FROM aem.DAT_486 WHERE FOLIO = @tc_folio AND NOMBRE1 = 'NOMBRE TRAS CAMBIO'));
+UPDATE dat.DAT_486 SET NOMBRE1 = @tc_nom WHERE FOLIO = @tc_folio;
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @idv AND PASO IN ('VISTAS USUARIO', 'VISTAS USUARIO PAGOS');
+EXEC ops.sp_vistas_usuario_armar @idv;
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
+EXEC pru.sp_igual N'VISTAS: tras un cambio posterior (pagos en CYBER, scripts, retiro) se vuelven a refrescar; sin refresco previo no',
+     N'0|REFRESCADO|1', @rs;
+
+/* En un día con actualización y una o más asignaciones, cada corrida refresca las vistas una vez (la suya);
+   repetir el refresco de la misma corrida no lo duplica */
+DECLARE @vd_act INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND ESTATUS = 'OK'),
+        @vd_a1 INT, @vd_a2 INT;
+SELECT @vd_a1 = MIN(ID_CORRIDA), @vd_a2 = MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'OK';
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA IN (@vd_act, @vd_a1, @vd_a2) AND PASO = 'VISTAS USUARIO';
+EXEC ops.sp_vistas_usuario_refrescar @vd_act, @sin_bajar = 1, @solo_prueba = 1;   -- actualización
+EXEC ops.sp_vistas_usuario_refrescar @vd_a1, @sin_bajar = 1, @solo_prueba = 1;    -- primera asignación
+EXEC ops.sp_vistas_usuario_refrescar @vd_a2, @sin_bajar = 1, @solo_prueba = 1;    -- segunda asignación
+EXEC ops.sp_vistas_usuario_refrescar @vd_a2, @sin_bajar = 1, @solo_prueba = 1;    -- la misma otra vez: no repite
+SET @rs = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @vd_act AND PASO = 'VISTAS USUARIO'), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @vd_a1 AND PASO = 'VISTAS USUARIO'), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @vd_a2 AND PASO = 'VISTAS USUARIO'), '|',
+                 IIF(@vd_a1 <> @vd_a2, 'DOS ASIG', 'UNA ASIG'));
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA IN (@vd_act, @vd_a1, @vd_a2) AND PASO = 'VISTAS USUARIO';
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';
+EXEC pru.sp_igual N'VISTAS: actualización y cada asignación del día refrescan una vez cada una; la misma corrida no repite',
+     N'1|1|1|DOS ASIG', @rs;
 
 /* Sin el parámetro no hace nada; con el paso ya OK no repite */
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'VISTAS_USUARIO';

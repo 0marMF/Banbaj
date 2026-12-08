@@ -96,7 +96,7 @@ Qué hace `JSP_CORREOS_486_BANBAJ`: inactiva (`HIAS`) lo que está en `ADDRESS` 
 
 | Archivo | Qué es |
 | --- | --- |
-| `SCBPAG.TXT` | Arribo de pagos, 104 posiciones (pagos.prg) |
+| `SCBPAG.TXT` | Arribo de pagos, 104 posiciones (pagos.prg), con la cuenta como CUENTA2 (486-folio). Si el pago no cruza con el DAT ni con el histórico, va el crédito tal como llegó y queda un AVISO |
 | `cyber\ACT_SALDOS.sql`, `ACT_VENCIDO.sql`, `ACT_PAGMIN.sql` | Saldos y etiqueta (SEG), vencido y pago mínimo |
 | `cyber\ACT_PVS_REE.sql` | Días de mora (PVS → U1ARCOD1) y REE (→ U1ARCOD3) de todas las cuentas del DAT |
 

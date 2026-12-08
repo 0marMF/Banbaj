@@ -17,6 +17,8 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 3 | Script para borrar lo que ya no se usa | `sql/instalacion/08_limpiar_salidas_retiradas.sql` (una vez) |
 | 4 | Diagnóstico con el error completo y resultado `PARA_COPIAR` | `87_sp_diagnostico.sql` |
 | 5 | Credencial propia para el 192.168.50.51 (`PNM_SQL`) | `74_sp_cyber.sql`, capturar `PNM_SQL` y `EXEC cfg.sp_telbaj_conectar;` |
+| 6 | El `SCBPAG.TXT` de la actualización va por CUENTA2 (486-folio), no por la cuenta del banco | La semilla `90_semilla_486.sql` (y `40_sp_actualizacion.sql`) |
+| 7 | Tras la actualización, las vistas y tablas de AEM y MIS se vuelven a refrescar cada vez que algo cambia después | `79_sp_vistas_usuario.sql`, `78_sp_automatico.sql`, `77_sp_retiro_automatico.sql` y `30_sp_asignacion.sql` |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -105,6 +107,34 @@ SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 - Capturar otra vez una credencial reemplaza la anterior; después siempre corre `EXEC cfg.sp_telbaj_conectar;`.
 - `ops.sp_diagnostico` muestra si `PNM_SQL` está capturada y, si un servidor rechaza el usuario, dice cuál credencial corresponde.
 - En una instalación nueva, `03_parametros_y_credenciales.sql` ya pide por separado el usuario y la contraseña del 50.53 y del 50.51.
+
+### 6. SCBPAG por CUENTA2
+
+- El `SCBPAG.TXT` que genera la actualización ahora lleva en la posición de la cuenta (25 caracteres, después de `5001`) la **CUENTA2** (`486-folio`), como la carga CYBER. Antes llevaba la cuenta del banco (en TDC la armada, en Consumo e Hipotecario el crédito).
+- El resto del renglón no cambia: 104 posiciones, fecha de pago, importe, `pbank`, `SERTEC`, fecha de registro y `PAGO`.
+- Si un pago no cruza con el DAT ni con el histórico (no tiene CUENTA2), va el crédito tal como llegó y queda el AVISO de siempre en la bitácora (`ACT PAGOS`).
+- El cuadre de pagos contra CYBER ya comparaba por CUENTA2; no cambia. Los pagos ya arribados se siguen reconociendo igual, así que no se repiten.
+- Se aplica al volver a correr la semilla (`cfg.SALIDA` del `SCBPAG`). Para revisarlo sin correr todo:
+  ```sql
+  SELECT EXPRESION FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'SCBPAG' AND CAMPO = 'CUENTA';   -- ISNULL(d.CUENTA2, d.CUENTA)
+  ```
+
+### 7. Vistas de AEM y MIS al día después de la actualización
+
+`aem.DAT_486`, `aem.RETIROS_HOY` y `mis.DAT_486` ya se refrescaban al terminar la actualización. Ahora también se vuelven a refrescar cuando algo cambia **después** de ese refresco:
+
+| Qué cambia después | Paso en la bitácora |
+| --- | --- |
+| Los scripts de saldos, vencido, pago mínimo y PVS/REE en CYBER se corren a mano (`EXEC ops.sp_act_cyber <corrida>;`) | `VISTAS USUARIO ACT CYBER` |
+| El retiro se aplica a mano (`EXEC ops.sp_retiro <corrida>;`) | `VISTAS USUARIO RETIRO` |
+| El RETIRO en CYBER se cierra a mano (`EXEC ops.sp_retiro_cerrar <corrida>, @con_cyber = 1;`) | `VISTAS USUARIO RETIRO CYBER` |
+| El cuadre automático de pagos termina (los pagos del SCBPAG ya están en CYBER, o llegó la hora límite) | `VISTAS USUARIO PAGOS` |
+
+- **Cada corrida del día refresca una vez la suya:** la actualización al terminar y cada asignación al terminar (si ese día llegan una, dos o ninguna). Si solo llega actualización, solo se refresca por ella; con más de una asignación, se refresca por cada una y la última deja la foto más reciente.
+- Los refrescos por cambios posteriores los hace `ops.sp_vistas_usuario_tras_cambio`. Solo refresca si esa corrida ya tuvo su refresco (`VISTAS USUARIO`), para no repetir el mismo refresco dentro de la corrida.
+- Respeta el parámetro `VISTAS_USUARIO` (si está en 0, no hace nada). Si falla, la corrida no cambia y queda el error en la bitácora y el hallazgo de siempre.
+- Las tablas se rearman aparte y se cambian de golpe: AEM y MIS nunca las ven vacías ni a medias.
+- A mano, como siempre: `EXEC ops.sp_vistas_usuario_refrescar <corrida>, @forzar = 1;`
 
 ### Verificación de estos cambios
 

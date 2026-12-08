@@ -188,8 +188,8 @@ IF OBJECT_ID('dat.PAGO_ARRIBADO') IS NULL
 CREATE TABLE dat.PAGO_ARRIBADO (
     ID          BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PAGO_ARRIBADO PRIMARY KEY,
     CLIENTE     VARCHAR(10)    NOT NULL,
-    CUENTA      VARCHAR(25)    NOT NULL,              -- crédito del banco (DAT.CUENTA), como va en SCBPAG
-    CUENTA2     VARCHAR(28)    NULL,                  -- 486-folio (para cuadrar contra lo que baja de CYBER)
+    CUENTA      VARCHAR(25)    NOT NULL,              -- cuenta del banco (llave para no repetir pagos)
+    CUENTA2     VARCHAR(28)    NULL,                  -- 486-folio: va en el SCBPAG y cuadra contra lo que baja de CYBER
     FE_PAG      DATE           NOT NULL,
     IMPORTE     DECIMAL(15,2)  NOT NULL,
     FE_REG      DATE           NULL,                  -- día en que se arribó
