@@ -17,6 +17,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 3 | Script para borrar lo que ya no se usa | `sql/instalacion/08_limpiar_salidas_retiradas.sql` (una vez) |
 | 4 | Diagnóstico con el error completo y resultado `PARA_COPIAR` | `87_sp_diagnostico.sql` |
 | 5 | Credencial propia para el 192.168.50.51 (`PNM_SQL`) | `74_sp_cyber.sql`, capturar `PNM_SQL` y `EXEC cfg.sp_telbaj_conectar;` |
+| 6 | El `SCBPAG.TXT` de la actualización va por CUENTA2 (486-folio), no por la cuenta del banco | La semilla `90_semilla_486.sql` (y `40_sp_actualizacion.sql`) |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -105,6 +106,17 @@ SELECT COUNT(*) AS RANGOS FROM cfg.PLAN_NUMERACION;   -- debe ser > 0
 - Capturar otra vez una credencial reemplaza la anterior; después siempre corre `EXEC cfg.sp_telbaj_conectar;`.
 - `ops.sp_diagnostico` muestra si `PNM_SQL` está capturada y, si un servidor rechaza el usuario, dice cuál credencial corresponde.
 - En una instalación nueva, `03_parametros_y_credenciales.sql` ya pide por separado el usuario y la contraseña del 50.53 y del 50.51.
+
+### 6. SCBPAG por CUENTA2
+
+- El `SCBPAG.TXT` que genera la actualización ahora lleva en la posición de la cuenta (25 caracteres, después de `5001`) la **CUENTA2** (`486-folio`), como la carga CYBER. Antes llevaba la cuenta del banco (en TDC la armada, en Consumo e Hipotecario el crédito).
+- El resto del renglón no cambia: 104 posiciones, fecha de pago, importe, `pbank`, `SERTEC`, fecha de registro y `PAGO`.
+- Si un pago no cruza con el DAT ni con el histórico (no tiene CUENTA2), va el crédito tal como llegó y queda el AVISO de siempre en la bitácora (`ACT PAGOS`).
+- El cuadre de pagos contra CYBER ya comparaba por CUENTA2; no cambia. Los pagos ya arribados se siguen reconociendo igual, así que no se repiten.
+- Se aplica al volver a correr la semilla (`cfg.SALIDA` del `SCBPAG`). Para revisarlo sin correr todo:
+  ```sql
+  SELECT EXPRESION FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'SCBPAG' AND CAMPO = 'CUENTA';   -- ISNULL(d.CUENTA2, d.CUENTA)
+  ```
 
 ### Verificación de estos cambios
 

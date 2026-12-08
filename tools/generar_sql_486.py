@@ -103,7 +103,7 @@ IF COL_LENGTH('dat.DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE dat.DAT_486 ADD ET
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 GO
 /* La llave única (CUENTA) es el riesgo en todos los segmentos. CTA_BANCO es la cuenta del banco que va a CYBER
-   (DMSSNUM del SCBSDOS, SCBPAG, listas de etiquetas): en TDC la armada (últimos 4 dígitos de PRIME+4DIG + RFC), en
+   (DMSSNUM del SCBSDOS, listas de etiquetas): en TDC la armada (últimos 4 dígitos de PRIME+4DIG + RFC), en
    Consumo e Hipotecario el crédito. NULL = registro migrado que todavía no pasa a la llave por riesgo (ops.sp_llave_riesgo_migrar lo llena). */
 IF COL_LENGTH('dat.DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE dat.DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
@@ -791,7 +791,7 @@ CAMPOS_SALIDA = {
     "BLANQUEO_LISTA": [("FOLIO", 0, "TEXTO", "d.FOLIO"), ("CUENTA", 0, "TEXTO", "d.CUENTA"), ("STATUS", 0, "TEXTO", "d.STATUS"),
                        ("ACCION", 0, "TEXTO", "d.ACCION")],
     "SCBPAG": [  # 104 posiciones
-        ("IDE", 3, "CONSTANTE", "'500'"), ("GRUPO", 1, "CONSTANTE", "'1'"), ("CUENTA", 25, "TEXTO", "d.CUENTA"),
+        ("IDE", 3, "CONSTANTE", "'500'"), ("GRUPO", 1, "CONSTANTE", "'1'"), ("CUENTA", 25, "TEXTO", "ISNULL(d.CUENTA2, d.CUENTA)"),  # CUENTA2 (486-folio); sin cruce, el crédito
         ("FE_PAG", 8, "FECHA_MMDDAAAA", "d.FE_PAG"), ("MONT", 15, "IMPORTE", "d.IMPORTE"), ("SEGMENTO", 6, "CONSTANTE", "'pbank'"),
         ("AGEN", 8, "CONSTANTE", "'SERTEC'"), ("FE_REG", 8, "FECHA_MMDDAAAA", "d.FE_REG"), ("TRAN", 15, "CONSTANTE", "'PAGO'"),
         ("MOREAL", 15, "IMPORTE", "d.IMPORTE"),
