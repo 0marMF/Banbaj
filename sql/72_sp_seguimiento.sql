@@ -14,16 +14,16 @@ GO
 
 CREATE OR ALTER PROCEDURE ops.sp_marcar_arribo
     @id_corrida INT,
-    @evento     VARCHAR(20),               -- SOLICITUD / AUTORIZACION / FIN
+    @evento     VARCHAR(20),               -- SOLICITUD / AUTORIZACION / FIN / SALDOS (saldos arriba, marcado a mano)
     @fecha_hora DATETIME2(0) = NULL,       -- NULL = ahora (sirve para capturar una hora pasada)
     @nota       NVARCHAR(400) = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
     SET @evento = UPPER(LTRIM(RTRIM(@evento)));
-    IF @evento NOT IN ('SOLICITUD', 'AUTORIZACION', 'FIN') THROW 50700, '@evento debe ser SOLICITUD, AUTORIZACION o FIN.', 1;
+    IF @evento NOT IN ('SOLICITUD', 'AUTORIZACION', 'FIN', 'SALDOS') THROW 50700, '@evento debe ser SOLICITUD, AUTORIZACION, FIN o SALDOS.', 1;
     IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida) THROW 50701, 'La corrida no existe.', 1;
-    DECLARE @paso VARCHAR(80) = 'ARRIBO ' + @evento;
+    DECLARE @paso VARCHAR(80) = 'ARRIBO ' + @evento + CASE WHEN @evento = 'SALDOS' THEN ' MANUAL' ELSE '' END;   -- el arribo automático lo toma como saldos arriba
     DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = @paso;      -- la última marca es la que vale
     INSERT INTO ops.BITACORA (ID_CORRIDA, FECHA, PASO, ESTATUS, MENSAJE)
     VALUES (@id_corrida, ISNULL(@fecha_hora, SYSDATETIME()), @paso, 'OK', @nota);
