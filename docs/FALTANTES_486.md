@@ -23,7 +23,7 @@ Banbaj usa stores propios en CYBER. Los que usa hoy producción (`JSP_CORREOS_48
 - [ ] Probar en CYBER con `@solo_mostrar = 1` y luego una corrida real con el arribo automático encendido.
 - [ ] Primera corrida con `DIFERENCIA`: revisar el renglón `TEL DIFERENCIA` antes de dejar seguir al job. Si el freno de 30 % (`TEL_DEPURA_MAX_INACTIVAR_PCT`) detiene la primera corrida por lo acumulado de días anteriores, revisarlo y ajustarlo solo esa vez.
 - [ ] Vigilar `CRUCE_DAT` (30 %) con unas semanas de archivos reales; si el banco manda saldos de cuentas que no son nuestras, subir la tolerancia.
-- [ ] Vigilar los primeros días con dos asignaciones: el arribo da los saldos por subidos cuando las cuentas con `DMHOSTUP` del día igualan las del SCBSDOS, y en la segunda asignación eso podría pasar antes de tiempo.
+- [x] Dos asignaciones el mismo día: la validación de saldos ya es por cuenta de cada asignación (diciembre 2026). Pendiente solo vigilar el caso de mismo segmento dos veces, que se marca a mano.
 - [ ] Confirmar con el equipo de asignaciones que los dos SCBSDOS del mismo día no estorban.
 - [ ] Opcional: estructura de `PHONE_G1` para usar el sello de fecha y hora del SCBTEL (`FECHA_G`, `FECHA_A`) como señal, o insertar ahí directamente y dejar de subir el SCBTEL.
 

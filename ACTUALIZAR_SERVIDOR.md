@@ -21,6 +21,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 7 | Tras la actualización, las vistas y tablas de AEM y MIS se vuelven a refrescar cada vez que algo cambia después | `79_sp_vistas_usuario.sql`, `78_sp_automatico.sql`, `77_sp_retiro_automatico.sql` y `30_sp_asignacion.sql` |
 | 8 | Los correos usan el morado de BanBajío del sitio bb.com.mx (`#583b95`) en lugar del magenta (`#a54686`) | `25_sp_correo.sql` y la semilla `90_semilla_486.sql` (plantillas) |
 | 9 | Saldos de temporada (descuentos navideños): de noviembre a febrero SALDO1 = descuento del mes, SALDO2 = del mes siguiente, SALDO3 = 0 | `01_esquemas_tablas.sql`, `20_sp_comunes.sql`, `22_sp_validacion_entrada.sql`, **`24_sp_temporada.sql` (nuevo)**, `40_sp_actualizacion.sql`, `60_sp_orquestadores.sql`, `87_sp_diagnostico.sql` y la semilla; luego encender `SALDOS_TEMPORADA` |
+| 10 | Validación de saldos por cuenta de cada asignación: con dos asignaciones el mismo día, los saldos de una ya no confirman la otra | `01_esquemas_tablas.sql`, `72_sp_seguimiento.sql` y `76_sp_arribo_cyber.sql` |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -178,6 +179,22 @@ SELECT * FROM ops.TEMPORADA_SALDOS ORDER BY ID_CORRIDA DESC;
 
 Al terminar febrero: `UPDATE cfg.PARAMETRO SET VALOR = N'0' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';` (si se queda encendida en marzo, se usan las columnas habituales y queda aviso).
 
+### 10. Validación de saldos por cuenta (dos asignaciones el mismo día)
+
+Antes el arribo contaba **todas** las cuentas activas del 486 con `DMHOSTUP` del día y las comparaba contra el número de renglones del SCBSDOS. Si llegaba una segunda asignación de otro segmento con igual o menos cuentas, los saldos de la primera la daban por subida antes de tiempo. Como `DMHOSTUP` es tipo `DATE` y las horas vienen en 0, la validación ahora es por cuenta y por fecha:
+
+- Banbaj baja el `DMHOSTUP` de cada cuenta activa (columna nueva `HOSTUP` en `stg.CYBER_DELQMST_ACT`, con la misma consulta de DELQMST que ya hacía, sin consulta extra a CYBER). `stg.CYBER_HOSTUP` sigue con el resumen por fecha, como el `val.txt`.
+- Una asignación tiene sus saldos arriba cuando al menos `ARRIBO_SDOS_MIN_PCT` % (100 = todas) de **sus** cuentas del SCBSDOS tienen `DMHOSTUP` del día.
+- **Otro segmento el mismo día:** cada asignación espera sus propias cuentas.
+- **Cuentas que ya venían en otra asignación anterior del día:** la nueva espera a que la anterior tenga sus saldos arriba (resultado `ESPERANDO SALDOS DE LA CORRIDA n`) y luego valida solo las cuentas que no venían en ella.
+- **Mismo segmento dos veces** (todas las cuentas ya venían): por fecha no se puede distinguir. El arribo queda en `SALDOS POR MARCAR A MANO`, deja un aviso en la bitácora y manda un hallazgo al equipo una sola vez. Cuando confirmen que subieron ese SCBSDOS:
+
+```sql
+EXEC ops.sp_marcar_arribo <id_corrida>, 'SALDOS';   -- el arribo automático sigue con gescar, teléfonos, correos y SCBTEL
+```
+
+No cambia nada en CYBER: se usa la misma consulta a `RCVRY.delqmst` (solo se agrega la columna de `DMHOSTUP`) y no se crean ni modifican procedimientos de CYBER.
+
 ### Verificación de estos cambios
 
 ```sql
@@ -187,6 +204,7 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('RUTA_SALIDA', 'ASIG_FECHAS_INICIO_MES', 'RUTA_MIS', 'CARPETA_ZIP', 'RUTA_DEVOLUCION_CYBER');
   -- deben salir solo RUTA_SALIDA y ASIG_FECHAS_INICIO_MES
 SELECT SISTEMA FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');   -- las dos, si las capturaste
+SELECT COL_LENGTH('stg.CYBER_DELQMST_ACT', 'HOSTUP') AS HOSTUP;               -- no NULL (punto 10)
 ```
 
 Después de la siguiente corrida, revisa que en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.

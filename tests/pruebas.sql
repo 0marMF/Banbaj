@@ -433,7 +433,8 @@ UPDATE cfg.PARAMETRO SET VALOR = N'to_char(DMHOSTUP, ''YYYYMMDD'')' WHERE CLIENT
 /* Dos asignaciones el mismo día (DMHOSTUP es solo fecha): la validación de saldos es por cuenta de cada asignación.
    B = mismo segmento otra vez (las mismas cuentas que la corrida de arriba); C = otro segmento (cuentas que no estaban). */
 DECLARE @fA DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id), @dB INT, @dC INT, @o2 INT, @w2 INT,
-        @r2 NVARCHAR(400), @rs2 NVARCHAR(2000) = N'', @hoy2 NVARCHAR(8), @ant_saldos TABLE (FECHA DATETIME2(0), ESTATUS VARCHAR(15), REGISTROS INT, MENSAJE NVARCHAR(MAX));
+        @r2 NVARCHAR(400), @rs2 NVARCHAR(2000) = N'', @hoy2 NVARCHAR(8);
+DECLARE @ant_saldos TABLE (FECHA DATETIME2(0), ESTATUS VARCHAR(15), REGISTROS INT, MENSAJE NVARCHAR(MAX));
 SET @hoy2 = CONVERT(CHAR(8), @fA, 112);
 SELECT @o2 = (SELECT ISNULL(SUM(x.ANCHO), 0) FROM cfg.SALIDA x WHERE x.CLIENTE = '486' AND x.ARCHIVO = 'SCBSDOS' AND x.ACTIVO = 1 AND x.ORDEN < s.ORDEN), @w2 = s.ANCHO
 FROM cfg.SALIDA s WHERE s.CLIENTE = '486' AND s.ARCHIVO = 'SCBSDOS' AND s.ACTIVO = 1 AND s.CAMPO = 'CUENTA';
