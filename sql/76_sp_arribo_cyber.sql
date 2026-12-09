@@ -476,21 +476,17 @@ BEGIN
     IF @hostup LIKE N'%;%' OR @hostup LIKE N'%--%' OR @hostup LIKE N'%/*%'
         THROW 50775, 'CYBER_HOSTUP_EXPR inválida: solo una expresión sobre DMHOSTUP, sin ; ni comentarios.', 1;
 
-    /* Validación de saldos del equipo (val.txt): cuentas activas del 486 por fecha de DMHOSTUP */
+    /* Cuentas activas del 486 con su domicilio y su DMHOSTUP (validación de saldos del equipo, val.txt) */
     TRUNCATE TABLE stg.CYBER_HOSTUP;
-    IF @hostup IS NOT NULL
-    BEGIN
-        SET @q = N'select ' + @hostup + N', count(*) from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente
-               + N''' and DMSTATUS is null group by ' + @hostup;
-        SET @sql = N'INSERT INTO stg.CYBER_HOSTUP (FECHA, CUENTAS) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
-        EXEC (@sql);
-    END;
-
     TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
-    SET @q = N'select DMACCT, ' + ISNULL(@dom, N'cast(null as varchar2(80))') + N' from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = '''
-           + @cliente + N''' and DMSTATUS is null';
-    SET @sql = N'INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+    SET @q = N'select DMACCT, ' + ISNULL(@dom, N'cast(null as varchar2(80))') + N', ' + ISNULL(@hostup, N'cast(null as varchar2(30))')
+           + N' from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null';
+    SET @sql = N'INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO, HOSTUP) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
     EXEC (@sql);
+    /* Resumen por fecha, como el val.txt del equipo (consulta y diagnóstico) */
+    IF @hostup IS NOT NULL
+        INSERT INTO stg.CYBER_HOSTUP (FECHA, CUENTAS)
+        SELECT HOSTUP, COUNT(*) FROM stg.CYBER_DELQMST_ACT GROUP BY HOSTUP;
     IF @telefonos = 1
     BEGIN
         TRUNCATE TABLE stg.CYBER_PHONE_G1;
@@ -499,6 +495,36 @@ BEGIN
         EXEC (@sql);
     END;
 END;
+GO
+
+/* Cuentas del SCBSDOS de una corrida (campo CUENTA, en la posición de cfg.SALIDA): lo que se compara contra DELQMST */
+CREATE OR ALTER FUNCTION ops.fn_arribo_cuentas_sdos (@id_corrida INT)
+RETURNS TABLE
+AS
+RETURN
+    SELECT DISTINCT LTRIM(RTRIM(SUBSTRING(l.LINEA, p.INI + 1, p.ANCHO))) AS CUENTA
+    FROM ops.CORRIDA c
+    CROSS APPLY (SELECT s.ANCHO,
+                        (SELECT ISNULL(SUM(x.ANCHO), 0) FROM cfg.SALIDA x
+                         WHERE x.CLIENTE = s.CLIENTE AND x.ARCHIVO = 'SCBSDOS' AND x.ACTIVO = 1 AND x.ORDEN < s.ORDEN) AS INI
+                 FROM cfg.SALIDA s
+                 WHERE s.CLIENTE = c.CLIENTE AND s.ARCHIVO = 'SCBSDOS' AND s.ACTIVO = 1 AND s.CAMPO = 'CUENTA') p
+    JOIN ops.SALIDA_LINEA l ON l.ID_CORRIDA = c.ID_CORRIDA AND l.ARCHIVO = 'SCBSDOS'
+    WHERE c.ID_CORRIDA = @id_corrida
+      AND LTRIM(RTRIM(SUBSTRING(l.LINEA, p.INI + 1, p.ANCHO))) <> N'';
+GO
+
+/* DMHOSTUP como fecha: el texto que deja CYBER_HOSTUP_EXPR (AAAAMMDD de fábrica, AAAA-MM-DD, DD/MM/AAAA o DD/MM/AA) */
+CREATE OR ALTER FUNCTION ops.fn_fecha_hostup (@txt NVARCHAR(30))
+RETURNS TABLE
+AS
+RETURN
+    SELECT CASE WHEN t.V LIKE N'[12][0-9][0-9][0-9][01][0-9][0-3][0-9]%' THEN TRY_CONVERT(DATE, LEFT(t.V, 8), 112)
+                WHEN t.V LIKE N'[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]%' THEN TRY_CONVERT(DATE, LEFT(t.V, 10), 23)
+                WHEN t.V LIKE N'[0-3][0-9]/[01][0-9]/[12][0-9][0-9][0-9]%' THEN TRY_CONVERT(DATE, LEFT(t.V, 10), 103)
+                WHEN t.V LIKE N'[0-3][0-9]/[01][0-9]/[0-9][0-9]%' THEN TRY_CONVERT(DATE, LEFT(t.V, 8), 3)
+           END AS FECHA
+    FROM (SELECT LTRIM(ISNULL(@txt, N'')) AS V) t;
 GO
 
 /* Foto de lo que le falta a CYBER al terminar la asignación, antes de que existan los archivos
@@ -564,9 +590,10 @@ GO
 /* Detecta si el operador ya subió el SCBSDOS y el SCBTEL de la asignación del día y arriba lo que falte.
    Se compara contra lo que estaba pendiente (ops.ARRIBO_PENDIENTE, foto de ops.sp_arribo_base), no contra
    las altas, para que funcione aunque no haya cuentas nuevas:
-     SCBSDOS subido = validación de saldos del equipo: las cuentas activas del 486 con DMHOSTUP del día
-                      (CYBER_HOSTUP_EXPR) son al menos ARRIBO_SDOS_MIN_PCT % (100 = coinciden) de las cuentas del
-                      SCBSDOS. Con CYBER_HOSTUP_EXPR vacío: al menos ARRIBO_MIN_PCT % de las cuentas y domicilios
+     SCBSDOS subido = validación de saldos del equipo, por cuenta: al menos ARRIBO_SDOS_MIN_PCT % (100 = todas) de las
+                      cuentas del SCBSDOS de esta corrida están activas en DELQMST con DMHOSTUP del día (CYBER_HOSTUP_EXPR).
+                      Una asignación con cuentas que ya venían en otra anterior del mismo día espera a que esa tenga sus
+                      saldos arriba y luego valida solo las suyas. Con CYBER_HOSTUP_EXPR vacío: al menos ARRIBO_MIN_PCT % de las cuentas y domicilios
                       pendientes ya están en DELQMST.
      SCBTEL subido  = al menos ARRIBO_MIN_PCT % de los teléfonos pendientes ya están en PHONE_G1, y las cuentas
                       pendientes ya están activas (JSP_TEL_REMESA_486_BANBAJ solo trabaja cuentas activas).
@@ -682,28 +709,65 @@ BEGIN
     SELECT @p_c = ISNULL(@p_c, 0), @r_c = ISNULL(@r_c, 0), @p_d = ISNULL(@p_d, 0), @r_d = ISNULL(@r_d, 0), @p_t = ISNULL(@p_t, 0), @r_t = ISNULL(@r_t, 0);
     SET @fin = CASE WHEN EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO FIN') THEN 1 ELSE 0 END;
 
-    /* Saldos del día: DMHOSTUP con la fecha del día en tantas cuentas como manda el SCBSDOS */
+    /* Saldos del día, por cuenta: de las cuentas del SCBSDOS de ESTA corrida, cuántas tienen en DELQMST un DMHOSTUP
+       del día de la corrida (o posterior). Así una segunda asignación del día (otro segmento) no se da por subida con
+       los saldos de la primera. DMHOSTUP es solo fecha (horas en 0): cuando una cuenta ya venía en otra asignación
+       anterior del mismo día no hay forma de distinguir cuál la subió, por eso:
+         - si esa asignación anterior todavía no tiene sus saldos arriba, esta espera a que los tenga;
+         - después se validan solo las cuentas que no venían en ella;
+         - si todas venían en ella (mismo segmento dos veces), se avisa y se marca a mano:
+           EXEC ops.sp_marcar_arribo <corrida>, 'SALDOS'; */
     DECLARE @usa_hostup BIT = CASE WHEN NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'CYBER_HOSTUP_EXPR'))), N'') IS NULL THEN 0 ELSE 1 END,
             @pct_sdos DECIMAL(5,2) = ISNULL(TRY_CONVERT(DECIMAL(5,2), cfg.fn_param(@cliente, 'ARRIBO_SDOS_MIN_PCT')), 100),
-            @n_sdos INT, @n_hoy INT, @ok_sdos BIT;
-    SET @n_sdos = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS');
-    SET @n_hoy = ISNULL((SELECT SUM(CUENTAS) FROM stg.CYBER_HOSTUP
-                         WHERE TRY_CONVERT(DATE, LEFT(LTRIM(FECHA), 8), 112) >= @fecha      -- AAAAMMDD (to_char de fábrica)
-                            OR TRY_CONVERT(DATE, LEFT(LTRIM(FECHA), 10), 23) >= @fecha     -- AAAA-MM-DD
-                            OR TRY_CONVERT(DATE, LEFT(LTRIM(FECHA), 10), 103) >= @fecha    -- DD/MM/AAAA
-                            OR TRY_CONVERT(DATE, LEFT(LTRIM(FECHA), 8), 3) >= @fecha), 0); -- DD/MM/AA, como lo muestra val.txt
-    SET @ok_sdos = CASE WHEN @n_sdos > 0 AND 100.0 * @n_hoy >= @pct_sdos * @n_sdos THEN 1 ELSE 0 END;
+            @n_sdos INT = 0, @n_hoy INT = 0, @ok_sdos BIT = 0, @f_corr DATE, @espera_de INT, @n_previas INT = 0, @previas NVARCHAR(400);
+    IF @usa_hostup = 1
+    BEGIN
+        SELECT @f_corr = FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id;
+        SELECT CUENTA INTO #s FROM ops.fn_arribo_cuentas_sdos(@id);
+        CREATE UNIQUE CLUSTERED INDEX IX ON #s (CUENTA);
+        /* Cuentas que ya venían en otra asignación OK anterior del mismo día */
+        SELECT p.ID_CORRIDA, f.CUENTA INTO #prev
+        FROM ops.CORRIDA p CROSS APPLY ops.fn_arribo_cuentas_sdos(p.ID_CORRIDA) f
+        WHERE p.CLIENTE = @cliente AND p.PROCESO = 'ASIG' AND p.ESTATUS = 'OK' AND p.FECHA_PROCESO = @f_corr AND p.ID_CORRIDA < @id
+          AND EXISTS (SELECT 1 FROM #s s WHERE s.CUENTA = f.CUENTA);
+        SELECT @espera_de = MIN(pr.ID_CORRIDA) FROM #prev pr
+        WHERE NOT EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = pr.ID_CORRIDA AND b.PASO = 'ARRIBO SALDOS' AND b.ESTATUS = 'OK');
+        SELECT @n_previas = COUNT(DISTINCT CUENTA) FROM #prev;
+        SELECT @previas = STRING_AGG(CAST(ID_CORRIDA AS VARCHAR(12)), ', ') FROM (SELECT DISTINCT ID_CORRIDA FROM #prev) z;
+        SELECT @n_sdos = COUNT(*), @n_hoy = ISNULL(SUM(CASE WHEN h.FECHA >= @f_corr THEN 1 ELSE 0 END), 0)
+        FROM #s s
+        OUTER APPLY (SELECT MAX(f.FECHA) AS FECHA FROM stg.CYBER_DELQMST_ACT d CROSS APPLY ops.fn_fecha_hostup(d.HOSTUP) f
+                     WHERE LTRIM(RTRIM(d.CUENTA)) = s.CUENTA) h
+        WHERE NOT EXISTS (SELECT 1 FROM #prev pr WHERE pr.CUENTA = s.CUENTA);
+        SET @ok_sdos = CASE WHEN @espera_de IS NULL AND @n_sdos > 0 AND 100.0 * @n_hoy >= @pct_sdos * @n_sdos THEN 1 ELSE 0 END;
+        /* Mismo segmento dos veces el mismo día: no se puede validar por fecha. Se avisa una sola vez. */
+        IF @hecho_s = 0 AND @fin = 0 AND @espera_de IS NULL AND @n_sdos = 0 AND @n_previas > 0
+           AND NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'AVISO')
+        BEGIN
+            SET @err = CONCAT(N'Las ', @n_previas, N' cuentas del SCBSDOS de la corrida ', @id, N' ya venían en la corrida ', @previas,
+                              N' del mismo día. DMHOSTUP solo guarda la fecha, así que no se puede saber si este SCBSDOS ya se subió.');
+            SET @acc = CONCAT(N'Cuando el equipo confirme que subió el SCBSDOS de la corrida ', @id, N', correr EXEC ops.sp_marcar_arribo ', @id,
+                              N', ''SALDOS''; y el arribo automático sigue con los gescar, teléfonos, correos y SCBTEL.');
+            EXEC ops.sp_log @id, 'ARRIBO SALDOS', 'AVISO', @n_previas, @err;
+            EXEC mail.sp_hallazgo @id, N'Saldos por confirmar a mano (mismo segmento dos veces en el día)', @err, @acc;
+        END;
+    END;
 
     SET @ok_c = CASE WHEN @p_c = 0 OR 100.0 * @r_c / @p_c >= @min THEN 1 ELSE 0 END;
     SET @ok_d = CASE WHEN @p_d = 0 OR 100.0 * @r_d / @p_d >= @min THEN 1 ELSE 0 END;
     SET @ok_t = CASE WHEN @p_t = 0 OR 100.0 * @r_t / @p_t >= @min THEN 1 ELSE 0 END;
     /* Saldos arriba: validación del equipo por DMHOSTUP; sin ella, por cuentas y domicilios pendientes */
-    SET @listo_s = CASE WHEN @fin = 1 OR (@usa_hostup = 1 AND @ok_sdos = 1) OR (@usa_hostup = 0 AND @ok_c = 1 AND @ok_d = 1) THEN 1 ELSE 0 END;
+    SET @listo_s = CASE WHEN @fin = 1 OR EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO SALDOS MANUAL') OR (@usa_hostup = 1 AND @ok_sdos = 1) OR (@usa_hostup = 0 AND @ok_c = 1 AND @ok_d = 1) THEN 1 ELSE 0 END;
 
     /* 1. Saldos arriba: se marca el paso y salen los gescar de nuevas y reasignadas */
     IF @listo_s = 1 AND @hecho_s = 0
     BEGIN
-        SET @acc = CONCAT(N'Saldos del día en CYBER', CASE WHEN @usa_hostup = 1 THEN CONCAT(N': ', @n_hoy, N' de ', @n_sdos, N' cuentas con DMHOSTUP del día') ELSE N' (por cuentas y domicilios pendientes)' END);
+        SET @acc = CONCAT(N'Saldos del día en CYBER',
+                          CASE WHEN @fin = 1 THEN N' (arribo marcado como terminado)'
+                               WHEN EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO SALDOS MANUAL') THEN N' (marcado a mano con ops.sp_marcar_arribo)'
+                               WHEN @usa_hostup = 1 THEN CONCAT(N': ', @n_hoy, N' de ', @n_sdos, N' cuentas de esta asignación con DMHOSTUP del día',
+                                                                CASE WHEN @n_previas > 0 THEN CONCAT(N' (', @n_previas, N' más ya venían en la corrida ', @previas, N')') ELSE N'' END)
+                               ELSE N' (por cuentas y domicilios pendientes)' END);
         EXEC ops.sp_log @id, 'ARRIBO SALDOS', 'OK', @n_hoy, @acc;
         SET @hecho_s = 1;
         /* Gescar sin teléfono: sale de nuestros teléfonos y va junto con los de nuevas y reasignadas */
@@ -782,6 +846,8 @@ BEGIN
 
     EXEC ops.sp_arribo_posterior @id;              -- blanqueo de status y confirmación de la asignación
     SET @resultado = CASE WHEN @res <> N'' THEN RTRIM(LEFT(@res, LEN(@res) - 1))
+                          WHEN @hecho_s = 0 AND @espera_de IS NOT NULL THEN CONCAT(N'ESPERANDO SALDOS DE LA CORRIDA ', @espera_de)
+                          WHEN @hecho_s = 0 AND @usa_hostup = 1 AND @n_sdos = 0 AND @n_previas > 0 THEN N'SALDOS POR MARCAR A MANO'
                           WHEN @hecho_s = 0 THEN N'ESPERANDO SALDOS'
                           WHEN @tel_ok = 0 THEN N'DEPURACION DE TELEFONOS CON ERROR'
                           WHEN @hecho_b = 0 THEN N'ESPERANDO SCBTEL'

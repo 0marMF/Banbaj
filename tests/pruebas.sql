@@ -380,11 +380,14 @@ EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado 
 DECLARE @nsdos INT = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS');
 INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO)
 SELECT pru.fn_campo(LINEA, 'CUENTA'), pru.fn_campo(LINEA, 'DMADDR1') FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS';
-TRUNCATE TABLE stg.CYBER_HOSTUP;
-INSERT INTO stg.CYBER_HOSTUP (FECHA, CUENTAS) VALUES (N'20261030', 1), (N'20261102', @nsdos - 1);       -- todavía no coincide
+/* DMHOSTUP por cuenta: una cuenta de la asignación todavía con el saldo anterior y otras 5 cuentas (de otro segmento)
+   con DMHOSTUP del día. Por conteo global ya "coincidiría"; por cuenta todavía falta una. */
+UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'20261102';
+UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'20261030' WHERE CUENTA = (SELECT MIN(CUENTA) FROM stg.CYBER_DELQMST_ACT);
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO, HOSTUP) VALUES (N'486-OTRO1', NULL, N'20261102'), (N'486-OTRO2', NULL, N'20261102'),
+       (N'486-OTRO3', NULL, N'20261102'), (N'486-OTRO4', NULL, N'20261102'), (N'486-OTRO5', NULL, N'20261102');
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- saldos incompletos: espera
-TRUNCATE TABLE stg.CYBER_HOSTUP;
-INSERT INTO stg.CYBER_HOSTUP (FECHA, CUENTAS) VALUES (N'02/11/26', @nsdos);                            -- fecha del día (DD/MM/AA, como val.txt) y número igual al SCBSDOS
+UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'02/11/26';                                                 -- fecha del día (DD/MM/AA, como val.txt) en todas
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- saldos arriba: gescar NVA/REA y depuración de teléfonos (sin servidor vinculado -> ERROR)
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- teléfonos con error: los correos esperan
 DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO TELEFONOS';
@@ -426,6 +429,52 @@ FROM (SELECT N'ARRIBO AUTO sin DMHOSTUP y sin cuentas nuevas: los saldos se dete
                     (SELECT COUNT(*) FROM ops.ARRIBO_PENDIENTE WHERE ID_CORRIDA = @id AND TIPO = 'TELEFONO'), '|', @ars) AS o) x;
 TRUNCATE TABLE stg.CYBER_DELQMST_ACT; TRUNCATE TABLE stg.CYBER_PHONE_G1;
 UPDATE cfg.PARAMETRO SET VALOR = N'to_char(DMHOSTUP, ''YYYYMMDD'')' WHERE CLIENTE = '486' AND CLAVE = 'CYBER_HOSTUP_EXPR';
+
+/* Dos asignaciones el mismo día (DMHOSTUP es solo fecha): la validación de saldos es por cuenta de cada asignación.
+   B = mismo segmento otra vez (las mismas cuentas que la corrida de arriba); C = otro segmento (cuentas que no estaban). */
+DECLARE @fA DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id), @dB INT, @dC INT, @o2 INT, @w2 INT,
+        @r2 NVARCHAR(400), @rs2 NVARCHAR(2000) = N'', @hoy2 NVARCHAR(8);
+DECLARE @ant_saldos TABLE (FECHA DATETIME2(0), ESTATUS VARCHAR(15), REGISTROS INT, MENSAJE NVARCHAR(MAX));
+SET @hoy2 = CONVERT(CHAR(8), @fA, 112);
+SELECT @o2 = (SELECT ISNULL(SUM(x.ANCHO), 0) FROM cfg.SALIDA x WHERE x.CLIENTE = '486' AND x.ARCHIVO = 'SCBSDOS' AND x.ACTIVO = 1 AND x.ORDEN < s.ORDEN), @w2 = s.ANCHO
+FROM cfg.SALIDA s WHERE s.CLIENTE = '486' AND s.ARCHIVO = 'SCBSDOS' AND s.ACTIVO = 1 AND s.CAMPO = 'CUENTA';
+INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, ESTATUS) VALUES ('486', 'ASIG', @fA, 'OK'); SET @dB = SCOPE_IDENTITY();
+INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, ESTATUS) VALUES ('486', 'ASIG', @fA, 'OK'); SET @dC = SCOPE_IDENTITY();
+INSERT INTO ops.SALIDA_LINEA (ID_CORRIDA, ARCHIVO, NUM, LINEA) SELECT @dB, ARCHIVO, NUM, LINEA FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS';
+INSERT INTO ops.SALIDA_LINEA (ID_CORRIDA, ARCHIVO, NUM, LINEA)
+SELECT @dC, ARCHIVO, NUM, STUFF(LINEA, @o2 + 1, @w2, LEFT(CONCAT(N'486-C', NUM) + REPLICATE(N' ', @w2), @w2)) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS';
+/* La corrida de arriba (A) ya subió sus saldos: todas sus cuentas con DMHOSTUP del día */
+TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO, HOSTUP) SELECT CUENTA, NULL, @hoy2 FROM ops.fn_arribo_cuentas_sdos(@id);
+/* 1. C (otro segmento, mismo número de cuentas): antes se daba por subido con los saldos de A; ahora espera los suyos */
+EXEC ops.sp_arribo_automatico @fecha = @fA, @sin_bajar = 1, @resultado = @r2 OUTPUT, @id_corrida = @dC; SET @rs2 += @r2 + N',';
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO, HOSTUP) SELECT CUENTA, NULL, @hoy2 FROM ops.fn_arribo_cuentas_sdos(@dC);
+EXEC ops.sp_arribo_automatico @fecha = @fA, @sin_bajar = 1, @resultado = @r2 OUTPUT, @id_corrida = @dC; SET @rs2 += LEFT(@r2, 9) + N',';
+/* 2. B (mismo segmento) mientras A todavía no tiene sus saldos arriba: espera a A */
+INSERT INTO @ant_saldos SELECT FECHA, ESTATUS, REGISTROS, MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO SALDOS';
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO SALDOS';
+EXEC ops.sp_arribo_automatico @fecha = @fA, @sin_bajar = 1, @resultado = @r2 OUTPUT, @id_corrida = @dB; SET @rs2 += REPLACE(@r2, CAST(@id AS VARCHAR(12)), 'A') + N',';
+INSERT INTO ops.BITACORA (ID_CORRIDA, FECHA, PASO, ESTATUS, REGISTROS, MENSAJE) SELECT @id, FECHA, 'ARRIBO SALDOS', ESTATUS, REGISTROS, MENSAJE FROM @ant_saldos;
+/* 3. A ya arriba y B trae solo cuentas de A: no se puede validar por fecha. Aviso una vez y marca a mano. */
+EXEC ops.sp_arribo_automatico @fecha = @fA, @sin_bajar = 1, @resultado = @r2 OUTPUT, @id_corrida = @dB; SET @rs2 += @r2 + N',';
+EXEC ops.sp_arribo_automatico @fecha = @fA, @sin_bajar = 1, @resultado = @r2 OUTPUT, @id_corrida = @dB; SET @rs2 += @r2 + N',';
+EXEC ops.sp_marcar_arribo @dB, 'SALDOS';
+EXEC ops.sp_arribo_automatico @fecha = @fA, @sin_bajar = 1, @resultado = @r2 OUTPUT, @id_corrida = @dB; SET @rs2 += LEFT(@r2, 9);
+SET @rs2 = CONCAT(@rs2, '|', (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @dB AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'AVISO'), '|',
+                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @dB AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'OK' AND MENSAJE LIKE N'%marcado a mano%'), '|',
+                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @dC AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'OK' AND MENSAJE LIKE N'%cuentas de esta asignación con DMHOSTUP del día%'));
+/* Limpieza: las corridas de prueba no deben quedar (IDs fijos en las pruebas siguientes) */
+DECLARE @lim NVARCHAR(MAX) = (SELECT STRING_AGG(CAST(CONCAT(N'DELETE FROM ', QUOTENAME(SCHEMA_NAME(t.schema_id)), N'.', QUOTENAME(t.name),
+                                                            N' WHERE ID_CORRIDA IN (', @dB, N',', @dC, N');') AS NVARCHAR(MAX)), N' ')
+                              FROM sys.tables t JOIN sys.columns c ON c.object_id = t.object_id AND c.name = 'ID_CORRIDA'
+                              WHERE t.name <> 'CORRIDA');
+EXEC (@lim);
+DELETE FROM ops.CORRIDA WHERE ID_CORRIDA IN (@dB, @dC);
+DECLARE @d_reseed INT = @dB - 1;
+DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @d_reseed) WITH NO_INFOMSGS;
+TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
+EXEC pru.sp_igual N'ARRIBO AUTO: dos asignaciones el mismo día; saldos por cuenta de cada una (otro segmento espera los suyos; mismo segmento espera a la primera y luego se marca a mano)',
+     N'ESPERANDO SALDOS,SALDOS OK,ESPERANDO SALDOS DE LA CORRIDA A,SALDOS POR MARCAR A MANO,SALDOS POR MARCAR A MANO,SALDOS OK|1|1|1', @rs2;
 
 /* Retiro automático (sql/77): tope por segmento y hallazgo al equipo de asignaciones */
 DECLARE @rap BIT, @rap1 BIT, @cta1 VARCHAR(20), @ntdc INT = (SELECT COUNT(*) FROM dat.DAT_486 WHERE SEGMENTO2 = 'TDC');

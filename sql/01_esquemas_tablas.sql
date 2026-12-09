@@ -310,6 +310,10 @@ GO
 IF COL_LENGTH('stg.CYBER_DELQMST_ACT', 'DOMICILIO') IS NULL
     ALTER TABLE stg.CYBER_DELQMST_ACT ADD DOMICILIO NVARCHAR(200) NULL;
 GO
+/* DMHOSTUP de cada cuenta (texto de CYBER_HOSTUP_EXPR): la validación de saldos es por cuenta de la asignación */
+IF COL_LENGTH('stg.CYBER_DELQMST_ACT', 'HOSTUP') IS NULL
+    ALTER TABLE stg.CYBER_DELQMST_ACT ADD HOSTUP NVARCHAR(30) NULL;
+GO
 /* Lo que le faltaba a CYBER al terminar la asignación (foto antes de que existan los archivos).
    El arribo automático da por subido el SCBSDOS / SCBTEL cuando ya llegó lo pendiente,
    así funciona igual con cero o con muchas cuentas nuevas.

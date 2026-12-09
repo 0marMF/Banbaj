@@ -1,7 +1,7 @@
 flowchart TD
     A0(["Termina la asignación<br/>ops.sp_arribo_base: foto de pendientes"]) --> A1["Se escribe el SCBSDOS<br/>ARCHIVOS_LISTOS_486: subir el SCBSDOS<br/>(SCBTEL y gescar esperan su paso)"]
     A1 --> U1(["Asignaciones sube el SCBSDOS"])
-    U1 --> S{"Saldos arriba (val.txt):<br/>cuentas con DMHOSTUP de hoy<br/>= cuentas del SCBSDOS"}
+    U1 --> S{"Saldos arriba (val.txt):<br/>cuentas de ESTA asignación<br/>con DMHOSTUP de hoy"}
     S -- no --> SW["ESPERANDO SALDOS<br/>(siguiente vuelta del job)"]
     S -- sí --> S1["ARRIBO SALDOS<br/>se escriben y avisan los gescar de nuevas,<br/>reasignadas y sin teléfono (de ops.TELEFONO)"]
     S1 --> B1["Bandera 416 encendida<br/>RPT_LOG_CYBER_REG + RPT_LOG_CYBER"]

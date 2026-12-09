@@ -26,7 +26,7 @@ Mientras el DBA no instale la tabla y el store, `TEL_DEPURACION = ACTUAL` sube l
 | # | Paso del job | Cuándo | Bitácora |
 |---|---|---|---|
 | 0 | Al terminar la asignación se escribe el SCBSDOS y se avisa (`ARCHIVOS_LISTOS_486`). El SCBTEL y los gescar todavía no (`ops.fn_archivos_diferidos`) | Corrida OK | `EXPORTAR AUTOMATICO` |
-| 1 | Se marcan los saldos arriba y se escriben y avisan los gescar de nuevas, reasignadas y sin teléfono | Cuentas con `DMHOSTUP` del día = cuentas del SCBSDOS | `ARRIBO SALDOS`, `GESCAR SIN TELEFONO` |
+| 1 | Se marcan los saldos arriba y se escriben y avisan los gescar de nuevas, reasignadas y sin teléfono | Cuentas del SCBSDOS de esta asignación con `DMHOSTUP` del día (por cuenta) | `ARRIBO SALDOS`, `GESCAR SIN TELEFONO` |
 | 2 | **Depuración de teléfonos** (con la bandera): foto de `PHONE`, diferencia, solo los cambios a `JSP_TAB_TEL_DEPURA_486`; si cuadran, `JSP_TELEFONOS_DEPURA_486`. Luego escribe el SCBTEL (solo nuevos; si no hay, no sale) y avisa que ya se puede subir | Saldos arriba | `CYBER EJECUTA`, `TEL DIFERENCIA`, `TEL REMESA VALIDADA`, `ARRIBO TELEFONOS` |
 | 3 | **Depuración de correos:** correos nuevos en `ADDRESS`, bandera 416, remesa y `JSP_CORREOS_486_BANBAJ` | Depuración de teléfonos OK | `ARRIBO CORREOS` |
 | 4 | **SCBTEL arriba:** los teléfonos nuevos ya están en `PHONE_G1` | Teléfonos OK en una vuelta anterior y ≥ `ARRIBO_MIN_PCT` de los nuevos en `PHONE_G1` (sin nuevos, de inmediato) | `ARRIBO SCBTEL` |
@@ -41,7 +41,10 @@ Mientras el DBA no instale la tabla y el store, `TEL_DEPURACION = ACTUAL` sube l
 
 **Detección** (`ops.sp_arribo_automatico`, en cada vuelta con el día completo). Baja de CYBER el estado actual (`ops.sp_arribo_bajar` → `stg.CYBER_HOSTUP`, `stg.CYBER_DELQMST_ACT`, `stg.CYBER_PHONE_G1`):
 
-- **Saldos arriba:** la validación del equipo (`val.txt`): `select dmhostup, count(*) from rcvry.delqmst where dmacctg='1' and dmcompany='486' and dmstatus is null group by dmhostup`. Si las cuentas con `DMHOSTUP` del día son tantas como las del SCBSDOS (`ARRIBO_SDOS_MIN_PCT`, 100 = que coincidan), ya subieron. Con `CYBER_HOSTUP_EXPR` vacío se usa lo pendiente: al menos `ARRIBO_MIN_PCT` (95 %) de las cuentas y los domicilios.
+- **Saldos arriba:** la validación del equipo (`val.txt`): `select dmhostup, count(*) from rcvry.delqmst where dmacctg='1' and dmcompany='486' and dmstatus is null group by dmhostup`. Banbaj baja el `DMHOSTUP` de cada cuenta activa y revisa, cuenta por cuenta, las del SCBSDOS de esa asignación: si al menos `ARRIBO_SDOS_MIN_PCT` (100 = todas) tienen `DMHOSTUP` del día, ya subieron. `DMHOSTUP` solo guarda la fecha (las horas vienen en 0), así que con dos asignaciones el mismo día:
+  - **Otro segmento** (cuentas distintas): cada una espera sus propias cuentas; los saldos de la primera ya no confirman la segunda.
+  - **Cuentas que ya venían en una asignación anterior del día:** la nueva espera a que la anterior tenga sus saldos arriba (`ESPERANDO SALDOS DE LA CORRIDA n`) y luego valida solo las cuentas que no venían en ella.
+  - **Mismo segmento dos veces** (todas las cuentas ya venían): no se puede saber por fecha; queda `SALDOS POR MARCAR A MANO`, aviso al equipo y, cuando confirmen que lo subieron, `EXEC ops.sp_marcar_arribo <id>, 'SALDOS';` y el arribo sigue solo. Con `CYBER_HOSTUP_EXPR` vacío se usa lo pendiente: al menos `ARRIBO_MIN_PCT` (95 %) de las cuentas y los domicilios.
 - **SCBTEL arriba:** al menos 95 % de los teléfonos pendientes ya están en `PHONE_G1`. Solo cuenta después de la depuración de teléfonos.
 - El resultado dice en qué va: `ESPERANDO SALDOS`, `DEPURACION DE TELEFONOS CON ERROR`, `ESPERANDO SCBTEL` o lo que hizo en esa vuelta. `EXEC ops.sp_marcar_arribo <id>, 'FIN';` da todo por subido.
 
