@@ -87,6 +87,10 @@ jobs:
           sed "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" sql/instalacion/10_validar_temporada_y_llave.sql > /tmp/validar10.sql
           docker cp /tmp/validar10.sql sql:/tmp/validar10.sql
           docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -W -s " | " -i /tmp/validar10.sql 2>&1 | tee -a resultado.txt
+          echo "== sql/instalacion/11_continuar_a_mano.sql" | tee -a resultado.txt
+          sed "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" sql/instalacion/11_continuar_a_mano.sql > /tmp/continuar11.sql
+          docker cp /tmp/continuar11.sql sql:/tmp/continuar11.sql
+          docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -W -s " | " -i /tmp/continuar11.sql 2>&1 | tee -a resultado.txt
           docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -h -1 -W -d Banbaj -Q "SET NOCOUNT ON;
             IF NOT EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
                            JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id

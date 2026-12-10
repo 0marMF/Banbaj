@@ -26,6 +26,8 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 12 | Consultas de validación de saldos de temporada y de la llave | `sql/instalacion/10_validar_temporada_y_llave.sql` (solo lee) |
 | 13 | Volver a correr la semilla ya no apaga la temporada: conserva `SALDOS_TEMPORADA` y sus parámetros | `90_semilla_486.sql` |
 | 14 | El DAT actualizado en TXT (`DAT486_<aaaammdd>.txt`, separado por `\|`) al terminar la actualización y cada asignación | `50_sp_salidas.sql` y la semilla |
+| 15 | Recordatorio para subir los saldos (`RECORDATORIO_SALDOS_486`) mientras el SCBSDOS no se ve en CYBER | `76_sp_arribo_cyber.sql` y la semilla |
+| 16 | Continuar a mano lo que hace el job después de la actualización y la asignación (`ops.sp_continuar_a_mano`) | `78_sp_automatico.sql` y `sql/instalacion/11_continuar_a_mano.sql` |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -240,6 +242,31 @@ Al terminar la actualización y cada asignación, en la carpeta de la corrida (`
 - No es para CYBER: no va en el aviso de archivos listos.
 - Las líneas del DAT completo solo se guardan en la base para la última corrida de cada proceso (parámetro `SALIDAS_SOLO_ULTIMA`); el archivo de cada día sí queda en su carpeta.
 - A mano, para una corrida: `EXEC ops.sp_generar_salida <id>, 'DAT_TXT_ASIG';` (o `'DAT_TXT_ACT'`) y `EXEC ops.sp_exportar_salidas <id>, @solo = 'DAT_TXT_ASIG';`.
+
+### 15. Recordatorio para subir los saldos
+
+Mientras el SCBSDOS de una asignación no se ve arriba en CYBER (la validación por cuenta de `DMHOSTUP` del punto 10), el arribo manda al equipo de asignaciones el correo `RECORDATORIO_SALDOS_486`:
+
+- El primero sale `ARRIBO_RECORDATORIO_MIN` minutos (60) después del aviso de archivos listos, y luego cada 60 minutos, hasta `ARRIBO_RECORDATORIO_MAX` veces (8). `ARRIBO_RECORDATORIO_MIN = 0` lo apaga.
+- Dice cuántas cuentas del SCBSDOS ya tienen los saldos del día en CYBER, cuántas faltan y la carpeta de la corrida.
+- No sale si la asignación espera a otra del mismo día ni cuando los saldos se marcan a mano (para eso ya hay hallazgo).
+- Lo manda el arribo: el job en cada vuelta o `ops.sp_continuar_a_mano` (punto 16). Con el job apagado y sin correr nada, no sale.
+
+### 16. Continuar a mano con el job apagado (`sql/instalacion/11_continuar_a_mano.sql`)
+
+`ops.sp_actualizacion_486` y `ops.sp_asignacion_486` terminan al escribir sus archivos. Lo que sigue lo hace el job en cada vuelta:
+
+- **Actualización:** el cuadre de pagos (espera a ver en CYBER los pagos del SCBPAG; a la hora límite cierra y avisa lo que no subió) y el refresco de las vistas con los pagos.
+- **Asignación:** el arribo: saldos arriba, gescar de nuevas, reasignadas y sin teléfono, depuración de teléfonos, SCBTEL, correos y correo de fin de asignación (más el recordatorio del punto 15).
+
+Si corres las corridas a mano con el job apagado, esa parte se sigue con:
+
+```sql
+EXEC ops.sp_continuar_a_mano;                        -- hoy
+EXEC ops.sp_continuar_a_mano @fecha = '2026-12-10';  -- la FECHA_PROCESO de las corridas
+```
+
+No arranca corridas nuevas ni repite lo que ya quedó OK. Córrelo cada vez que el equipo suba algo (o cada 30 minutos) hasta que la columna `SIGUE` diga `TERMINADO`. El script `11_continuar_a_mano.sql` trae además el detalle de los pasos y qué significa cada respuesta.
 
 ### Verificación de estos cambios
 

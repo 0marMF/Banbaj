@@ -42,6 +42,7 @@ Uno para cualquier retiro: asignación, actualización o retiro por solicitud.
 | Correo | Plantilla | Cuándo |
 |---|---|---|
 | Archivos listos para arribar | `ARCHIVOS_LISTOS_486` | En cuanto se escriben los planos que se suben a CYBER: carpeta, archivos con sus líneas y qué sigue. Otro aviso cuando aparece `SCBACTH_SINTEL.TXT` |
+| Recordatorio: subir los saldos | `RECORDATORIO_SALDOS_486` | Mientras el SCBSDOS de una asignación no se vea arriba en CYBER (validación por `DMHOSTUP`), cada `ARRIBO_RECORDATORIO_MIN` minutos (60) desde el aviso de archivos listos, hasta `ARRIBO_RECORDATORIO_MAX` veces (8). Dice cuántas cuentas ya tienen los saldos del día y la carpeta. Lo manda el arribo (el job o `ops.sp_continuar_a_mano`) |
 | Hallazgos | `HALLAZGO_486` | Lo que el proceso no resolvió solo: retiro sobre el tope de 50 %, pagos que no subieron a las 17:00, cualquier paso automático con error. Trae una tabla con el detalle y el comando para resolverlo |
 | Validación de la entrada | `VALIDACION_ENTRADA_486` | La actualización o la asignación se detuvo antes de tocar el DAT: falta un encabezado (cambió el layout), un valor no está en el catálogo o una regla de datos superó su tolerancia. Trae los encabezados que faltan, los encabezados nuevos del archivo, las anomalías con ejemplos enmascarados, qué hacer y el comando para volver a correr |
 
