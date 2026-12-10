@@ -489,9 +489,10 @@ BEGIN
     INSERT INTO #r
     SELECT N'Datos', REVISION, IIF(N = 0, 'OK', 'FALLA'), CAST(N AS NVARCHAR(30)), IIF(N = 0, NULL, QUE)
     FROM (VALUES
-        (N'Cuentas del DAT sin riesgo (llave)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND NULLIF(LTRIM(RTRIM(CUENTA)), '') IS NULL), N'La llave única no puede estar vacía.'),
-        (N'Riesgos repetidos en el DAT', (SELECT COUNT_BIG(*) FROM (SELECT CUENTA FROM dat.DAT_486 WHERE CLIENTE = @cliente GROUP BY CUENTA HAVING COUNT(*) > 1) x), N'La llave única no puede repetirse.'),
-        (N'Cuentas TDC sin CTA_BANCO (no pasaron a la llave por riesgo)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND SEGMENTO2 = 'TDC' AND CTA_BANCO IS NULL), N'EXEC ops.sp_llave_riesgo_migrar @confirmar = 1;')) v(REVISION, N, QUE);
+        (N'Cuentas del DAT sin riesgo (llave)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND NULLIF(LTRIM(RTRIM(RIESGO)), '') IS NULL), N'La llave única no puede estar vacía.'),
+        (N'Riesgos repetidos en el DAT', (SELECT COUNT_BIG(*) FROM (SELECT RIESGO FROM dat.DAT_486 WHERE CLIENTE = @cliente GROUP BY RIESGO HAVING COUNT(*) > 1) x), N'La llave única no puede repetirse.'),
+        (N'Cuentas TDC sin CTA_BANCO (no pasaron a la llave por riesgo)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND SEGMENTO2 = 'TDC' AND CTA_BANCO IS NULL), N'EXEC ops.sp_llave_riesgo_migrar @confirmar = 1;'),
+        (N'Cuentas con CUENTA distinta de la cuenta creada (CTA_BANCO)', (SELECT COUNT_BIG(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente AND NULLIF(LTRIM(RTRIM(CTA_BANCO)), '') IS NOT NULL AND CUENTA <> LEFT(CTA_BANCO, 20)), N'Corre sql/05_tabla_dat_486.sql: pasa la llave a RIESGO y deja en CUENTA la cuenta creada.')) v(REVISION, N, QUE);
     INSERT INTO #r
     SELECT N'Parámetros', CONCAT(N'Modo de prueba: ', CLAVE), IIF(NULLIF(VALOR, N'') IS NULL OR VALOR = N'0', 'OK', 'AVISO'), NULLIF(VALOR, N''),
            IIF(NULLIF(VALOR, N'') IS NULL OR VALOR = N'0', NULL, N'Encendido: los correos van solo a la dirección de prueba y/o no se escribe en CYBER. Apagar con pruebas_entorno/08 al terminar las pruebas.')

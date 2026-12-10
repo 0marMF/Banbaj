@@ -41,7 +41,7 @@ BEGIN
     WHERE LTRIM(RTRIM(value)) <> '';
     DECLARE @leidos INT, @sin_arroba INT, @no_tiene INT, @excluidos INT = 0, @repetidos INT, @n INT, @msg NVARCHAR(400);
 
-    SELECT d.CUENTA, d.CUENTA2, v.N, LOWER(REPLACE(LTRIM(RTRIM(v.C)), ' ', '')) AS CORREO
+    SELECT d.CUENTA, d.RIESGO, d.CUENTA2, v.N, LOWER(REPLACE(LTRIM(RTRIM(v.C)), ' ', '')) AS CORREO
     INTO #c
     FROM dat.DAT_486 d
     CROSS APPLY (VALUES (1, d.CORREO1), (2, d.CORREO2)) v(N, C)
@@ -56,7 +56,7 @@ BEGIN
     BEGIN
         DELETE c FROM #c c
         WHERE EXISTS (SELECT 1 FROM cfg.EXCLUSION e WHERE e.CLIENTE = @cliente AND e.TIPO = 'CORREO' AND e.ACTIVO = 1
-                        AND LOWER(e.VALOR) = c.CORREO AND (e.VALOR2 IS NULL OR e.VALOR2 IN (c.CUENTA, c.CUENTA2)));
+                        AND LOWER(e.VALOR) = c.CORREO AND (e.VALOR2 IS NULL OR e.VALOR2 IN (c.CUENTA, c.RIESGO, c.CUENTA2)));
         SET @excluidos = @@ROWCOUNT;
     END;
     ;WITH r AS (SELECT ROW_NUMBER() OVER (PARTITION BY CUENTA2, CORREO ORDER BY N) AS RN FROM #c)

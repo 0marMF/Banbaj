@@ -37,7 +37,7 @@ IF OBJECT_ID('dat.HISTORIA_FOLIO') IS NULL
 CREATE TABLE dat.HISTORIA_FOLIO (
     ID            BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_HISTORIA_FOLIO PRIMARY KEY,
     CLIENTE       VARCHAR(10)   NOT NULL,
-    CUENTA        VARCHAR(20)   NOT NULL,            -- llave única: el riesgo (DAT.CUENTA)
+    CUENTA        VARCHAR(20)   NOT NULL,            -- llave única: el riesgo (DAT.RIESGO)
     FOLIO         INT           NOT NULL,
     CUENTA2       VARCHAR(28)   NOT NULL,            -- cuenta en CYBER ('486-'+FOLIO)
     SEGMENTO2     VARCHAR(20)   NULL,
@@ -409,7 +409,7 @@ FROM dat.BASE_RECIBIDA_ARCHIVO a
 JOIN dat.BASE_RECIBIDA b ON b.ID_CORRIDA = a.ID_CORRIDA AND b.CODIGO = a.CODIGO
 WHERE a.VIGENTE = 1;
 GO
-/* la llave (CUENTA) es el riesgo en todos los segmentos; CTA_BANCO guarda la cuenta del banco que va a CYBER
+/* en el histórico la llave (CUENTA) es el riesgo (= DAT.RIESGO) en todos los segmentos; CTA_BANCO guarda la cuenta del banco que va a CYBER
    (en TDC la armada: últimos 4 dígitos de PRIME+4DIG + RFC). NULL = registro de antes del cambio. */
 IF COL_LENGTH('dat.HISTORIA_FOLIO', 'CTA_BANCO') IS NULL
     ALTER TABLE dat.HISTORIA_FOLIO ADD CTA_BANCO VARCHAR(20) NULL;

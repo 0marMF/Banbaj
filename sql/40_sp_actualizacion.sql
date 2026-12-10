@@ -64,7 +64,7 @@ BEGIN
         SET @total += @n;
 
         /* Cruce contra el DAT por la llave del archivo, dentro del mismo segmento */
-        SET @sql = N'UPDATE x SET CUENTA = d.CUENTA, CUENTA2 = d.CUENTA2, ANT_SDO_ACT = d.SDO_ACT, ANT_SEG = d.SEG '
+        SET @sql = N'UPDATE x SET CUENTA = d.RIESGO, CUENTA2 = d.CUENTA2, ANT_SDO_ACT = d.SDO_ACT, ANT_SEG = d.SEG '
                  + N'FROM stg.SALDOS_486 x JOIN dat.DAT_486 d ON CAST(d.' + QUOTENAME(@llave) + N' AS VARCHAR(60)) = x.LLAVE '
                  + N'AND d.SEGMENTO2 = x.SEGMENTO2 WHERE x.ORIGEN = @codigo;';
         EXEC sp_executesql @sql, N'@codigo VARCHAR(50)', @codigo = @codigo;
@@ -115,7 +115,7 @@ BEGIN
         d.ID_CORRIDA_ULT = @id_corrida,
         d.FE_ULT_ACT = SYSDATETIME()
     FROM dat.DAT_486 d
-    JOIN stg.SALDOS_486 x ON x.CUENTA = d.CUENTA AND x.ID_CORRIDA = @id_corrida;
+    JOIN stg.SALDOS_486 x ON x.CUENTA = d.RIESGO AND x.ID_CORRIDA = @id_corrida;
     SET @n = @@ROWCOUNT;
 
     /* Scripts para CYBER (antes act486.sql, min486.sql, pvs486.sql); cada uno con su commit (A-04) */
@@ -273,7 +273,7 @@ BEGIN
            CONCAT(N'update RCVRY.uda1 set u1ext2='''' Where u1acct=''', d.CUENTA2, N''';')
     FROM dat.DAT_486 d
     WHERE d.CLIENTE = @cliente AND d.CUENTA2 IS NOT NULL
-      AND EXISTS (SELECT 1 FROM ops.ETIQUETA6_BLANQUEO b WHERE b.ID_CORRIDA = @id_corrida AND b.TIPO = 'TRAMO' AND b.CUENTA = d.CUENTA);
+      AND EXISTS (SELECT 1 FROM ops.ETIQUETA6_BLANQUEO b WHERE b.ID_CORRIDA = @id_corrida AND b.TIPO = 'TRAMO' AND b.CUENTA = d.RIESGO);
     SET @b = @@ROWCOUNT;
     SET @n += @b;
     /* Saldos de temporada (sql/24): las cuentas a las que la actualización les cambió SALDO1-3, con el formato del SCBSDOS
@@ -292,7 +292,7 @@ BEGIN
                   N''' ,u1uso3=''', CONVERT(VARCHAR(20), CAST(ISNULL(c.SALDO3, 0) AS DECIMAL(13,2))),
                   N''' Where u1acct=''', c.CUENTA2, N''';')
     FROM ops.TEMPORADA_CAMBIO c
-    JOIN dat.DAT_486 d ON d.CLIENTE = @cliente AND d.CUENTA = c.CUENTA
+    JOIN dat.DAT_486 d ON d.CLIENTE = @cliente AND d.RIESGO = c.CUENTA
     WHERE c.ID_CORRIDA = @id_corrida AND c.CUENTA2 IS NOT NULL;
     SET @s = @@ROWCOUNT;
     SET @n += @s;

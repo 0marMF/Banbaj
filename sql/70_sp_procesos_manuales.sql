@@ -109,11 +109,11 @@ BEGIN
     FROM #e;
 
     IF @tipo_llave = 'FOLIO'
-        UPDATE v SET CUENTA = d.CUENTA
+        UPDATE v SET CUENTA = d.RIESGO
         FROM #v v JOIN dat.DAT_486 d ON d.CLIENTE = @cliente AND d.CUENTA2 = cfg.fn_llave_etiqueta(@cliente, v.LLAVE, 'FOLIO');
     ELSE
-        UPDATE v SET CUENTA = d.CUENTA
-        FROM #v v JOIN dat.DAT_486 d ON d.CLIENTE = @cliente AND d.CUENTA = LEFT(v.LLAVE, 20);
+        UPDATE v SET CUENTA = d.RIESGO
+        FROM #v v JOIN dat.DAT_486 d ON d.CLIENTE = @cliente AND d.RIESGO = LEFT(v.LLAVE, 20);
 
     UPDATE #v SET RESULTADO = 'SIN FOLIO' WHERE LLAVE IS NULL;
     UPDATE #v SET RESULTADO = 'SIN ETIQUETA' WHERE RESULTADO IS NULL AND VALOR IS NULL;
@@ -145,7 +145,7 @@ BEGIN
                         WHEN @tipo = 'date' THEN N'COALESCE(TRY_CONVERT(DATE, v.VALOR, 103), TRY_CONVERT(DATE, v.VALOR, 23))'
                         ELSE N'LEFT(v.VALOR, ' + CAST(@largo AS NVARCHAR(10)) + N')' END
                  + N', ID_CORRIDA_ULT = @id_corrida, FE_ULT_ACT = SYSDATETIME() '
-                 + N'FROM dat.DAT_486 d JOIN #v v ON v.CUENTA = d.CUENTA AND v.RESULTADO = ''A ACTUALIZAR'' WHERE d.CLIENTE = @cliente;';
+                 + N'FROM dat.DAT_486 d JOIN #v v ON v.CUENTA = d.RIESGO AND v.RESULTADO = ''A ACTUALIZAR'' WHERE d.CLIENTE = @cliente;';
         EXEC sp_executesql @sql, N'@id_corrida INT, @cliente VARCHAR(10)', @id_corrida = @id_corrida, @cliente = @cliente;
         SET @n = @@ROWCOUNT;
 
