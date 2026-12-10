@@ -70,11 +70,11 @@ BEGIN
            f.CUENTA AS CTA_FOLIO, r.CUENTA AS CTA_RIESGO, r.N_RIESGO
     INTO #m
     FROM #v v
-    OUTER APPLY (SELECT TOP (1) d.CUENTA FROM dat.DAT_486 d
+    OUTER APPLY (SELECT TOP (1) d.RIESGO AS CUENTA FROM dat.DAT_486 d
                  WHERE d.CLIENTE = @cliente
                    AND TRY_CONVERT(INT, LTRIM(d.FOLIO)) = TRY_CONVERT(INT, CASE WHEN v.VALOR LIKE @prefijo + N'%'
                                                                           THEN SUBSTRING(v.VALOR, LEN(@prefijo) + 1, 50) ELSE v.VALOR END)) f
-    OUTER APPLY (SELECT MIN(d.CUENTA) AS CUENTA, COUNT(*) AS N_RIESGO FROM dat.DAT_486 d
+    OUTER APPLY (SELECT MIN(d.RIESGO) AS CUENTA, COUNT(*) AS N_RIESGO FROM dat.DAT_486 d
                  WHERE d.CLIENTE = @cliente AND LTRIM(RTRIM(d.RIESGO)) = v.VALOR) r;
 
     SELECT m.ID, m.VALOR,
@@ -113,7 +113,7 @@ BEGIN
     IF @confirmar = 0
     BEGIN
         SELECT r.VALOR, r.TIPO, r.RESULTADO, d.CUENTA2, LTRIM(d.FOLIO) AS FOLIO, d.SEGMENTO2, d.SDO_ACT
-        FROM #r r LEFT JOIN dat.DAT_486 d ON d.CUENTA = r.CUENTA
+        FROM #r r LEFT JOIN dat.DAT_486 d ON d.RIESGO = r.CUENTA
         ORDER BY r.ID;
         PRINT 'Vista previa: no se cambió nada. Ejecuta con @confirmar = 1 para retirar.';
         RETURN;
@@ -127,8 +127,8 @@ BEGIN
         EXEC ops.sp_respaldo @id_corrida;
 
         INSERT INTO ops.DEVOLUCION (ID_CORRIDA, CLIENTE, CUENTA, SEGMENTO2, MOTIVO, ORIGEN)
-        SELECT @id_corrida, @cliente, d.CUENTA, d.SEGMENTO2, LEFT(@motivo, 100), CONCAT('SOLICITUD ', r.TIPO)
-        FROM #r r JOIN dat.DAT_486 d ON d.CUENTA = r.CUENTA
+        SELECT @id_corrida, @cliente, d.RIESGO, d.SEGMENTO2, LEFT(@motivo, 100), CONCAT('SOLICITUD ', r.TIPO)
+        FROM #r r JOIN dat.DAT_486 d ON d.RIESGO = r.CUENTA
         WHERE r.RESULTADO = 'A RETIRAR';
         SET @n = @@ROWCOUNT;
 

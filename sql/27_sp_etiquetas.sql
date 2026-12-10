@@ -73,7 +73,7 @@ BEGIN
                                                                                               ELSE LTRIM(RTRIM(e.LLAVE_ORIGEN)) END)),
                            (SELECT TOP (1) d.CUENTA2 FROM dat.DAT_486 d
                             WHERE d.CLIENTE = @cliente
-                              AND TRY_CONVERT(DECIMAL(38,0), LTRIM(RTRIM(e.LLAVE_ORIGEN))) IN (TRY_CONVERT(DECIMAL(38,0), d.CUENTA), TRY_CONVERT(DECIMAL(38,0), d.CTA_BANCO))))
+                              AND TRY_CONVERT(DECIMAL(38,0), LTRIM(RTRIM(e.LLAVE_ORIGEN))) IN (TRY_CONVERT(DECIMAL(38,0), d.RIESGO), TRY_CONVERT(DECIMAL(38,0), d.CTA_BANCO), TRY_CONVERT(DECIMAL(38,0), d.CUENTA))))
                     ELSE cfg.fn_llave_etiqueta(@cliente, e.LLAVE_ORIGEN, @tipo_llave) END AS LLAVE,
                CASE WHEN LTRIM(RTRIM(REPLACE(e.ETIQUETA, CHAR(13), ''))) = N'-' THEN N'' ELSE cfg.fn_texto(e.ETIQUETA) END AS VALOR,
                e.LLAVE_ORIGEN
@@ -209,7 +209,7 @@ BEGIN
     DELETE FROM ops.ETIQUETA6_BLANQUEO WHERE ID_CORRIDA = @id_corrida AND TIPO = 'TRAMO';
 
     /* Cuentas etiquetadas con tramo, en un segmento que tiene catálogo de tramos elegibles */
-    SELECT d.CUENTA, d.CUENTA2, d.SEGMENTO2, d.ETIQUETA6, t.SEG,
+    SELECT d.RIESGO AS CUENTA, d.CUENTA2, d.SEGMENTO2, d.ETIQUETA6, t.SEG,
            cfg.fn_catalogo(@cliente, LEFT('ETIQUETA6_SEG_' + d.SEGMENTO2, 40), t.SEG) AS ELEGIBLE
     INTO #rev
     FROM dat.DAT_486 d
@@ -227,7 +227,7 @@ BEGIN
 
     UPDATE d SET d.ETIQUETA6 = '', d.ID_CORRIDA_ULT = @id_corrida, d.FE_ULT_ACT = SYSDATETIME()
     FROM dat.DAT_486 d
-    JOIN ops.ETIQUETA6_BLANQUEO b ON b.CUENTA = d.CUENTA AND b.ID_CORRIDA = @id_corrida AND b.TIPO = 'TRAMO';
+    JOIN ops.ETIQUETA6_BLANQUEO b ON b.CUENTA = d.RIESGO AND b.ID_CORRIDA = @id_corrida AND b.TIPO = 'TRAMO';
     COMMIT TRANSACTION;
 
     /* Resumen por segmento y tramo (solo conteos) */
@@ -310,8 +310,8 @@ BEGIN
     FROM cfg.CATALOGO
     WHERE CLIENTE = @cliente AND ACTIVO = 1 AND CATALOGO IN ('ETIQUETA6_TDC', 'ETIQUETA6_CONSUMO') AND NULLIF(LTRIM(RTRIM(VALOR_DESTINO)), N'') IS NOT NULL;
 
-    SELECT d.CUENTA, d.SEGMENTO2, x.VALOR,
-           CASE WHEN d.CUENTA IS NULL THEN 'NO ESTA EN EL DAT'
+    SELECT d.RIESGO AS CUENTA, d.SEGMENTO2, x.VALOR,
+           CASE WHEN d.RIESGO IS NULL THEN 'NO ESTA EN EL DAT'
                 WHEN NOT EXISTS (SELECT 1 FROM #validos v WHERE v.VALOR = x.VALOR) THEN 'VALOR NO RECONOCIDO'
                 WHEN @solo_vacias = 1 AND NULLIF(LTRIM(RTRIM(d.ETIQUETA6)), '') IS NOT NULL THEN 'YA TENIA ETIQUETA6'
                 ELSE 'SE TOMA' END AS ACCION
@@ -328,7 +328,7 @@ BEGIN
     IF @confirmar = 1
     BEGIN
         UPDATE d SET d.ETIQUETA6 = LEFT(c.VALOR, 15)
-        FROM dat.DAT_486 d JOIN #c c ON c.CUENTA = d.CUENTA AND c.ACCION = 'SE TOMA';
+        FROM dat.DAT_486 d JOIN #c c ON c.CUENTA = d.RIESGO AND c.ACCION = 'SE TOMA';
         SET @n = @@ROWCOUNT;
         SET @resumen = CONCAT(N'Aplicado: ', @resumen);
     END;

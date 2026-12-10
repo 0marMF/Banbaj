@@ -61,11 +61,11 @@ BEGIN
         SET @sql = N'INSERT INTO stg.LAYOUT_486 (ID_CORRIDA, ORIGEN, ' + @cols + N') '
                  + N'SELECT ID_CORRIDA, @codigo, ' + @sel + N' FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
-                 + N' WHERE ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(CUENTA)), '''') IS NOT NULL; SET @n = @@ROWCOUNT; '
+                 + N' WHERE ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(RIESGO)), '''') IS NOT NULL; SET @n = @@ROWCOUNT; '
                  /* Riesgo vacío: no pasa al layout; se cuenta y detiene la asignación (más abajo) */
                  + N'SELECT @v = COUNT(*) FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
-                 + N' s WHERE s.ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(s.CUENTA)), '''') IS NULL;';
+                 + N' s WHERE s.ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(s.RIESGO)), '''') IS NULL;';
         EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @n INT OUTPUT, @v INT OUTPUT',
              @id_corrida = @id_corrida, @codigo = @codigo, @n = @n OUTPUT, @v = @v OUTPUT;
         SET @total += @n; SET @vacios += @v;
@@ -76,7 +76,7 @@ BEGIN
     /* Llave única (riesgo): no puede venir vacía ni repetida, dentro de una base o entre bases. Sin tolerancia:
        detiene la asignación y avisa al equipo (VALIDACION_ENTRADA_486). No se mandan a rechazos. */
     DECLARE @rep INT = 0, @ej NVARCHAR(1000), @msg NVARCHAR(2048);
-    SELECT @rep = COUNT(*) FROM (SELECT CUENTA FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(*) > 1) x;
+    SELECT @rep = COUNT(*) FROM (SELECT RIESGO FROM stg.LAYOUT_486 GROUP BY RIESGO HAVING COUNT(*) > 1) x;
     IF @vacios > 0 OR @rep > 0
     BEGIN
         IF @vacios > 0
@@ -86,9 +86,9 @@ BEGIN
                     CONCAT(N'Filas sin riesgo en las bases de la asignación: ', @vacios), 1);
         IF @rep > 0
         BEGIN
-            SELECT @ej = STRING_AGG(CAST(CONCAT(cfg.fn_enmascarar(CUENTA), N' (', O, N')') AS NVARCHAR(MAX)), N'; ')
-            FROM (SELECT TOP (5) CUENTA, STRING_AGG(CAST(ORIGEN AS NVARCHAR(100)), N' y ') AS O
-                  FROM stg.LAYOUT_486 GROUP BY CUENTA HAVING COUNT(*) > 1 ORDER BY CUENTA) e;
+            SELECT @ej = STRING_AGG(CAST(CONCAT(cfg.fn_enmascarar(RIESGO), N' (', O, N')') AS NVARCHAR(MAX)), N'; ')
+            FROM (SELECT TOP (5) RIESGO, STRING_AGG(CAST(ORIGEN AS NVARCHAR(100)), N' y ') AS O
+                  FROM stg.LAYOUT_486 GROUP BY RIESGO HAVING COUNT(*) > 1 ORDER BY RIESGO) e;
             INSERT INTO ops.VALIDACION_ENTRADA (ID_CORRIDA, CODIGO, TIPO, CAMPO, ESPERADO, REVISADOS, ANOMALOS, PCT, PCT_MAX, EJEMPLOS, DETIENE)
             VALUES (@id_corrida, 'LAYOUT_486', 'LLAVE_UNICA', N'RIESGO', N'Cada riesgo una sola vez en la asignación', @total, @rep,
                     CAST(@rep * 100.0 / NULLIF(@total, 0) AS DECIMAL(7,2)), 0, LEFT(@ej, 1000), 1);
@@ -121,17 +121,17 @@ BEGIN
     DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
     DECLARE @rfc INT, @seg INT, @ej_rfc NVARCHAR(600), @ej_seg NVARCHAR(600), @msg NVARCHAR(4000), @json NVARCHAR(MAX);
 
-    SELECT l.CUENTA, l.ORIGEN INTO #rfc
+    SELECT l.RIESGO AS CUENTA, l.ORIGEN INTO #rfc
     FROM stg.LAYOUT_486 l
-    JOIN dat.DAT_486 d ON d.CUENTA = l.CUENTA
+    JOIN dat.DAT_486 d ON d.RIESGO = l.RIESGO
     WHERE l.ID_CORRIDA = @id_corrida
       AND NULLIF(LTRIM(RTRIM(l.RFC)), '') IS NOT NULL AND NULLIF(LTRIM(RTRIM(d.RFC)), '') IS NOT NULL
       AND UPPER(REPLACE(LTRIM(RTRIM(l.RFC)), ' ', '')) <> UPPER(REPLACE(LTRIM(RTRIM(d.RFC)), ' ', ''));
-    SELECT l.CUENTA, CONCAT(x.SEG, N' -> ', l.SEGMENTO2) AS CAMBIO INTO #seg
+    SELECT l.RIESGO AS CUENTA, CONCAT(x.SEG, N' -> ', l.SEGMENTO2) AS CAMBIO INTO #seg
     FROM stg.LAYOUT_486 l
-    OUTER APPLY (SELECT TOP (1) d.SEGMENTO2 AS SEG FROM dat.DAT_486 d WHERE d.CUENTA = l.CUENTA) dd
+    OUTER APPLY (SELECT TOP (1) d.SEGMENTO2 AS SEG FROM dat.DAT_486 d WHERE d.RIESGO = l.RIESGO) dd
     OUTER APPLY (SELECT TOP (1) h.SEGMENTO2 AS SEG FROM dat.HISTORIA_FOLIO h
-                 WHERE dd.SEG IS NULL AND h.CLIENTE = @cliente AND h.CUENTA = l.CUENTA ORDER BY h.REUSA_FOLIO DESC, h.FE_ALTA DESC, h.ID DESC) hh
+                 WHERE dd.SEG IS NULL AND h.CLIENTE = @cliente AND h.CUENTA = l.RIESGO ORDER BY h.REUSA_FOLIO DESC, h.FE_ALTA DESC, h.ID DESC) hh
     CROSS APPLY (SELECT ISNULL(dd.SEG, hh.SEG) AS SEG) x
     WHERE l.ID_CORRIDA = @id_corrida AND x.SEG IS NOT NULL AND x.SEG <> l.SEGMENTO2;
 
@@ -212,11 +212,11 @@ BEGIN
         END;
 
         SET @sql = N'INSERT INTO ops.DEVOLUCION (ID_CORRIDA, CLIENTE, CUENTA, SEGMENTO2, MOTIVO, ORIGEN) '
-                 + N'SELECT @id_corrida, @cliente, d.CUENTA, d.SEGMENTO2, N''NO VIENE EN BASE MAESTRA'', @codigo '
+                 + N'SELECT @id_corrida, @cliente, d.RIESGO, d.SEGMENTO2, N''NO VIENE EN BASE MAESTRA'', @codigo '
                  + N'FROM dat.DAT_486 d WHERE d.SEGMENTO2 = @seg AND NOT EXISTS (SELECT 1 FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
                  + N' s WHERE s.ID_CORRIDA = @id_corrida AND s.' + QUOTENAME(@llave) + N' = d.' + QUOTENAME(@llave) + N') '
-                 + N'AND NOT EXISTS (SELECT 1 FROM ops.DEVOLUCION x WHERE x.ID_CORRIDA = @id_corrida AND x.CUENTA = d.CUENTA);';
+                 + N'AND NOT EXISTS (SELECT 1 FROM ops.DEVOLUCION x WHERE x.ID_CORRIDA = @id_corrida AND x.CUENTA = d.RIESGO);';
         EXEC sp_executesql @sql, N'@id_corrida INT, @cliente VARCHAR(10), @seg VARCHAR(20), @codigo VARCHAR(50)',
              @id_corrida = @id_corrida, @cliente = @cliente, @seg = @seg, @codigo = @codigo;
 
@@ -246,7 +246,7 @@ BEGIN
 
     UPDATE l SET ES_EXISTENTE = 1
     FROM stg.LAYOUT_486 l
-    JOIN dat.DAT_486 d ON d.CUENTA = l.CUENTA
+    JOIN dat.DAT_486 d ON d.RIESGO = l.RIESGO
     WHERE l.ID_CORRIDA = @id_corrida;
     SET @existentes = @@ROWCOUNT;
 
@@ -269,8 +269,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM STRING_SPLIT(@campos, ',') WHERE LTRIM(RTRIM(value)) = 'ETIQUETA6')
     BEGIN
         INSERT INTO ops.ETIQUETA6_BLANQUEO (ID_CORRIDA, TIPO, CUENTA, CUENTA2, SEGMENTO2, ETIQUETA_ANT, SEG)
-        SELECT @id_corrida, 'BASE', d.CUENTA, d.CUENTA2, d.SEGMENTO2, d.ETIQUETA6, d.SEG
-        FROM dat.DAT_486 d JOIN stg.LAYOUT_486 l ON l.CUENTA = d.CUENTA
+        SELECT @id_corrida, 'BASE', d.RIESGO, d.CUENTA2, d.SEGMENTO2, d.ETIQUETA6, d.SEG
+        FROM dat.DAT_486 d JOIN stg.LAYOUT_486 l ON l.RIESGO = d.RIESGO
         WHERE l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1
           AND NULLIF(LTRIM(RTRIM(d.ETIQUETA6)), '') IS NOT NULL
           AND NULLIF(LTRIM(RTRIM(l.ETIQUETA6)), '') IS NULL;
@@ -286,7 +286,7 @@ BEGIN
 
     /* EXISTS (SELECT … EXCEPT SELECT …) compara también NULL contra valor */
     SET @sql = N'UPDATE d SET ' + @set + N', d.ID_CORRIDA_ULT = @id_corrida, d.FE_ULT_ACT = SYSDATETIME() '
-             + N'FROM dat.DAT_486 d JOIN stg.LAYOUT_486 l ON l.CUENTA = d.CUENTA '
+             + N'FROM dat.DAT_486 d JOIN stg.LAYOUT_486 l ON l.RIESGO = d.RIESGO '
              + N'WHERE l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1 '
              + N'AND EXISTS (SELECT ' + @d + N' EXCEPT SELECT ' + @l + N'); SET @n = @@ROWCOUNT;';
     EXEC sp_executesql @sql, N'@id_corrida INT, @n INT OUTPUT', @id_corrida = @id_corrida, @n = @n OUTPUT;
@@ -320,7 +320,7 @@ BEGIN
             SET d.FE_ASIG = @fecha, d.FE_REC = @fecha, d.FE_REG = DATEADD(DAY, @dias_reg, @fecha),
                 d.ID_CORRIDA_ULT = @id_corrida, d.FE_ULT_ACT = SYSDATETIME()
             FROM dat.DAT_486 d
-            JOIN stg.LAYOUT_486 l ON l.CUENTA = d.CUENTA AND l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1
+            JOIN stg.LAYOUT_486 l ON l.RIESGO = d.RIESGO AND l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1
             JOIN @primeros p ON p.SEGMENTO2 = l.SEGMENTO2
             WHERE d.FE_ASIG IS NULL OR d.FE_ASIG <> @fecha OR d.FE_REC IS NULL OR d.FE_REC <> @fecha;
             SET @n = @@ROWCOUNT;
@@ -359,7 +359,7 @@ BEGIN
     UPDATE l SET l.FOLIO = CAST(h.FOLIO AS VARCHAR(10)), l.SUB_CTE = 'REA'
     FROM stg.LAYOUT_486 l
     CROSS APPLY (SELECT TOP (1) FOLIO FROM dat.HISTORIA_FOLIO h
-                 WHERE h.CLIENTE = @cliente AND h.CUENTA = l.CUENTA AND h.REUSA_FOLIO = 1   -- periodos anteriores del mismo riesgo: no
+                 WHERE h.CLIENTE = @cliente AND h.CUENTA = l.RIESGO AND h.REUSA_FOLIO = 1   -- periodos anteriores del mismo riesgo: no
                  ORDER BY h.FE_ALTA DESC, h.ID DESC) h
     WHERE l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 0;
     SET @rea = @@ROWCOUNT;
@@ -367,7 +367,7 @@ BEGIN
     /* Si el histórico tenía la cuenta como activa (no estaba en el DAT), se cierra antes de reabrir */
     UPDATE h SET ESTATUS = 'B', FE_BAJA = @fecha, MOTIVO_BAJA = 'CIERRE POR REASIGNACION', ID_CORRIDA_BAJA = @id_corrida
     FROM dat.HISTORIA_FOLIO h
-    JOIN stg.LAYOUT_486 l ON l.CUENTA = h.CUENTA AND l.ID_CORRIDA = @id_corrida AND l.SUB_CTE = 'REA'
+    JOIN stg.LAYOUT_486 l ON l.RIESGO = h.CUENTA AND l.ID_CORRIDA = @id_corrida AND l.SUB_CTE = 'REA'
     WHERE h.CLIENTE = @cliente AND h.ESTATUS = 'A';
 
     /* NVA: folios consecutivos */
@@ -376,7 +376,7 @@ BEGIN
         THROW 50110, 'No existe el consecutivo en dat.FOLIO_CONSECUTIVO para este cliente (cárgalo con el último folio de tab7).', 1;
 
     ;WITH n AS (
-        SELECT FOLIO, SUB_CTE, ROW_NUMBER() OVER (ORDER BY SEGMENTO2, CUENTA) AS RN
+        SELECT FOLIO, SUB_CTE, ROW_NUMBER() OVER (ORDER BY SEGMENTO2, RIESGO) AS RN
         FROM stg.LAYOUT_486
         WHERE ID_CORRIDA = @id_corrida AND ES_EXISTENTE = 0 AND (FOLIO IS NULL OR LTRIM(FOLIO) = '')
     )
@@ -406,7 +406,7 @@ BEGIN
     EXEC sp_executesql @sql, N'@id_corrida INT', @id_corrida = @id_corrida;
 
     INSERT INTO dat.HISTORIA_FOLIO (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, SUB_CTE, ESTATUS, FE_ALTA, ID_CORRIDA_ALTA)
-    SELECT @cliente, CUENTA, CAST(FOLIO AS INT), CUENTA2, SEGMENTO2, LEFT(RIESGO, 35), CTA_BANCO, SUB_CTE, 'A', @fecha, @id_corrida
+    SELECT @cliente, RIESGO, CAST(FOLIO AS INT), CUENTA2, SEGMENTO2, LEFT(RIESGO, 35), CTA_BANCO, SUB_CTE, 'A', @fecha, @id_corrida
     FROM stg.LAYOUT_486
     WHERE ID_CORRIDA = @id_corrida AND ES_EXISTENTE = 0;
 
@@ -452,20 +452,20 @@ BEGIN
                  DATOS_BAJA = (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER)
     FROM dat.HISTORIA_FOLIO h
     JOIN ops.DEVOLUCION v ON v.CUENTA = h.CUENTA AND v.ID_CORRIDA = @id_corrida AND v.PROCESADA = 0
-    JOIN dat.DAT_486 d ON d.CUENTA = v.CUENTA
+    JOIN dat.DAT_486 d ON d.RIESGO = v.CUENTA
     WHERE h.CLIENTE = @cliente AND h.ESTATUS = 'A';
 
     /* Cuentas sin histórico (cargadas antes de la migración): se registra la baja */
     INSERT INTO dat.HISTORIA_FOLIO (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA,
                                     MOTIVO_BAJA, ID_CORRIDA_BAJA, DATOS_BAJA, ID_CORRIDA_ALTA)
-    SELECT @cliente, d.CUENTA, ISNULL(TRY_CONVERT(INT, d.FOLIO), 0), ISNULL(d.CUENTA2, ''), d.SEGMENTO2, LEFT(d.RIESGO, 35), d.CTA_BANCO,
+    SELECT @cliente, d.RIESGO, ISNULL(TRY_CONVERT(INT, d.FOLIO), 0), ISNULL(d.CUENTA2, ''), d.SEGMENTO2, LEFT(d.RIESGO, 35), d.CTA_BANCO,
            CASE WHEN LEFT(d.SUB_CTE, 3) IN ('NVA', 'REA') THEN LEFT(d.SUB_CTE, 3) ELSE 'NVA' END, 'B',
            ISNULL(d.FE_ASIG, @fecha), @fecha, LEFT(v.MOTIVO, 60), @id_corrida,
            (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), 0     -- 0 = sin alta registrada (para el retroceso)
     FROM ops.DEVOLUCION v
-    JOIN dat.DAT_486 d ON d.CUENTA = v.CUENTA
+    JOIN dat.DAT_486 d ON d.RIESGO = v.CUENTA
     WHERE v.ID_CORRIDA = @id_corrida AND v.PROCESADA = 0
-      AND NOT EXISTS (SELECT 1 FROM dat.HISTORIA_FOLIO h WHERE h.CLIENTE = @cliente AND h.CUENTA = d.CUENTA AND h.ID_CORRIDA_BAJA = @id_corrida);
+      AND NOT EXISTS (SELECT 1 FROM dat.HISTORIA_FOLIO h WHERE h.CLIENTE = @cliente AND h.CUENTA = d.RIESGO AND h.ID_CORRIDA_BAJA = @id_corrida);
 
     /* Script para CYBER */
     IF @dmstatus IS NOT NULL
@@ -475,7 +475,7 @@ BEGIN
         SELECT @id_corrida, 'RETIRO', ROW_NUMBER() OVER (ORDER BY d.CUENTA2),
                CONCAT(N'update RCVRY.delqmst set dmstatus=''', @dmstatus, N''' where dmacctg=''1'' and dmacct=''', REPLACE(d.CUENTA2, '''', ''''''), N''';')
         FROM ops.DEVOLUCION v
-        JOIN dat.DAT_486 d ON d.CUENTA = v.CUENTA
+        JOIN dat.DAT_486 d ON d.RIESGO = v.CUENTA
         WHERE v.ID_CORRIDA = @id_corrida AND v.PROCESADA = 0;
         SET @n = @@ROWCOUNT;
         INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA)
@@ -487,7 +487,7 @@ BEGIN
     /* Baja del DAT */
     DELETE d
     FROM dat.DAT_486 d
-    JOIN ops.DEVOLUCION v ON v.CUENTA = d.CUENTA AND v.ID_CORRIDA = @id_corrida AND v.PROCESADA = 0;
+    JOIN ops.DEVOLUCION v ON v.CUENTA = d.RIESGO AND v.ID_CORRIDA = @id_corrida AND v.PROCESADA = 0;
     SET @n = @@ROWCOUNT;
 
     UPDATE ops.DEVOLUCION SET PROCESADA = 1 WHERE ID_CORRIDA = @id_corrida AND PROCESADA = 0;

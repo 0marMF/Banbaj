@@ -79,6 +79,53 @@ jobs:
           docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -d BanbajMig -I -b -f 65001 -W -s " | " \
             -i /tmp/tests/prueba_migracion.sql 2>&1 | tee -a resultado.txt
 
+      - name: Consultas de validación (sql/instalacion/10, solo lectura)
+        if: always()
+        run: |
+          set -o pipefail
+          echo "== sql/instalacion/10_validar_temporada_y_llave.sql" | tee -a resultado.txt
+          sed "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" sql/instalacion/10_validar_temporada_y_llave.sql > /tmp/validar10.sql
+          docker cp /tmp/validar10.sql sql:/tmp/validar10.sql
+          docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -W -s " | " -i /tmp/validar10.sql 2>&1 | tee -a resultado.txt
+          docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -h -1 -W -d Banbaj -Q "SET NOCOUNT ON;
+            IF NOT EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+                           JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+                           WHERE i.object_id = OBJECT_ID('dat.DAT_486') AND i.is_primary_key = 1 AND c.name = 'RIESGO')
+              THROW 50999, 'La llave primaria del DAT no es RIESGO', 1;" | tee -a resultado.txt
+
+      - name: Cambio de llave en un servidor con la versión anterior (sql/05)
+        if: always()
+        run: |
+          set -o pipefail
+          echo "== cambio de llave: sql/05 sobre un DAT con la llave anterior (PK en CUENTA)" | tee -a resultado.txt
+          sq() { docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 "$@"; }
+          sq -Q "CREATE DATABASE BanbajLlave;"
+          sq -d BanbajLlave -Q "EXEC('CREATE SCHEMA dat'); EXEC('CREATE SCHEMA ops'); EXEC('CREATE SCHEMA cfg');
+            CREATE TABLE ops.CORRIDA (ID_CORRIDA INT, CLIENTE VARCHAR(10));
+            CREATE TABLE cfg.PARAMETRO (CLIENTE VARCHAR(10), CLAVE VARCHAR(60), VALOR NVARCHAR(4000), DESCRIPCION NVARCHAR(1000));
+            INSERT INTO ops.CORRIDA VALUES (7, '486');"
+          mkdir -p ci_llave
+          sed "s/^USE \[BNABAJ_486\];/USE [BanbajLlave];/" tests/dat_486_llave_anterior.sql > ci_llave/anterior.sql
+          sed "s/^USE \[BNABAJ_486\];/USE [BanbajLlave];/" sql/05_tabla_dat_486.sql > ci_llave/nuevo.sql
+          docker cp ci_llave sql:/tmp/ci_llave
+          sq -i /tmp/ci_llave/anterior.sql | tee -a resultado.txt
+          sq -d BanbajLlave -Q "INSERT INTO dat.DAT_486 (FOLIO, CLIENTE, CUENTA, CUENTA2, RIESGO, SEGMENTO2, CTA_BANCO) VALUES
+            ('1', '486', '1000000001', '486-1', ' 1000000001', 'TDC', '1111XAXX010101000'),
+            ('2', '486', '20000001', '486-2', '20000001', 'CONSUMO', '20000001'),
+            ('3', '486', '9003XAXX010101000', '486-3', NULL, 'TDC', '9003XAXX010101000');"
+          sq -i /tmp/ci_llave/nuevo.sql | tee -a resultado.txt
+          sq -i /tmp/ci_llave/nuevo.sql | tee -a resultado.txt     # segunda vez: no hace nada
+          out=$(sq -d BanbajLlave -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT(
+            (SELECT STRING_AGG(CONCAT(RIESGO, ':', CUENTA), ',') WITHIN GROUP (ORDER BY CUENTA2) FROM dat.DAT_486), '|',
+            (SELECT c.name FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+             JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+             WHERE i.object_id = OBJECT_ID('dat.DAT_486') AND i.is_primary_key = 1), '|',
+            (SELECT VALOR FROM cfg.PARAMETRO WHERE CLAVE = 'LLAVE_RIESGO_MIGRADA'), '|',
+            (SELECT COUNT(*) FROM sys.indexes WHERE object_id = OBJECT_ID('dat.DAT_486') AND name IN ('IX_DAT_486_RIESGO', 'IX_DAT_486_CUENTA')));" | tr -d '\r' | tail -1)
+          esperado="1000000001:1111XAXX010101000,20000001:20000001,9003XAXX010101000:9003XAXX010101000|RIESGO|7|2"
+          if [ "$out" = "$esperado" ]; then echo "OK  CAMBIO DE LLAVE: RIESGO = la llave de antes, CUENTA = la cuenta creada, PK en RIESGO" | tee -a resultado.txt
+          else echo "FALLA  CAMBIO DE LLAVE: esperado=[$esperado] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+
       - name: Prueba de accesos remotos (sql/instalacion/04, con usuarios SQL)
         if: always()
         run: |

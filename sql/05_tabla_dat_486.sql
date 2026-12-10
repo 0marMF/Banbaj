@@ -39,7 +39,7 @@ CREATE TABLE dat.DAT_486 (
     AREA         VARCHAR(16)    NULL,
     EDO          VARCHAR(4)     NULL,
     CUENTA2      VARCHAR(28)    NULL,
-    RIESGO       VARCHAR(35)    NULL,
+    RIESGO       VARCHAR(35)    NOT NULL,
     DES_PROD     VARCHAR(40)    NULL,
     STATUS       VARCHAR(6)     NULL,
     SALDO1       DECIMAL(18,2)  NULL,
@@ -83,7 +83,7 @@ CREATE TABLE dat.DAT_486 (
     FE_ULT_ACT      DATETIME2(0) NULL,
     ETIQUETA6       VARCHAR(15)  NULL,
     CTA_BANCO       VARCHAR(20)  NULL,
-    CONSTRAINT PK_DAT_486 PRIMARY KEY (CUENTA)
+    CONSTRAINT PK_DAT_486 PRIMARY KEY (RIESGO)
 );
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_DAT_486_CUENTA2')
@@ -105,9 +105,47 @@ GO
 IF COL_LENGTH('dat.DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE dat.DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 GO
-/* La llave única (CUENTA) es el riesgo en todos los segmentos. CTA_BANCO es la cuenta del banco que va a CYBER
-   (DMSSNUM del SCBSDOS, listas de etiquetas): en TDC la armada (últimos 4 dígitos de PRIME+4DIG + RFC), en
-   Consumo e Hipotecario el crédito. NULL = registro migrado que todavía no pasa a la llave por riesgo (ops.sp_llave_riesgo_migrar lo llena). */
+/* CTA_BANCO es la cuenta del banco que va a CYBER (DMSSNUM del SCBSDOS, listas de etiquetas): en TDC la armada
+   (últimos 4 dígitos de PRIME+4DIG + RFC), en Consumo e Hipotecario el crédito. */
 IF COL_LENGTH('dat.DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE dat.DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
+GO
+/* Llave única = RIESGO (diciembre 2026). CUENTA muestra la cuenta creada (en TDC la armada; en Consumo e Hipotecario
+   el crédito) y ya no es llave. Servidores con la llave anterior (PK sobre CUENTA, que guardaba el riesgo):
+     1. RIESGO = CUENTA (la llave de siempre: mismos valores que usan el histórico y las devoluciones)
+     2. CUENTA = CTA_BANCO (la cuenta creada)
+     3. la llave primaria pasa a RIESGO
+   Las corridas de antes ya no se pueden revertir (sus respaldos traen la llave anterior): LLAVE_RIESGO_MIGRADA. */
+IF EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+           JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+           WHERE i.object_id = OBJECT_ID('dat.DAT_486') AND i.is_primary_key = 1 AND c.name = 'CUENTA')
+BEGIN
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    UPDATE dat.DAT_486 SET RIESGO = CUENTA WHERE ISNULL(RIESGO, '') <> CUENTA;
+    UPDATE dat.DAT_486 SET CUENTA = LEFT(CTA_BANCO, 20) WHERE NULLIF(LTRIM(RTRIM(CTA_BANCO)), '') IS NOT NULL AND CTA_BANCO <> CUENTA;
+    IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_RIESGO' AND object_id = OBJECT_ID('dat.DAT_486'))
+        DROP INDEX IX_DAT_486_RIESGO ON dat.DAT_486;
+    ALTER TABLE dat.DAT_486 DROP CONSTRAINT PK_DAT_486;
+    ALTER TABLE dat.DAT_486 ALTER COLUMN RIESGO VARCHAR(35) NOT NULL;
+    ALTER TABLE dat.DAT_486 ADD CONSTRAINT PK_DAT_486 PRIMARY KEY (RIESGO);
+    DECLARE @ult INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486'), 0);
+    IF @ult > 0 AND OBJECT_ID('cfg.PARAMETRO') IS NOT NULL
+    BEGIN
+        IF EXISTS (SELECT 1 FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'LLAVE_RIESGO_MIGRADA')
+            UPDATE cfg.PARAMETRO SET VALOR = CAST(@ult AS VARCHAR(20)) WHERE CLIENTE = '486' AND CLAVE = 'LLAVE_RIESGO_MIGRADA'
+              AND ISNULL(TRY_CONVERT(INT, VALOR), 0) < @ult;
+        ELSE
+            INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION)
+            VALUES ('486', 'LLAVE_RIESGO_MIGRADA', CAST(@ult AS VARCHAR(20)),
+                    N'Última corrida antes del último cambio de llave: esa y las anteriores ya no se pueden revertir');
+    END;
+    COMMIT TRANSACTION;
+    PRINT CONCAT('DAT: la llave única pasó a RIESGO y CUENTA muestra la cuenta creada. Corridas hasta la ', @ult, ' ya no se pueden revertir.');
+END;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_RIESGO' AND object_id = OBJECT_ID('dat.DAT_486'))
+    CREATE INDEX IX_DAT_486_RIESGO ON dat.DAT_486 (RIESGO, SEGMENTO2);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_CUENTA' AND object_id = OBJECT_ID('dat.DAT_486'))
+    CREATE INDEX IX_DAT_486_CUENTA ON dat.DAT_486 (CUENTA);
 GO

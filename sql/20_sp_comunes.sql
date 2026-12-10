@@ -657,9 +657,12 @@ BEGIN
             END
             ELSE IF @accion = 'DEVOLVER'
             BEGIN
+                /* Llave del DAT: en el DAT y el layout es RIESGO (CUENTA es la cuenta creada); en las tablas de trabajo
+                   de la actualización (stg.SALDOS_486) la columna CUENTA ya trae la llave */
+                DECLARE @kcol SYSNAME = CASE WHEN @t IN ('dat.DAT_486', 'stg.LAYOUT_486') THEN 'RIESGO' ELSE 'CUENTA' END;
                 SET @sql = N'INSERT INTO ops.DEVOLUCION (ID_CORRIDA, CLIENTE, CUENTA, SEGMENTO2, MOTIVO, ORIGEN) '
-                         + N'SELECT DISTINCT @id_corrida, @cliente, t.CUENTA, t.SEGMENTO2, @msg, @codigo' + @from
-                         + N' AND t.CUENTA IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ops.DEVOLUCION x WHERE x.ID_CORRIDA = @id_corrida AND x.CUENTA = t.CUENTA);';
+                         + N'SELECT DISTINCT @id_corrida, @cliente, t.' + @kcol + N', t.SEGMENTO2, @msg, @codigo' + @from
+                         + N' AND t.' + @kcol + N' IS NOT NULL AND NOT EXISTS (SELECT 1 FROM ops.DEVOLUCION x WHERE x.ID_CORRIDA = @id_corrida AND x.CUENTA = t.' + @kcol + N');';
                 EXEC sp_executesql @sql, N'@id_corrida INT, @cliente VARCHAR(10), @codigo VARCHAR(60), @msg NVARCHAR(400)',
                      @id_corrida = @id_corrida, @cliente = @cliente, @codigo = @codigo, @msg = @msg;
             END

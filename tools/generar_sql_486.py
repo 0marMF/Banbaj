@@ -58,7 +58,7 @@ def tipo_sql(t, n):
 def sql_dat(dat):
     cols = []
     for campo, t, n in dat:
-        nulo = "NOT NULL" if campo == "CUENTA" else "NULL"
+        nulo = "NOT NULL" if campo in ("CUENTA", "RIESGO") else "NULL"
         cols.append(f"    {campo:<12} {tipo_sql(t, n):<14} {nulo}")
     cols += [
         "    ID_CORRIDA_ALTA INT          NULL",
@@ -80,7 +80,7 @@ GO
 IF OBJECT_ID('dat.DAT_486') IS NULL
 CREATE TABLE dat.DAT_486 (
 {(','+chr(10)).join(cols)},
-    CONSTRAINT PK_DAT_486 PRIMARY KEY (CUENTA)
+    CONSTRAINT PK_DAT_486 PRIMARY KEY (RIESGO)
 );
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_DAT_486_CUENTA2')
@@ -102,11 +102,49 @@ GO
 IF COL_LENGTH('dat.DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE dat.DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'ETIQUETA6') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD ETIQUETA6 VARCHAR(15) NULL;
 GO
-/* La llave única (CUENTA) es el riesgo en todos los segmentos. CTA_BANCO es la cuenta del banco que va a CYBER
-   (DMSSNUM del SCBSDOS, listas de etiquetas): en TDC la armada (últimos 4 dígitos de PRIME+4DIG + RFC), en
-   Consumo e Hipotecario el crédito. NULL = registro migrado que todavía no pasa a la llave por riesgo (ops.sp_llave_riesgo_migrar lo llena). */
+/* CTA_BANCO es la cuenta del banco que va a CYBER (DMSSNUM del SCBSDOS, listas de etiquetas): en TDC la armada
+   (últimos 4 dígitos de PRIME+4DIG + RFC), en Consumo e Hipotecario el crédito. */
 IF COL_LENGTH('dat.DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE dat.DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
 IF COL_LENGTH('ops.RESPALDO_DAT_486', 'CTA_BANCO') IS NULL ALTER TABLE ops.RESPALDO_DAT_486 ADD CTA_BANCO VARCHAR(20) NULL;
+GO
+/* Llave única = RIESGO (diciembre 2026). CUENTA muestra la cuenta creada (en TDC la armada; en Consumo e Hipotecario
+   el crédito) y ya no es llave. Servidores con la llave anterior (PK sobre CUENTA, que guardaba el riesgo):
+     1. RIESGO = CUENTA (la llave de siempre: mismos valores que usan el histórico y las devoluciones)
+     2. CUENTA = CTA_BANCO (la cuenta creada)
+     3. la llave primaria pasa a RIESGO
+   Las corridas de antes ya no se pueden revertir (sus respaldos traen la llave anterior): LLAVE_RIESGO_MIGRADA. */
+IF EXISTS (SELECT 1 FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+           JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+           WHERE i.object_id = OBJECT_ID('dat.DAT_486') AND i.is_primary_key = 1 AND c.name = 'CUENTA')
+BEGIN
+    SET XACT_ABORT ON;
+    BEGIN TRANSACTION;
+    UPDATE dat.DAT_486 SET RIESGO = CUENTA WHERE ISNULL(RIESGO, '') <> CUENTA;
+    UPDATE dat.DAT_486 SET CUENTA = LEFT(CTA_BANCO, 20) WHERE NULLIF(LTRIM(RTRIM(CTA_BANCO)), '') IS NOT NULL AND CTA_BANCO <> CUENTA;
+    IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_RIESGO' AND object_id = OBJECT_ID('dat.DAT_486'))
+        DROP INDEX IX_DAT_486_RIESGO ON dat.DAT_486;
+    ALTER TABLE dat.DAT_486 DROP CONSTRAINT PK_DAT_486;
+    ALTER TABLE dat.DAT_486 ALTER COLUMN RIESGO VARCHAR(35) NOT NULL;
+    ALTER TABLE dat.DAT_486 ADD CONSTRAINT PK_DAT_486 PRIMARY KEY (RIESGO);
+    DECLARE @ult INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486'), 0);
+    IF @ult > 0 AND OBJECT_ID('cfg.PARAMETRO') IS NOT NULL
+    BEGIN
+        IF EXISTS (SELECT 1 FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'LLAVE_RIESGO_MIGRADA')
+            UPDATE cfg.PARAMETRO SET VALOR = CAST(@ult AS VARCHAR(20)) WHERE CLIENTE = '486' AND CLAVE = 'LLAVE_RIESGO_MIGRADA'
+              AND ISNULL(TRY_CONVERT(INT, VALOR), 0) < @ult;
+        ELSE
+            INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION)
+            VALUES ('486', 'LLAVE_RIESGO_MIGRADA', CAST(@ult AS VARCHAR(20)),
+                    N'Última corrida antes del último cambio de llave: esa y las anteriores ya no se pueden revertir');
+    END;
+    COMMIT TRANSACTION;
+    PRINT CONCAT('DAT: la llave única pasó a RIESGO y CUENTA muestra la cuenta creada. Corridas hasta la ', @ult, ' ya no se pueden revertir.');
+END;
+GO
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_RIESGO' AND object_id = OBJECT_ID('dat.DAT_486'))
+    CREATE INDEX IX_DAT_486_RIESGO ON dat.DAT_486 (RIESGO, SEGMENTO2);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_DAT_486_CUENTA' AND object_id = OBJECT_ID('dat.DAT_486'))
+    CREATE INDEX IX_DAT_486_CUENTA ON dat.DAT_486 (CUENTA);
 GO
 """
 
@@ -163,7 +201,7 @@ def tel_dom(extra_tels):
 COLUMNAS = {
     "MAESTRA_TDC": [
         ("PRIME4DIG", "PRIME+4DIG", C(30), 1, False, "Base para armar la cuenta del banco (CTA_BANCO)"),
-        ("CUENTA", None, ("VARCHAR(20)", "{v}"), 0, False, "Derivado: = RIESGO (ACC_NUM). Llave única"),
+        ("CUENTA", None, ("VARCHAR(20)", "{v}"), 0, False, "Derivado: = CTA_BANCO (la cuenta creada). La llave única es RIESGO"),
         ("CTA_BANCO", None, ("VARCHAR(20)", "{v}"), 0, False, "Derivado: últimos 4 dígitos de PRIME+4DIG + RFC (regla del mapeo); es la cuenta que va a CYBER (DMSSNUM)"),
         ("RIESGO", "ACC_NUM", C(35), 1, False, None),
         ("NOMBRE1", "NAME2", C(50), 0, False, None),
@@ -296,8 +334,10 @@ HOMOLOGACION = (
         ("SEGMENTO2", "'TDC'", None, "Segmento", None),
         ("CTA_BANCO", "LEFT(RIGHT(LTRIM(RTRIM(t.PRIME4DIG)), 4) + LTRIM(RTRIM(ISNULL(t.RFC, ''))), 20)", None,
          "Cuenta del banco TDC (va a CYBER) = últimos 4 dígitos de PRIME+4DIG + RFC (regla del mapeo)", None),
-        ("CUENTA", "LEFT(NULLIF(LTRIM(RTRIM(t.RIESGO)), ''), 20)", None,
-         "Llave única = riesgo (ACC_NUM): folios, reasignadas y retiros", "Cambio 20/11"),
+        ("RIESGO", "NULLIF(LTRIM(RTRIM(t.RIESGO)), '')", None,
+         "Llave única = RIESGO (ACC_NUM): folios, reasignadas y retiros", "Cambio 20/11"),
+        ("CUENTA", "t.CTA_BANCO", None,
+         "CUENTA = la cuenta creada (CTA_BANCO); ya no es la llave", "Cambio 09/12"),
         ("NOMBRE1", "t.NAME1", "t.NOMBRE1 IS NULL OR LTRIM(RTRIM(t.NOMBRE1)) IN ('', '-')",
          "Si NAME2 viene vacío o '-' se usa NAME1 (regla que hacía la macro)", None),
         ("DES_PROD", "t.CTA_BANCO", None, "DES_PROD = cuenta del banco (paso.prg)", None),
@@ -453,7 +493,7 @@ REGLAS = [
     ("ASIG", "POST_CARGA", "SDO_ACT_CONSUMO_CERO", "stg.ENT_MAESTRA_CONSUMO", "t.SDO_ACT <= 0", "FILAS", "ALERTAR",
      "Cuentas de Consumo con saldo actual <= 0 en la base maestra: reportarlo al banco", "ALERTA_SDO_ACT_CONS_486", 10, None),
     ("ASIG", "PRE_ALTA", "EXCLUSION_CUENTAS", "stg.LAYOUT_486",
-     "t.ES_EXISTENTE = 0 AND EXISTS (SELECT 1 FROM cfg.EXCLUSION e WHERE e.CLIENTE = '{CLIENTE}' AND e.TIPO = 'CUENTA' AND e.ACTIVO = 1 AND e.VALOR IN (t.CUENTA, t.CTA_BANCO))",
+     "t.ES_EXISTENTE = 0 AND EXISTS (SELECT 1 FROM cfg.EXCLUSION e WHERE e.CLIENTE = '{CLIENTE}' AND e.TIPO = 'CUENTA' AND e.ACTIVO = 1 AND e.VALOR IN (t.CUENTA, t.CTA_BANCO, t.RIESGO))",
      "FILAS", "EXCLUIR", "Cuenta en la lista de exclusión (exc486)", None, 10, "Yolanda Osornio 02/09/2020"),
     ("ACT", "POST_CARGA", "PAGOS_NEGATIVOS", "stg.ENT_PAGOS", "t.IMPORTE < 0", "FILAS", "EXCLUIR",
      "Llegaron pagos negativos: no se arriban (no salen en SCBPAG) y se avisa al equipo de asignaciones", "PAGOS_NEGATIVOS_486", 10, None),
@@ -731,11 +771,11 @@ SCB_EXPR = {
     "U1USO1": ("TEXTO", "CONVERT(VARCHAR(20), CAST(d.SALDO1 AS DECIMAL(13,2)))"),
     "U1USO2": ("TEXTO", "CONVERT(VARCHAR(20), CAST(d.SALDO2 AS DECIMAL(13,2)))"),
     "U1USO3": ("TEXTO", "CONVERT(VARCHAR(20), CAST(d.SALDO3 AS DECIMAL(13,2)))"),
-    "U1USO4": ("TEXTO", "COALESCE(cfg.fn_etiqueta('{CLIENTE}', 'STATUS', d.CTA_BANCO), cfg.fn_etiqueta('{CLIENTE}', 'STATUS', d.CUENTA))"),
+    "U1USO4": ("TEXTO", "COALESCE(cfg.fn_etiqueta('{CLIENTE}', 'STATUS', d.CTA_BANCO), cfg.fn_etiqueta('{CLIENTE}', 'STATUS', d.RIESGO))"),
     "U1STATUS": ("TEXTO", "d.SUB_CTE"),
     "DMADL1": ("TEXTO", "LTRIM(d.FOLIO)"),
-    "DMP1": ("TEXTO", "COALESCE(cfg.fn_etiqueta('{CLIENTE}', 'DM1', d.CTA_BANCO), cfg.fn_etiqueta('{CLIENTE}', 'DM1', d.CUENTA))"),
-    "DMP2": ("TEXTO", "COALESCE(cfg.fn_etiqueta('{CLIENTE}', 'ETI', d.CTA_BANCO), cfg.fn_etiqueta('{CLIENTE}', 'ETI', d.CUENTA), d.ETIQUETA5)"),
+    "DMP1": ("TEXTO", "COALESCE(cfg.fn_etiqueta('{CLIENTE}', 'DM1', d.CTA_BANCO), cfg.fn_etiqueta('{CLIENTE}', 'DM1', d.RIESGO))"),
+    "DMP2": ("TEXTO", "COALESCE(cfg.fn_etiqueta('{CLIENTE}', 'ETI', d.CTA_BANCO), cfg.fn_etiqueta('{CLIENTE}', 'ETI', d.RIESGO), d.ETIQUETA5)"),
     "U1ESTRATG2": ("TEXTO", "d.TRAMO"),
     "U1ESTRATG3": ("TEXTO", "d.ESTRA3"),
 }

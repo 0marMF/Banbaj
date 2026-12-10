@@ -254,7 +254,7 @@ BEGIN
         /* Valor de una llave del renglón guardado (el encabezado tal como llegó), convertido como en la carga */
         SET @sql = N'
         INSERT INTO ops.TEMPORADA_CAMBIO (ID_CORRIDA, CUENTA, CUENTA2, SALDO1_ANT, SALDO2_ANT, SALDO3_ANT, SALDO1, SALDO2, SALDO3)
-        SELECT @id, d.CUENTA, d.CUENTA2, d.SALDO1, d.SALDO2, d.SALDO3, n.S1, n.S2, 0
+        SELECT @id, d.RIESGO, d.CUENTA2, d.SALDO1, d.SALDO2, d.SALDO3, n.S1, n.S2, 0
         FROM dat.DAT_486 d
         JOIN dat.BASE_MAESTRA_CUENTA m ON m.CLIENTE = d.CLIENTE AND m.CODIGO = @codigo
                                       AND m.LLAVE = CAST(LTRIM(RTRIM(CAST(d.' + QUOTENAME(@llave) + N' AS NVARCHAR(60)))) AS NVARCHAR(60))
@@ -286,7 +286,7 @@ BEGIN
 
     UPDATE d SET d.SALDO1 = c.SALDO1, d.SALDO2 = c.SALDO2, d.SALDO3 = c.SALDO3, d.ID_CORRIDA_ULT = @id_corrida, d.FE_ULT_ACT = SYSDATETIME()
     FROM dat.DAT_486 d
-    JOIN ops.TEMPORADA_CAMBIO c ON c.ID_CORRIDA = @id_corrida AND c.CUENTA = d.CUENTA
+    JOIN ops.TEMPORADA_CAMBIO c ON c.ID_CORRIDA = @id_corrida AND c.CUENTA = d.RIESGO
     WHERE d.CLIENTE = @cliente;
 
     SET @msg = CONCAT(N'Temporada ', @mes, N': SALDO1 = descuento de ', @mes, N', SALDO2 = ', ISNULL(N'descuento de ' + @mes_sig, N'0'),

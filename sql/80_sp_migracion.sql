@@ -98,6 +98,7 @@ BEGIN
 
     /* 2. Transformar a tablas temporales con la forma del destino */
     SELECT TOP (0) * INTO #d_dat FROM dat.DAT_486;
+    ALTER TABLE #d_dat ALTER COLUMN RIESGO VARCHAR(35) NULL;   -- la llave mala se revisa abajo (#llave_mal) antes de cargar
     SELECT TOP (0) CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA INTO #d_hist FROM dat.HISTORIA_FOLIO;
     /* ORD_FECHA / ORD_FILA: fecha de asignación y renglón del archivo, solo para saber cuál periodo es el más reciente */
     ALTER TABLE #d_hist ADD REUSA_FOLIO BIT NOT NULL DEFAULT 1, ORD_FECHA DATE NULL, ORD_FILA INT NULL;
@@ -152,6 +153,8 @@ BEGIN
         SELECT N'Riesgo repetido (llave única)', STRING_AGG(CAST(ISNULL(SEGMENTO2, '') AS NVARCHAR(MAX)), N' y '), NULL, cfg.fn_enmascarar(LLAVE), COUNT(*)
         FROM k WHERE LLAVE IS NOT NULL AND LEN(LLAVE) <= 20
         GROUP BY LLAVE HAVING COUNT(*) > 1;
+        /* La llave única del DAT es la columna RIESGO (CUENTA queda con la cuenta de FoxPro: en TDC la armada) */
+        UPDATE #d_dat SET RIESGO = CASE WHEN ISNULL(SEGMENTO2, '') = 'TDC' THEN NULLIF(LTRIM(RTRIM(RIESGO)), '') ELSE CUENTA END;
         INSERT INTO #aviso (TEXTO)
         SELECT CONCAT(N'DAT: columnas del archivo que no existen en dat.DAT_486 (se ignoran): ', STRING_AGG(c.name, N', '))
         FROM sys.columns c WHERE c.object_id = OBJECT_ID('stg.MIG_DAT') AND c.name <> 'FILA' AND COL_LENGTH('dat.DAT_486', c.name) IS NULL
@@ -506,14 +509,14 @@ END;
 GO
 
 /* ---------------------------------------------------------------------
-   Llave por riesgo de lo migrado. La llave única del DAT y del histórico (CUENTA) es el riesgo en todos los
-   segmentos: con ella se reparten folios y se reconocen reasignadas y retiros. En Consumo e Hipotecario FoxPro
+   Llave por riesgo de lo migrado. La llave única del DAT es la columna RIESGO y la del histórico su CUENTA (el riesgo),
+   en todos los segmentos: con ella se reparten folios y se reconocen reasignadas y retiros. En Consumo e Hipotecario FoxPro
    ya la tenía (CUENTA = crédito = RIESGO); en TDC era la cuenta armada (últimos 4 dígitos de PRIME+4DIG + RFC),
    que se guarda en CTA_BANCO y sigue yendo a CYBER (DMSSNUM, SCBPAG, etiquetas).
 
    Lo llama ops.sp_migrar_486 al terminar la carga; no es un paso aparte. Pasa a la llave por riesgo lo que tenga
    CTA_BANCO vacío:
-     - DAT: CTA_BANCO = la CUENTA de FoxPro; en TDC, CUENTA = RIESGO.
+     - DAT: CTA_BANCO = la CUENTA de FoxPro, que se queda en CUENTA (la cuenta creada); la llave es RIESGO.
      - Histórico: igual, renglón por renglón.
      - Último renglón de la base maestra (vistas): en Consumo e Hipotecario la llave era DES_PROD y pasa a RIESGO.
    La migración ya no carga un DAT con riesgo vacío, largo o repetido, así que todas las cuentas del DAT pasan.
@@ -533,8 +536,8 @@ BEGIN
     IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS = 'EN_PROCESO')
         THROW 50920, 'Hay una corrida en proceso; espera a que termine.', 1;
 
-    /* DAT: cuentas sin pasar */
-    SELECT d.CUENTA AS ANT, LTRIM(RTRIM(d.RIESGO)) AS RIESGO, d.SEGMENTO2,
+    /* DAT: cuentas sin pasar. La llave es RIESGO; CUENTA se queda con la cuenta creada (en TDC la armada) */
+    SELECT d.RIESGO AS K, d.CUENTA AS ANT, LTRIM(RTRIM(d.RIESGO)) AS RIESGO, d.SEGMENTO2,
            CAST(CASE WHEN ISNULL(d.SEGMENTO2, '') <> 'TDC' THEN 'SIN CAMBIO (llave = crédito)'
                      WHEN NULLIF(LTRIM(RTRIM(d.RIESGO)), '') IS NULL THEN 'TDC SIN RIESGO (se queda la llave de antes)'
                      WHEN LEN(LTRIM(RTRIM(d.RIESGO))) > 20 THEN 'TDC RIESGO DE MAS DE 20 (se queda la llave de antes)'
@@ -542,13 +545,12 @@ BEGIN
                      ELSE 'TDC CAMBIA A RIESGO' END AS VARCHAR(60)) AS ESTADO
     INTO #dat
     FROM dat.DAT_486 d WHERE d.CLIENTE = @cliente AND d.CTA_BANCO IS NULL;
-    /* RIESGO repetido entre las que cambian, o que ya es la llave de otra cuenta que no cambia */
+    /* RIESGO repetido entre las que cambian, o que ya es la llave de otra cuenta */
     UPDATE x SET ESTADO = 'TDC RIESGO REPETIDO (se queda la llave de antes)'
     FROM #dat x
     WHERE x.ESTADO = 'TDC CAMBIA A RIESGO'
       AND ((SELECT COUNT(*) FROM #dat y WHERE y.ESTADO = 'TDC CAMBIA A RIESGO' AND y.RIESGO = x.RIESGO) > 1
-           OR EXISTS (SELECT 1 FROM dat.DAT_486 o WHERE o.CLIENTE = @cliente AND o.CUENTA = x.RIESGO
-                        AND NOT EXISTS (SELECT 1 FROM #dat z WHERE z.ANT = o.CUENTA AND z.ESTADO = 'TDC CAMBIA A RIESGO')));
+           OR EXISTS (SELECT 1 FROM dat.DAT_486 o WHERE o.CLIENTE = @cliente AND o.RIESGO = x.RIESGO AND o.RIESGO <> x.K));
 
     /* Histórico: renglones TDC sin pasar; los de una cuenta del DAT que se queda con la llave de antes, también se quedan */
     SELECT h.ID, h.CUENTA AS ANT, LTRIM(RTRIM(h.RIESGO)) AS RIESGO,
@@ -584,14 +586,14 @@ BEGIN
 
     DECLARE @ult INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = @cliente), 0);
     BEGIN TRANSACTION;
-        UPDATE d SET CTA_BANCO = LEFT(x.ANT, 20), CUENTA = CASE WHEN x.ESTADO = 'TDC CAMBIA A RIESGO' THEN x.RIESGO ELSE d.CUENTA END
-        FROM dat.DAT_486 d JOIN #dat x ON x.ANT = d.CUENTA
+        UPDATE d SET CTA_BANCO = LEFT(x.ANT, 20), RIESGO = CASE WHEN x.ESTADO = 'TDC CAMBIA A RIESGO' THEN x.RIESGO ELSE d.RIESGO END
+        FROM dat.DAT_486 d JOIN #dat x ON x.K = d.RIESGO
         WHERE d.CLIENTE = @cliente AND d.CTA_BANCO IS NULL;
         UPDATE h SET CTA_BANCO = LEFT(x.ANT, 20), CUENTA = CASE WHEN x.ESTADO = 'TDC CAMBIA A RIESGO' THEN x.RIESGO ELSE h.CUENTA END
         FROM dat.HISTORIA_FOLIO h JOIN #his x ON x.ID = h.ID;
         /* Devoluciones pendientes de revisar: con la llave nueva */
         UPDATE v SET CUENTA = x.RIESGO
-        FROM ops.DEVOLUCION v JOIN #dat x ON x.ANT = v.CUENTA AND x.ESTADO = 'TDC CAMBIA A RIESGO'
+        FROM ops.DEVOLUCION v JOIN #dat x ON v.CUENTA IN (x.ANT, x.K) AND x.ESTADO = 'TDC CAMBIA A RIESGO'
         WHERE v.CLIENTE = @cliente AND v.PROCESADA = 0;
         UPDATE b SET LLAVE = x.NUEVA
         FROM dat.BASE_MAESTRA_CUENTA b JOIN #bmc x ON x.CODIGO = b.CODIGO AND x.ANT = b.LLAVE

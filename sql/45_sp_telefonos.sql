@@ -209,7 +209,7 @@ BEGIN
     INSERT INTO @lada2 SELECT DISTINCT LTRIM(RTRIM(value)) FROM STRING_SPLIT(ISNULL(cfg.fn_param(@cliente, 'TEL_DAT_LADAS_2'), '33,55,81'), ',') WHERE LTRIM(RTRIM(value)) <> '';
     DECLARE @n INT, @validos INT, @msg NVARCHAR(400);
 
-    SELECT l.CUENTA, v.N, RIGHT(REPLACE(REPLACE(LTRIM(RTRIM(v.TEL)), ' ', ''), '-', ''), 10) AS T
+    SELECT l.RIESGO AS CUENTA, v.N, RIGHT(REPLACE(REPLACE(LTRIM(RTRIM(v.TEL)), ' ', ''), '-', ''), 10) AS T
     INTO #t
     FROM stg.LAYOUT_486 l
     CROSS APPLY (VALUES (1, l.TEL1), (2, l.TEL2), (3, l.TEL3), (4, l.TEL4), (5, l.TEL5), (6, l.TEL6), (7, l.TEL7), (8, l.TEL8),
@@ -234,22 +234,22 @@ BEGIN
     SET @validos = @@ROWCOUNT;
 
     UPDATE l SET
-        TEL1  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 1),
-        TEL2  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 2),
-        TEL3  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 3),
-        TEL4  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 4),
-        TEL5  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 5),
-        TEL6  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 6),
-        TEL7  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 7),
-        TEL8  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 8),
-        TEL9  = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 9),
-        TEL10 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 10),
-        TEL11 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 11),
-        TEL12 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 12),
-        TEL13 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 13),
-        TEL14 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 14),
-        TEL15 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 15),
-        TEL16 = (SELECT V FROM #v v WHERE v.CUENTA = l.CUENTA AND v.N = 16)
+        TEL1  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 1),
+        TEL2  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 2),
+        TEL3  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 3),
+        TEL4  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 4),
+        TEL5  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 5),
+        TEL6  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 6),
+        TEL7  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 7),
+        TEL8  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 8),
+        TEL9  = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 9),
+        TEL10 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 10),
+        TEL11 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 11),
+        TEL12 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 12),
+        TEL13 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 13),
+        TEL14 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 14),
+        TEL15 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 15),
+        TEL16 = (SELECT V FROM #v v WHERE v.CUENTA = l.RIESGO AND v.N = 16)
     FROM stg.LAYOUT_486 l
     WHERE l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 0;
 
