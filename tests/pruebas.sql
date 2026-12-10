@@ -265,7 +265,7 @@ FROM (SELECT N'ASIG: consecutivo actualizado' AS p, CAST(N'100004' AS NVARCHAR(4
 
 /* Primera asignación del mes: las existentes que llegaron en la base quedan con fecha de recepción y asignación del día */
 DECLARE @rs_fm NVARCHAR(4000) = CONCAT(
-    (SELECT STRING_AGG(CONCAT(CUENTA, ':', CONVERT(CHAR(8), FE_REC, 112), ':', CONVERT(CHAR(8), FE_ASIG, 112), ':', CONVERT(CHAR(8), FE_REG, 112)), ',') WITHIN GROUP (ORDER BY CUENTA)
+    (SELECT STRING_AGG(CONCAT(RIESGO, ':', CONVERT(CHAR(8), FE_REC, 112), ':', CONVERT(CHAR(8), FE_ASIG, 112), ':', CONVERT(CHAR(8), FE_REG, 112)), ',') WITHIN GROUP (ORDER BY RIESGO)
      FROM dat.DAT_486 WHERE RIESGO IN ('1000000001', '20000001')), '|',
     (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ASIG FECHAS MES' AND MENSAJE LIKE N'%CONSUMO%TDC%'));
 EXEC pru.sp_igual N'ASIG: primera asignación del mes pone FE_REC y FE_ASIG del día a las existentes de la base (FE_REG + 30)',
