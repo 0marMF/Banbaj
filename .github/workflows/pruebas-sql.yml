@@ -93,6 +93,21 @@ jobs:
                            WHERE i.object_id = OBJECT_ID('dat.DAT_486') AND i.is_primary_key = 1 AND c.name = 'RIESGO')
               THROW 50999, 'La llave primaria del DAT no es RIESGO', 1;" | tee -a resultado.txt
 
+      - name: La semilla conserva la temporada encendida
+        if: always()
+        run: |
+          set -o pipefail
+          echo "== semilla con SALDOS_TEMPORADA = 1" | tee -a resultado.txt
+          sq() { docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 "$@"; }
+          sq -d Banbaj -Q "UPDATE cfg.PARAMETRO SET VALOR = N'1' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
+                           UPDATE cfg.PARAMETRO SET VALOR = N'DICIEMBRE,ENERO' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_MESES';"
+          sq -i /tmp/ci_sql/Banbaj/90_semilla_486.sql > /dev/null
+          out=$(sq -d Banbaj -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT((SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA'), '|',
+                 (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_MESES'), '|',
+                 (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'PREFIJO_CUENTA2'));" | tr -d '\r' | tail -1)
+          if [ "$out" = "1|DICIEMBRE,ENERO|486-" ]; then echo "OK  SEMILLA: conserva SALDOS_TEMPORADA y sus meses" | tee -a resultado.txt
+          else echo "FALLA  SEMILLA: esperado=[1|DICIEMBRE,ENERO|486-] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+
       - name: Cambio de llave en un servidor con la versión anterior (sql/05)
         if: always()
         run: |

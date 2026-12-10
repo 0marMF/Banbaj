@@ -989,6 +989,8 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
 # Parámetros que escribe el proceso, no la semilla: cuándo se pasó a la llave por riesgo (no se revierte antes de esa corrida)
 # y si ya se limpió la migración o las pruebas de entorno (sql/80 y sql/85 ya no vuelven a crear nada)
 PARAMETROS_ESTADO = ["LLAVE_RIESGO_MIGRADA", "MIGRACION_LIMPIA", "PRUEBAS_LIMPIAS"]
+# Interruptores que operación prende y apaga a mano: la semilla actualiza su descripción pero conserva el valor que ya tenían
+PARAMETROS_OPERACION = ["SALDOS_TEMPORADA", "SALDOS_TEMPORADA_MESES", "SALDOS_TEMPORADA_ARCHIVOS", "SALDOS_TEMPORADA_HORA_CAMBIO"]
 # Retirados: se borran de bases que ya los tengan
 PLANTILLAS_RETIRADAS = ["ASIG_EXPRESS_486", "PAGOS_NO_ACTUALIZADOS_486", "RETIROS_ACT_486", "AVISO_DEVOLUCION_486", "NOTIFICACION_RETIRO_486",
                         "CONFIRMACION_ACT_486", "ERROR_PROCESO_486", "DEVOLUCION_MASIVA_486",
@@ -1022,6 +1024,9 @@ def sql_semilla(scb, dat):
           f"DELETE FROM cfg.SALIDA WHERE CLIENTE = {cli};",
           f"DELETE FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = {cli};",
           # Marcas de estado que deja el propio proceso (no son configuración): la semilla no las borra
+          "/* Interruptores de operación (temporada): se guarda su valor y se repone después de recargar los parámetros */",
+          "DROP TABLE IF EXISTS #param_operacion;",
+          f"SELECT CLAVE, VALOR INTO #param_operacion FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE IN (" + ", ".join(q(x) for x in PARAMETROS_OPERACION) + ");",
           f"DELETE FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE NOT IN (" + ", ".join(q(x) for x in PARAMETROS_ESTADO) + ");",
           "DELETE FROM cfg.CP_ESTADO;",
           "-- Correos que ya no se usan",
@@ -1034,6 +1039,8 @@ def sql_semilla(scb, dat):
     L.append("/* Parámetros */")
     for k, v, d in PARAMETROS:
         L.append(f"INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES ({cli}, {q(k)}, {q(v)}, {q(d)});")
+    L.append("/* Se repone el valor que operación ya tenía en los interruptores de temporada (volver a correr la semilla no la apaga) */")
+    L.append(f"UPDATE p SET VALOR = o.VALOR FROM cfg.PARAMETRO p JOIN #param_operacion o ON o.CLAVE = p.CLAVE WHERE p.CLIENTE = {cli};")
     L.append("")
 
     L.append("/* CP -> estado */")
