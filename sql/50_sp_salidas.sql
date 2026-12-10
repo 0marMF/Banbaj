@@ -99,6 +99,10 @@ BEGIN
         SET @sql = CONCAT(@archivo, N' · delimitado por ''', @sep, N'''');
 
     EXEC ops.sp_log @id_corrida, 'SALIDA', 'OK', @n, @sql;
+
+    /* Archivos grandes (el DAT completo en TXT): solo se guardan las líneas de la última corrida (SALIDAS_SOLO_ULTIMA) */
+    IF EXISTS (SELECT 1 FROM STRING_SPLIT(ISNULL(cfg.fn_param(@cliente, 'SALIDAS_SOLO_ULTIMA'), N''), N',') WHERE UPPER(LTRIM(RTRIM(value))) = UPPER(@archivo))
+        DELETE FROM ops.SALIDA_LINEA WHERE ARCHIVO = @archivo AND ID_CORRIDA <> @id_corrida;
 END;
 GO
 

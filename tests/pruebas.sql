@@ -395,7 +395,19 @@ UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'20261102';
 UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'20261030' WHERE CUENTA = (SELECT MIN(CUENTA) FROM stg.CYBER_DELQMST_ACT);
 INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO, HOSTUP) VALUES (N'486-OTRO1', NULL, N'20261102'), (N'486-OTRO2', NULL, N'20261102'),
        (N'486-OTRO3', NULL, N'20261102'), (N'486-OTRO4', NULL, N'20261102'), (N'486-OTRO5', NULL, N'20261102');
+/* Recordatorio para subir los saldos: los archivos se avisaron hace 2 horas y faltan saldos -> un recordatorio;
+   la vuelta siguiente (antes de ARRIBO_RECORDATORIO_MIN) no repite */
+UPDATE cfg.PARAMETRO SET VALOR = N'60' WHERE CLIENTE = '486' AND CLAVE = 'ARRIBO_RECORDATORIO_MIN';
+IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'AVISO ARCHIVOS') EXEC ops.sp_log @id, 'AVISO ARCHIVOS', 'OK', NULL, N'prueba';
+UPDATE ops.BITACORA SET FECHA = DATEADD(HOUR, -2, SYSDATETIME()) WHERE ID_CORRIDA = @id AND PASO = 'AVISO ARCHIVOS';
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- saldos incompletos: espera
+DECLARE @rec1 INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO' AND ESTATUS = 'OK'),
+        @rec_msg NVARCHAR(400) = (SELECT TOP (1) MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO');
+EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT;                               -- antes de 60 minutos: no repite
+DECLARE @rec_r NVARCHAR(600) = CONCAT(@rec1, '|', (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO'), '|',
+                                      CASE WHEN @rec_msg LIKE CONCAT(N'%', @nsdos - 1, N' de ', @nsdos, N' cuentas del SCBSDOS con los saldos del día en CYBER (faltan 1)%') THEN 'AVANCE' ELSE @rec_msg END, '|',
+                                      (SELECT COUNT(*) FROM mail.PLANTILLA WHERE CODIGO = 'RECORDATORIO_SALDOS_486'));
+EXEC pru.sp_igual N'ARRIBO AUTO: recordatorio para subir los saldos cada ARRIBO_RECORDATORIO_MIN minutos mientras no están arriba', N'1|1|AVANCE|1', @rec_r;
 UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'02/11/26';                                                 -- fecha del día (DD/MM/AA, como val.txt) en todas
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- saldos arriba: gescar NVA/REA y depuración de teléfonos (sin servidor vinculado -> ERROR)
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- teléfonos con error: los correos esperan
@@ -484,6 +496,16 @@ DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @d_reseed) WITH NO_INFOMSGS;
 TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
 EXEC pru.sp_igual N'ARRIBO AUTO: dos asignaciones el mismo día; saldos por cuenta de cada una (otro segmento espera los suyos; mismo segmento espera a la primera y luego se marca a mano)',
      N'ESPERANDO SALDOS,SALDOS OK,ESPERANDO SALDOS DE LA CORRIDA A,SALDOS POR MARCAR A MANO,SALDOS POR MARCAR A MANO,SALDOS OK|1|1|1', @rs2;
+/* Continuar a mano (job apagado): cuadre de pagos de la actualización y arribo de las asignaciones del día, sin arrancar corridas */
+DECLARE @cont NVARCHAR(400) = N'OK', @cont_esp NVARCHAR(40) = CONCAT(N'OK|', (SELECT COUNT(*) FROM ops.CORRIDA WHERE FECHA_PROCESO = '2026-11-02' AND PROCESO = 'ASIG'));
+BEGIN TRY
+    EXEC ops.sp_continuar_a_mano @fecha = '2026-11-02', @sin_bajar = 1;
+END TRY
+BEGIN CATCH
+    SET @cont = ERROR_MESSAGE();
+END CATCH;
+SET @cont = CONCAT(@cont, '|', (SELECT COUNT(*) FROM ops.CORRIDA WHERE FECHA_PROCESO = '2026-11-02' AND PROCESO = 'ASIG'));
+EXEC pru.sp_igual N'CONTINUAR A MANO: ops.sp_continuar_a_mano sigue el día sin arrancar corridas nuevas', @cont_esp, @cont;
 
 /* Retiro automático (sql/77): tope por segmento y hallazgo al equipo de asignaciones */
 DECLARE @rap BIT, @rap1 BIT, @cta1 VARCHAR(20), @ntdc INT = (SELECT COUNT(*) FROM dat.DAT_486 WHERE SEGMENTO2 = 'TDC');
@@ -624,6 +646,15 @@ INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o 
 FROM (SELECT N'SCBSDOS: líneas generadas' AS p, CAST(N'8' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'SCBSDOS: todas miden 1559' AS p, CAST(N'0' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS' AND DATALENGTH(LINEA) / 2 <> 1559) AS NVARCHAR(4000)) AS o) x;
+/* DAT actualizado en TXT (|) al terminar la asignación: todo el DAT, mismo número de campos en cada línea, con encabezado */
+DECLARE @dtx NVARCHAR(400), @ndt INT = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_TXT_ASIG');
+SET @dtx = CONCAT(CASE WHEN @ndt > 0 AND @ndt = (SELECT COUNT(*) FROM dat.DAT_486) THEN 'TODO EL DAT' ELSE CONCAT(@ndt, ' de ', (SELECT COUNT(*) FROM dat.DAT_486)) END, '|',
+    (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_TXT_ASIG'
+       AND LEN(LINEA + N'x') - LEN(REPLACE(LINEA, N'|', N'') + N'x') + 1 <> (SELECT COUNT(*) FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_TXT_ASIG' AND ACTIVO = 1)), '|',
+    (SELECT COUNT(*) FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_TXT_ASIG' AND ACTIVO = 1 AND CAMPO IN ('RIESGO', 'CUENTA', 'CUENTA2', 'SALDO1', 'CTA_BANCO')), '|',
+    (SELECT CONCAT(SEPARADOR, ENCABEZADO, COMILLAS, ' ', NOMBRE) FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_TXT_ASIG'));
+EXEC pru.sp_igual N'DAT TXT: al terminar la asignación queda el DAT completo delimitado por | (mismo número de campos en cada línea)',
+     N'TODO EL DAT|0|5||10 DAT486_{AAAAMMDD}.txt', @dtx;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'SCBSDOS: DMCURBAL' AS p, CAST(N'000000001234.50' AS NVARCHAR(4000)) AS e, CAST(pru.fn_campo(@lin, 'DMCURBAL') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
@@ -737,6 +768,13 @@ INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'ACT 2: pagos de cuentas
        (SELECT TOP (1) MENSAJE FROM ops.BITACORA WHERE PASO = 'ACT PAGOS' ORDER BY ID DESC);
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ACT 2: pagos ya arribados no se repiten' AS p, CAST(N'4|0' AS NVARCHAR(4000)) AS e, CAST(CONCAT((SELECT COUNT(*) FROM dat.PAGO_ARRIBADO), '|', (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG')) AS NVARCHAR(4000)) AS o) x;
+/* DAT TXT de la actualización: todo el DAT; de los TXT del DAT solo se guardan las líneas de la última corrida de cada uno */
+DECLARE @ndt2 INT = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_TXT_ACT');
+DECLARE @dtx2 NVARCHAR(400) = CONCAT(CASE WHEN @ndt2 > 0 AND @ndt2 = (SELECT COUNT(*) FROM dat.DAT_486) THEN 'TODO EL DAT' ELSE CONCAT(@ndt2, ' de ', (SELECT COUNT(*) FROM dat.DAT_486)) END, '|',
+            (SELECT COUNT(DISTINCT ID_CORRIDA) FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'DAT_TXT_ACT'), '|',
+            (SELECT COUNT(DISTINCT ID_CORRIDA) FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'DAT_TXT_ASIG'));
+EXEC pru.sp_igual N'DAT TXT: al terminar la actualización queda el DAT completo; de cada TXT del DAT solo se guarda la última corrida',
+     N'TODO EL DAT|1|1', @dtx2;
 GO
 
 /* Pagos negativos: la actualización se cancela */
@@ -1110,7 +1148,7 @@ INSERT INTO @p EXEC ops.sp_exportar_salidas @id_corrida = 2, @zip = 'RETIROS', @
 DECLARE @dir NVARCHAR(100) = N'C:\BANBAJ\486\SALIDA\20261102_corrida2\';
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'EXPORTAR: archivos de la asignación con nombre, carpeta y líneas' AS p,
-             N'8|7|4|1|2|7|0|1|0|1|1|windows-1252:CRLF' AS e,
+             N'8|7|4|1|2|7|0|1|1|1|1|windows-1252:CRLF' AS e,
              CONCAT((SELECT LINEAS FROM @p WHERE RUTA = @dir + N'SCBSDOS.TXT'), '|',
                     (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'SCBTEL.TXT'), '|',
                     (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'SCBACTH_486NU.TXT'), '|',
@@ -1119,7 +1157,7 @@ FROM (SELECT N'EXPORTAR: archivos de la asignación con nombre, carpeta y línea
                     (SELECT LINEAS FROM @p WHERE RUTA = @dir + N'sub_mst.TXT'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA LIKE @dir + N'MX[_]G1MCT[_]DVBJIG[_]20261102[_]%'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'RETIROS_486_20261102.csv'), '|',
-                    (SELECT COUNT(*) FROM @p WHERE RUTA LIKE N'%DAT486[_]%'), '|',
+                    (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'DAT486_20261102.txt'), '|',   -- DAT actualizado en TXT, en la carpeta de la corrida
                     (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'cyber\RETIRO.sql'), '|',
                     (SELECT COUNT(*) FROM @p WHERE RUTA = @dir + N'cyber\TEL_ACTUALIZA.sql'), '|',
                     (SELECT STRING_AGG(CS, ',') FROM (SELECT DISTINCT CONCAT(CHARSET, ':', EOL) AS CS FROM @p WHERE TIPO <> 'ZIP') d)) AS o) x;

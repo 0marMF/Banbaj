@@ -500,8 +500,8 @@ Archivos que deja cada proceso en la carpeta de su corrida:
 
 | Proceso | Archivos |
 |---|---|
-| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) |
-| Actualización | `SCBPAG.TXT` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
+| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) y `DAT486_<aaaammdd>.txt` (el DAT actualizado) |
+| Actualización | `SCBPAG.TXT`, `DAT486_<aaaammdd>.txt` (el DAT actualizado) y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
 | Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv` y el ZIP `RETIROS_PAG_486_<mmddaaaahhmmss>.zip` |
 | Etiquetado | `SCBSDOS.TXT` |
 | Blanqueo de status | `BLANQUEA_486_<aaaammdd>.csv` |
@@ -628,6 +628,7 @@ EXEC ops.sp_avisar @id, 'CONFIRMACION_ASIG_486';     -- correo de fin de asignac
 | Cuadre de pagos a mano (lo hace solo el job) | `EXEC ops.sp_bajar_cyber 'PAGOS', @id_corrida = @id, @fecha = '…';` |
 | Lista negra o exclusiones | `EXEC cfg.sp_exclusion_cargar @tipo = 'TELEFONO', @archivo = N'…', @req = '…', @solicita = N'…';` Los teléfonos deben tener 10 dígitos. |
 | Correr el día a mano | `EXEC ops.sp_diario_486 @fecha = '…', @forzar = 1;` o directamente `ops.sp_actualizacion_486` / `ops.sp_asignacion_486`. |
+| Seguir a mano lo que viene después de la corrida (job apagado): cuadre de pagos y arribo de la asignación | `EXEC ops.sp_continuar_a_mano @fecha = '…';` (o `sql/instalacion/11_continuar_a_mano.sql`), cada vez que el equipo suba algo, hasta que diga `TERMINADO`. Si corres directamente `ops.sp_actualizacion_486` / `ops.sp_asignacion_486`, sin esto no salen los gescar, el SCBTEL, los recordatorios ni el fin de asignación. |
 | El banco le cambió el nombre a una columna (llega `VALIDACION_ENTRADA_486`) | `EXEC cfg.sp_layout_cambiar 'MAESTRA_TDC', 'SALDO2', N'encabezado como viene en el archivo';` Dice en qué columna del último archivo lo encontró. Luego volver a correr el proceso. Estado del layout: `SELECT * FROM cfg.v_LAYOUT;` |
 | Llegó un estatus, tramo, cartera o tipo de crédito nuevo | `EXEC cfg.sp_catalogo_alta 'ESTATUS_CONSUMO', N'VALOR', N'ETIQUETA';` (`@activo = 0` lo quita). Catálogos: `SELECT * FROM cfg.v_CATALOGO;` |
 | Una regla de datos es demasiado estricta | `UPDATE cfg.VALIDACION_DATO SET PCT_MAX = 5 WHERE CODIGO = '…' AND CAMPO = '…' AND TIPO = '…';` (o `ACTIVO = 0`). Qué encontró cada corrida: `SELECT * FROM ops.VALIDACION_ENTRADA WHERE ID_CORRIDA = @id;` |

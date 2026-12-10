@@ -316,8 +316,8 @@ Archivos que deja cada proceso en la carpeta de su corrida:
 
 | Proceso | Archivos |
 |---|---|
-| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) |
-| Actualización | `SCBPAG.TXT` y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
+| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) y `DAT486_<aaaammdd>.txt` (el DAT actualizado) |
+| Actualización | `SCBPAG.TXT`, `DAT486_<aaaammdd>.txt` (el DAT actualizado) y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
 | Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv` y el ZIP `RETIROS_PAG_486_<mmddaaaahhmmss>.zip` |
 | Etiquetado | `SCBSDOS.TXT` |
 | Blanqueo de status | `BLANQUEA_486_<aaaammdd>.csv` |
@@ -343,6 +343,7 @@ Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida
 | `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486.TXT` |
 | `SCBPAG.TXT` | Arribo de pagos | Actualización | `C:\BANBAJ\486\SALIDA\20261103_corrida124\SCBPAG.TXT` |
 | `sub_mst.TXT`, `sub_mail.TXT` | Remesas de teléfonos y correos (separadas por `\|`) | Asignación | misma carpeta |
+| `DAT486_<aaaammdd>.txt` | El DAT completo ya actualizado (todas sus columnas, separadas por `\|`, con encabezado). No se sube a CYBER | Al terminar la actualización y cada asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\DAT486_20261103.txt` |
 
 Cada corrida tiene su propia carpeta, así que un SCBSDOS de la asignación y otro de un etiquetado del mismo día no se pisan. Los archivos se escriben cuando se corre `EXEC ops.sp_exportar_salidas <id corrida>;`, no antes: hasta entonces solo están en la base (`ops.SALIDA_LINEA`).
 
@@ -357,6 +358,7 @@ C:\BANBAJ\486\SALIDA\
     ├── sub_mail.TXT
     ├── SCBACTH_486NU.TXT
     ├── SCBACTH_486REA.TXT
+    ├── DAT486_20261103.txt
     ├── RETIROS_PAG_486_11032026093015.zip   (si hubo retiro)
     └── cyber\
         ├── TEL_BORRA.sql
@@ -386,6 +388,7 @@ Las salidas se definen en `cfg.SALIDA_ARCHIVO` (archivo, proceso, origen, nombre
 | ASIG | sub_mst.TXT | Teléfonos para la remesa de CYBER |
 | ASIG | sub_mail.TXT | Correos para la remesa de CYBER |
 | ASIG | SCBACTH_486NU.TXT / SCBACTH_486REA.TXT | Gescar de nuevas y reasignadas |
+| ASIG y ACT | DAT486_<aaaammdd>.txt | El DAT completo ya actualizado, delimitado por `\|` con encabezado (`DAT_TXT_ASIG`, `DAT_TXT_ACT`). Sus líneas solo se guardan de la última corrida (`SALIDAS_SOLO_ULTIMA`) |
 | ACT | SCBPAG.TXT | Arribo de pagos, por CUENTA2 (486-folio) |
 | ACT | scripts ACT_SALDOS, ACT_VENCIDO, ACT_PAGMIN, ACT_PVS_REE | Saldos y PVS/REE en CYBER |
 | RETIRO | SCBACTH_486.TXT, RETIROS_486_<fecha>.csv | Gescar de retiro y folios retirados |

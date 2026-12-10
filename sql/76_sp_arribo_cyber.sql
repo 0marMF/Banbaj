@@ -759,6 +759,42 @@ BEGIN
     /* Saldos arriba: validación del equipo por DMHOSTUP; sin ella, por cuentas y domicilios pendientes */
     SET @listo_s = CASE WHEN @fin = 1 OR EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO SALDOS MANUAL') OR (@usa_hostup = 1 AND @ok_sdos = 1) OR (@usa_hostup = 0 AND @ok_c = 1 AND @ok_d = 1) THEN 1 ELSE 0 END;
 
+    /* Recordatorio para subir los saldos: si todavía no están arriba, cada ARRIBO_RECORDATORIO_MIN minutos desde el aviso de
+       archivos listos (o desde el último recordatorio), hasta ARRIBO_RECORDATORIO_MAX veces. 0 = sin recordatorio.
+       No sale si la asignación espera a otra del día ni si los saldos se marcan a mano (ya hay hallazgo). */
+    IF @listo_s = 0 AND @hecho_s = 0 AND @espera_de IS NULL AND NOT (@usa_hostup = 1 AND @n_sdos = 0 AND @n_previas > 0)
+    BEGIN
+        DECLARE @rec_min INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ARRIBO_RECORDATORIO_MIN')), 60),
+                @rec_max INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ARRIBO_RECORDATORIO_MAX')), 8),
+                @rec_n INT, @rec_ult DATETIME2(0), @rec_desde DATETIME2(0), @rec_json NVARCHAR(MAX), @rec_txt NVARCHAR(1000), @rec_car NVARCHAR(400);
+        IF @rec_min > 0
+        BEGIN
+            SELECT @rec_n = COUNT(*), @rec_ult = MAX(FECHA) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO';
+            SET @rec_desde = ISNULL((SELECT MIN(FECHA) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'AVISO ARCHIVOS'),
+                                    (SELECT FIN FROM ops.CORRIDA WHERE ID_CORRIDA = @id));
+            IF @rec_n < @rec_max AND @rec_desde IS NOT NULL AND DATEDIFF(MINUTE, ISNULL(@rec_ult, @rec_desde), SYSDATETIME()) >= @rec_min
+            BEGIN
+                SET @rec_txt = CASE WHEN @usa_hostup = 1
+                                    THEN CONCAT(@n_hoy, N' de ', @n_sdos, N' cuentas del SCBSDOS con los saldos del día en CYBER (faltan ', @n_sdos - @n_hoy, N')')
+                                    ELSE CONCAT(N'Cuentas que todavía no están en CYBER: ', @p_c - @r_c, N' de ', @p_c, N' · domicilios pendientes: ', @p_d - @r_d, N' de ', @p_d) END;
+                SET @rec_car = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\');
+                IF RIGHT(@rec_car, 1) <> N'\' SET @rec_car += N'\';
+                SET @rec_car = CONCAT(@rec_car, (SELECT CONVERT(CHAR(8), FECHA_PROCESO, 112) FROM ops.CORRIDA WHERE ID_CORRIDA = @id), N'_corrida', @id, N'\');
+                SET @rec_json = (SELECT @rec_txt AS AVANCE, @rec_car AS CARPETA, @rec_n + 1 AS NUM, CONVERT(CHAR(5), @rec_desde, 108) AS DESDE,
+                                        N'Subir SCBSDOS.TXT de la carpeta con el cargador de CYBER. En cuanto se ven los saldos, el job manda los gescar y sigue con la depuración de teléfonos.' AS SIGUE
+                                 FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
+                BEGIN TRY
+                    EXEC mail.sp_enviar @plantilla = 'RECORDATORIO_SALDOS_486', @id_corrida = @id, @valores = @rec_json;
+                    EXEC ops.sp_log @id, 'ARRIBO RECORDATORIO', 'OK', @n_hoy, @rec_txt;
+                END TRY
+                BEGIN CATCH
+                    SET @err = ERROR_MESSAGE();
+                    EXEC ops.sp_log @id, 'ARRIBO RECORDATORIO', 'ERROR', NULL, @err;
+                END CATCH;
+            END;
+        END;
+    END;
+
     /* 1. Saldos arriba: se marca el paso y salen los gescar de nuevas y reasignadas */
     IF @listo_s = 1 AND @hecho_s = 0
     BEGIN

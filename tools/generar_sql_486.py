@@ -661,6 +661,8 @@ PARAMETROS = [
     ("CYBER_REMESA_TEL_COLUMNAS", "CUENTA,AREA,TELEFONO,TIPOTEL", "Columnas de RCVRY.JSP_TAB_TEL_REMESA_486 en el orden de sub_mst.TXT (confirmar con LOAD_TEL_REMESA.CTL)"),
     ("CYBER_REMESA_MAIL_COLUMNAS", "CUENTA,CORREO", "Columnas de RCVRY.JSP_TAB_MAIL_REMESA_486 en el orden de sub_mail.TXT (confirmar con LOAD_MAIL_REMESA.CTL)"),
     ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo la baja por cuenta y revisa las cuentas del SCBSDOS de cada asignación. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
+    ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),
+    ("ARRIBO_RECORDATORIO_MAX", "8", "Máximo de recordatorios para subir los saldos por asignación"),
     ("ARRIBO_SDOS_MIN_PCT", "100", "% de las cuentas del SCBSDOS de cada asignación que deben tener DMHOSTUP del día para dar por subidos sus saldos (100 = todas)"),
     ("CYBER_COLUMNA_DOMICILIO", "DMADDR1", "Columna de RCVRY.DELQMST con el domicilio del SCBSDOS; el arribo automático la usa para saber si ya subió el SCBSDOS aunque no haya cuentas nuevas (vacío = no se compara)"),
     ("RETIRO_AUTOMATICO", "1", "1 = las devoluciones de la asignación y la actualización se aplican solas si no superan el tope, y después se escriben los archivos, ZIP y correo, y se ejecuta RETIRO en CYBER; 0 = manual"),
@@ -668,6 +670,7 @@ PARAMETROS = [
     ("RETIRO_TOPE_PCT_ACT", "50", "En la actualización, si la devolución de un segmento supera este % de sus cuentas en el DAT, el retiro queda manual y se manda HALLAZGO_486"),
     ("RETIRO_CYBER_AUTOMATICO", "1", "1 = el cierre del retiro también ejecuta RETIRO en CYBER (la devolución la toma AEM de su vista AEM.RETIROS_HOY). 0 = RETIRO en CYBER a mano (EXEC ops.sp_retiro_cerrar <id>, @con_cyber = 1)"),
     ("AVISO_ARCHIVOS", "1", "1 = en cuanto se escriben los planos que se suben a CYBER se manda ARCHIVOS_LISTOS_486 al equipo de asignaciones (ops.sp_aviso_archivos)"),
+    ("SALIDAS_SOLO_ULTIMA", "DAT_TXT_ACT,DAT_TXT_ASIG", "Archivos grandes (el DAT completo) cuyas líneas solo se guardan de la última corrida: al generar uno se borran las de corridas anteriores (el TXT ya quedó en su carpeta)"),
     ("ARCHIVOS_ARRIBO", "SCBSDOS,SCBSDOS_ETI,SCBTEL,GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_RETIRO,SCBPAG", "Archivos planos que el equipo de asignaciones sube con el cargador de CYBER (van en el aviso de archivos listos)"),
     ("EXPORTAR_AUTOMATICO", "1", "1 = cada corrida escribe sus archivos y scripts al terminar OK (ops.sp_exportar_salidas); 0 = a mano"),
     ("ETIQUETA6_BLANQUEO", "1", "1 = la actualización y la asignación quitan el REE (ETIQUETA6) a las cuentas cuyo tramo (SEG) ya no es elegible (catálogos ETIQUETA6_SEG_TDC y ETIQUETA6_SEG_CONSUMO); 0 = apagado"),
@@ -811,6 +814,13 @@ SALIDAS_ARCHIVO = [
     ("RETIROS", "RETIRO", 30, BAJA_RETIRO, "d.FOLIO", ",", "RETIROS_486_{AAAAMMDD}.csv", "Folios retirados para operación"),
 ]
 # La copia del DAT para MIS (DAT486_<fecha>.csv en Q:) ya no se genera (dic-2026)
+# DAT actualizado en TXT delimitado por | (pesa menos que un CSV con comillas): uno al terminar la actualización y otro al
+# terminar cada asignación, en la carpeta de la corrida. Todas las columnas del DAT, con encabezado.
+DAT_TXT_ARCHIVOS = [
+    (f"DAT_TXT_{p}", p, 95, "dat.DAT_486 d WHERE d.CLIENTE = @cliente", "d.SEGMENTO2, d.RIESGO", "|", "DAT486_{AAAAMMDD}.txt",
+     f"DAT del 486 actualizado al terminar la {'actualización' if p == 'ACT' else 'asignación'} (TXT delimitado por |, con encabezado)", 1, 0, 1)
+    for p in ("ACT", "ASIG")
+]
 GESCAR = lambda comentario: [  # SCBACTH: 119 posiciones
     ("IDENTIFICA", 3, "CONSTANTE", "'200'"), ("GRUPO", 1, "CONSTANTE", "'1'"), ("CUENTA", 25, "TEXTO", "d.CUENTA2"),
     ("FECHA1", 8, "FECHA_MMDDAAAA", "@fecha"), ("BLANCO", 1, "CONSTANTE", "''"), ("HORA", 8, "TEXTO", "@hora"),
@@ -966,6 +976,11 @@ PLANTILLAS = [
      "Ya están los archivos planos para arribar a CYBER.",
      "<p>Carpeta: <b>{{CARPETA}}</b></p>{{HTML_TABLA}}<p><b>Qué sigue:</b> {{SIGUE}}</p>"
      "<p>Proceso {{PROCESO}} · corrida {{ID_CORRIDA}} del {{FECHA_PROCESO}}</p>", "Normal"),
+    # Recordatorio: el SCBSDOS todavía no se ve arriba en CYBER (ops.sp_arribo_automatico, cada ARRIBO_RECORDATORIO_MIN minutos)
+    ("RECORDATORIO_SALDOS_486", "ASIGNACIONES_486", "Banbaj 486: faltan los saldos en CYBER (corrida {{ID_CORRIDA}}) {{FECHA}}",
+     "El SCBSDOS de la asignación todavía no se ve arriba en CYBER.",
+     "<p><b>{{AVANCE}}</b></p><p>Carpeta: <b>{{CARPETA}}</b></p><p><b>Qué sigue:</b> {{SIGUE}}</p>"
+     "<p>Recordatorio {{NUM}} · asignación corrida {{ID_CORRIDA}} del {{FECHA_PROCESO}} · archivos listos desde las {{DESDE}}</p>", "High"),
     # Validación de la entrada: layout y datos; solo al equipo de asignaciones (ops.sp_validacion_entrada_avisar)
     ("VALIDACION_ENTRADA_486", "ASIGNACIONES_486", "Banbaj 486: {{PROCESO}} detenida por la validación de la entrada {{FECHA}}",
      "Banbaj detuvo la corrida antes de tocar el DAT: la información que llegó no pasó la validación.",
@@ -984,6 +999,7 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
            'PAGOS_NEGATIVOS_486': 'Pagos negativos',
            'HALLAZGO_486': '{{TIPO}}',
            'ARCHIVOS_LISTOS_486': 'Archivos listos para arribar',
+           'RECORDATORIO_SALDOS_486': 'Recordatorio: subir los saldos',
            'VALIDACION_ENTRADA_486': 'Validación de la entrada',
            'MAESTRA_NUMEROS_EXCEL_486': 'Base maestra con números cortados'}
 # Parámetros que escribe el proceso, no la semilla: cuándo se pasó a la llave por riesgo (no se revierte antes de esa corrida)
@@ -1156,8 +1172,25 @@ def sql_semilla(scb, dat):
             L.append(f"INSERT INTO cfg.SALIDA (CLIENTE, ARCHIVO, ORDEN, CAMPO, ANCHO, FORMATO, EXPRESION) "
                      f"VALUES ({cli}, {q(arch)}, {i}, {q(campo)}, {ancho_c}, {q(fmt)}, {q(expr)});")
     L.append("")
+    L.append("/* DAT actualizado en TXT (|): todas las columnas del DAT; en los textos, | y saltos de línea se cambian por espacio */")
+    cols_dat = [(c, t) for c, t, _ in dat] + [("ETIQUETA6", "C"), ("CTA_BANCO", "C"), ("ID_CORRIDA_ALTA", "I"), ("ID_CORRIDA_ULT", "I"), ("FE_ULT_ACT", "T")]
+    for i, (campo, t) in enumerate(cols_dat, 1):
+        if t == "N":
+            fmt, expr = "IMPORTE", f"d.{campo}"
+        elif t == "D":
+            fmt, expr = "TEXTO", f"CONVERT(VARCHAR(10), d.{campo}, 103)"
+        elif t == "T":
+            fmt, expr = "TEXTO", f"CONVERT(VARCHAR(19), d.{campo}, 120)"
+        elif t == "I":
+            fmt, expr = "TEXTO", f"d.{campo}"
+        else:
+            fmt, expr = "TEXTO", f"REPLACE(REPLACE(REPLACE(d.{campo}, '|', ' '), CHAR(13), ' '), CHAR(10), ' ')"
+        for arch, *_ in DAT_TXT_ARCHIVOS:
+            L.append(f"INSERT INTO cfg.SALIDA (CLIENTE, ARCHIVO, ORDEN, CAMPO, ANCHO, FORMATO, EXPRESION) "
+                     f"VALUES ({cli}, {q(arch)}, {i}, {q(campo)}, 0, {q(fmt)}, {q(expr)});")
+    L.append("")
     L.append("/* Catálogo de archivos planos */")
-    for arch, proc, orden_a, origen, orden_l, sep, nombre, desc, *resto in SALIDAS_ARCHIVO:
+    for arch, proc, orden_a, origen, orden_l, sep, nombre, desc, *resto in SALIDAS_ARCHIVO + DAT_TXT_ARCHIVOS:
         activo, comillas, encabezado = (list(resto) + [1, 0, 0][len(resto):])[:3]
         L.append(f"INSERT INTO cfg.SALIDA_ARCHIVO (CLIENTE, ARCHIVO, PROCESO, ORDEN, ORIGEN, ORDEN_LINEAS, SEPARADOR, NOMBRE, DESCRIPCION, ACTIVO, COMILLAS, ENCABEZADO) "
                  f"VALUES ({cli}, {q(arch)}, {q(proc)}, {orden_a}, {q(origen)}, {q(orden_l)}, {q(sep)}, {q(nombre)}, {q(desc)}, {activo}, {comillas}, {encabezado});")
