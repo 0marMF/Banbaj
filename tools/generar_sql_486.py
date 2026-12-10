@@ -668,6 +668,7 @@ PARAMETROS = [
     ("RETIRO_TOPE_PCT_ACT", "50", "En la actualización, si la devolución de un segmento supera este % de sus cuentas en el DAT, el retiro queda manual y se manda HALLAZGO_486"),
     ("RETIRO_CYBER_AUTOMATICO", "1", "1 = el cierre del retiro también ejecuta RETIRO en CYBER (la devolución la toma AEM de su vista AEM.RETIROS_HOY). 0 = RETIRO en CYBER a mano (EXEC ops.sp_retiro_cerrar <id>, @con_cyber = 1)"),
     ("AVISO_ARCHIVOS", "1", "1 = en cuanto se escriben los planos que se suben a CYBER se manda ARCHIVOS_LISTOS_486 al equipo de asignaciones (ops.sp_aviso_archivos)"),
+    ("SALIDAS_SOLO_ULTIMA", "DAT_TXT_ACT,DAT_TXT_ASIG", "Archivos grandes (el DAT completo) cuyas líneas solo se guardan de la última corrida: al generar uno se borran las de corridas anteriores (el TXT ya quedó en su carpeta)"),
     ("ARCHIVOS_ARRIBO", "SCBSDOS,SCBSDOS_ETI,SCBTEL,GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_RETIRO,SCBPAG", "Archivos planos que el equipo de asignaciones sube con el cargador de CYBER (van en el aviso de archivos listos)"),
     ("EXPORTAR_AUTOMATICO", "1", "1 = cada corrida escribe sus archivos y scripts al terminar OK (ops.sp_exportar_salidas); 0 = a mano"),
     ("ETIQUETA6_BLANQUEO", "1", "1 = la actualización y la asignación quitan el REE (ETIQUETA6) a las cuentas cuyo tramo (SEG) ya no es elegible (catálogos ETIQUETA6_SEG_TDC y ETIQUETA6_SEG_CONSUMO); 0 = apagado"),
@@ -811,6 +812,13 @@ SALIDAS_ARCHIVO = [
     ("RETIROS", "RETIRO", 30, BAJA_RETIRO, "d.FOLIO", ",", "RETIROS_486_{AAAAMMDD}.csv", "Folios retirados para operación"),
 ]
 # La copia del DAT para MIS (DAT486_<fecha>.csv en Q:) ya no se genera (dic-2026)
+# DAT actualizado en TXT delimitado por | (pesa menos que un CSV con comillas): uno al terminar la actualización y otro al
+# terminar cada asignación, en la carpeta de la corrida. Todas las columnas del DAT, con encabezado.
+DAT_TXT_ARCHIVOS = [
+    (f"DAT_TXT_{p}", p, 95, "dat.DAT_486 d WHERE d.CLIENTE = @cliente", "d.SEGMENTO2, d.RIESGO", "|", "DAT486_{AAAAMMDD}.txt",
+     f"DAT del 486 actualizado al terminar la {'actualización' if p == 'ACT' else 'asignación'} (TXT delimitado por |, con encabezado)", 1, 0, 1)
+    for p in ("ACT", "ASIG")
+]
 GESCAR = lambda comentario: [  # SCBACTH: 119 posiciones
     ("IDENTIFICA", 3, "CONSTANTE", "'200'"), ("GRUPO", 1, "CONSTANTE", "'1'"), ("CUENTA", 25, "TEXTO", "d.CUENTA2"),
     ("FECHA1", 8, "FECHA_MMDDAAAA", "@fecha"), ("BLANCO", 1, "CONSTANTE", "''"), ("HORA", 8, "TEXTO", "@hora"),
@@ -1156,8 +1164,25 @@ def sql_semilla(scb, dat):
             L.append(f"INSERT INTO cfg.SALIDA (CLIENTE, ARCHIVO, ORDEN, CAMPO, ANCHO, FORMATO, EXPRESION) "
                      f"VALUES ({cli}, {q(arch)}, {i}, {q(campo)}, {ancho_c}, {q(fmt)}, {q(expr)});")
     L.append("")
+    L.append("/* DAT actualizado en TXT (|): todas las columnas del DAT; en los textos, | y saltos de línea se cambian por espacio */")
+    cols_dat = [(c, t) for c, t, _ in dat] + [("ETIQUETA6", "C"), ("CTA_BANCO", "C"), ("ID_CORRIDA_ALTA", "I"), ("ID_CORRIDA_ULT", "I"), ("FE_ULT_ACT", "T")]
+    for i, (campo, t) in enumerate(cols_dat, 1):
+        if t == "N":
+            fmt, expr = "IMPORTE", f"d.{campo}"
+        elif t == "D":
+            fmt, expr = "TEXTO", f"CONVERT(VARCHAR(10), d.{campo}, 103)"
+        elif t == "T":
+            fmt, expr = "TEXTO", f"CONVERT(VARCHAR(19), d.{campo}, 120)"
+        elif t == "I":
+            fmt, expr = "TEXTO", f"d.{campo}"
+        else:
+            fmt, expr = "TEXTO", f"REPLACE(REPLACE(REPLACE(d.{campo}, '|', ' '), CHAR(13), ' '), CHAR(10), ' ')"
+        for arch, *_ in DAT_TXT_ARCHIVOS:
+            L.append(f"INSERT INTO cfg.SALIDA (CLIENTE, ARCHIVO, ORDEN, CAMPO, ANCHO, FORMATO, EXPRESION) "
+                     f"VALUES ({cli}, {q(arch)}, {i}, {q(campo)}, 0, {q(fmt)}, {q(expr)});")
+    L.append("")
     L.append("/* Catálogo de archivos planos */")
-    for arch, proc, orden_a, origen, orden_l, sep, nombre, desc, *resto in SALIDAS_ARCHIVO:
+    for arch, proc, orden_a, origen, orden_l, sep, nombre, desc, *resto in SALIDAS_ARCHIVO + DAT_TXT_ARCHIVOS:
         activo, comillas, encabezado = (list(resto) + [1, 0, 0][len(resto):])[:3]
         L.append(f"INSERT INTO cfg.SALIDA_ARCHIVO (CLIENTE, ARCHIVO, PROCESO, ORDEN, ORIGEN, ORDEN_LINEAS, SEPARADOR, NOMBRE, DESCRIPCION, ACTIVO, COMILLAS, ENCABEZADO) "
                  f"VALUES ({cli}, {q(arch)}, {q(proc)}, {orden_a}, {q(origen)}, {q(orden_l)}, {q(sep)}, {q(nombre)}, {q(desc)}, {activo}, {comillas}, {encabezado});")

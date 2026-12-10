@@ -624,6 +624,15 @@ INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o 
 FROM (SELECT N'SCBSDOS: líneas generadas' AS p, CAST(N'8' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'SCBSDOS: todas miden 1559' AS p, CAST(N'0' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS' AND DATALENGTH(LINEA) / 2 <> 1559) AS NVARCHAR(4000)) AS o) x;
+/* DAT actualizado en TXT (|) al terminar la asignación: todo el DAT, mismo número de campos en cada línea, con encabezado */
+DECLARE @dtx NVARCHAR(400), @ndt INT = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_TXT_ASIG');
+SET @dtx = CONCAT(CASE WHEN @ndt > 0 AND @ndt = (SELECT COUNT(*) FROM dat.DAT_486) THEN 'TODO EL DAT' ELSE CONCAT(@ndt, ' de ', (SELECT COUNT(*) FROM dat.DAT_486)) END, '|',
+    (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_TXT_ASIG'
+       AND LEN(LINEA + N'x') - LEN(REPLACE(LINEA, N'|', N'') + N'x') + 1 <> (SELECT COUNT(*) FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_TXT_ASIG' AND ACTIVO = 1)), '|',
+    (SELECT COUNT(*) FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_TXT_ASIG' AND ACTIVO = 1 AND CAMPO IN ('RIESGO', 'CUENTA', 'CUENTA2', 'SALDO1', 'CTA_BANCO')), '|',
+    (SELECT CONCAT(SEPARADOR, ENCABEZADO, COMILLAS, ' ', NOMBRE) FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_TXT_ASIG'));
+EXEC pru.sp_igual N'DAT TXT: al terminar la asignación queda el DAT completo delimitado por | (mismo número de campos en cada línea)',
+     N'TODO EL DAT|0|5||10 DAT486_{AAAAMMDD}.txt', @dtx;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'SCBSDOS: DMCURBAL' AS p, CAST(N'000000001234.50' AS NVARCHAR(4000)) AS e, CAST(pru.fn_campo(@lin, 'DMCURBAL') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
@@ -737,6 +746,13 @@ INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'ACT 2: pagos de cuentas
        (SELECT TOP (1) MENSAJE FROM ops.BITACORA WHERE PASO = 'ACT PAGOS' ORDER BY ID DESC);
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ACT 2: pagos ya arribados no se repiten' AS p, CAST(N'4|0' AS NVARCHAR(4000)) AS e, CAST(CONCAT((SELECT COUNT(*) FROM dat.PAGO_ARRIBADO), '|', (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG')) AS NVARCHAR(4000)) AS o) x;
+/* DAT TXT de la actualización: todo el DAT; de los TXT del DAT solo se guardan las líneas de la última corrida de cada uno */
+DECLARE @ndt2 INT = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'DAT_TXT_ACT');
+DECLARE @dtx2 NVARCHAR(400) = CONCAT(CASE WHEN @ndt2 > 0 AND @ndt2 = (SELECT COUNT(*) FROM dat.DAT_486) THEN 'TODO EL DAT' ELSE CONCAT(@ndt2, ' de ', (SELECT COUNT(*) FROM dat.DAT_486)) END, '|',
+            (SELECT COUNT(DISTINCT ID_CORRIDA) FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'DAT_TXT_ACT'), '|',
+            (SELECT COUNT(DISTINCT ID_CORRIDA) FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'DAT_TXT_ASIG'));
+EXEC pru.sp_igual N'DAT TXT: al terminar la actualización queda el DAT completo; de cada TXT del DAT solo se guarda la última corrida',
+     N'TODO EL DAT|1|1', @dtx2;
 GO
 
 /* Pagos negativos: la actualización se cancela */
