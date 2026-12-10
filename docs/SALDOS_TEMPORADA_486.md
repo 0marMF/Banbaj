@@ -69,7 +69,7 @@ SELECT * FROM ops.TEMPORADA_SALDOS ORDER BY ID_CORRIDA DESC;
 | `SALDOS_TEMPORADA_ARCHIVOS` | `MAESTRA_TDC,MAESTRA_CONSUMO` | Bases a las que aplica |
 | `SALDOS_TEMPORADA_HORA_CAMBIO` | vacío | Hora desde la que el último día del mes ya cuenta como el mes siguiente |
 
-- La semilla deja `SALDOS_TEMPORADA` en 0: después de correrla, enciéndela otra vez si la temporada sigue.
+- La semilla conserva el valor que ya tenían `SALDOS_TEMPORADA`, `SALDOS_TEMPORADA_MESES`, `SALDOS_TEMPORADA_ARCHIVOS` y `SALDOS_TEMPORADA_HORA_CAMBIO` (desde el 09/12/2026). En una instalación nueva quedan con los valores de la tabla.
 - Antes de encenderla por primera vez, conviene revisar en CYBER el tipo de dato de `U1ACTASIG`, `U1VDOASIG`, `U1MINASIG` y `U1USO1-3` de `RCVRY.UDA1` (la actualización les escribe el mismo texto que el SCBSDOS):
   ```sql
   SELECT * FROM OPENQUERY([CYBER], 'select column_name, data_type, data_length from all_tab_columns
