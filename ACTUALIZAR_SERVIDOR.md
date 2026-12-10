@@ -25,6 +25,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 11 | En el DAT la columna `CUENTA` muestra la cuenta creada (en TDC la armada) y la llave única pasa a la columna `RIESGO` | `05_tabla_dat_486.sql` (hace el cambio una sola vez), `20`, `24`, `27`, `30`, `32`, `40`, `45`, `46`, `70`, `77`, `80`, `87` y la semilla |
 | 12 | Consultas de validación de saldos de temporada y de la llave | `sql/instalacion/10_validar_temporada_y_llave.sql` (solo lee) |
 | 13 | Volver a correr la semilla ya no apaga la temporada: conserva `SALDOS_TEMPORADA` y sus parámetros | `90_semilla_486.sql` |
+| 14 | El DAT actualizado en TXT (`DAT486_<aaaammdd>.txt`, separado por `\|`) al terminar la actualización y cada asignación | `50_sp_salidas.sql` y la semilla |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -229,6 +230,16 @@ Si encendiste `SALDOS_TEMPORADA` y los saldos no cambian, el bloque A dice si fa
 Antes, `90_semilla_486.sql` borraba y volvía a cargar todos los parámetros, así que al actualizar el servidor `SALDOS_TEMPORADA` regresaba a 0. Eso pasó el 09/12: la temporada estaba encendida (la actualización 12 de las 20:22 ya la aplicó), la semilla de las 20:42 la apagó, y la actualización 14 y la asignación 19 corrieron con 0 (aviso "SALDOS_TEMPORADA = 0" en la bitácora).
 
 Ahora la semilla guarda y repone el valor de `SALDOS_TEMPORADA`, `SALDOS_TEMPORADA_MESES`, `SALDOS_TEMPORADA_ARCHIVOS` y `SALDOS_TEMPORADA_HORA_CAMBIO`. Los demás parámetros se siguen recargando como siempre (las rutas y lo propio del servidor se reponen con `03_parametros_y_credenciales.sql`).
+
+### 14. El DAT actualizado en TXT
+
+Al terminar la actualización y cada asignación, en la carpeta de la corrida (`<RUTA_SALIDA>\<aaaammdd>_corrida<id>\`) queda además `DAT486_<aaaammdd>.txt`:
+
+- El DAT completo como quedó después de la corrida (ya con altas, cambios y retiros), una cuenta por línea, ordenado por segmento y riesgo.
+- Todas las columnas del DAT, separadas por `|` y con encabezado; sin comillas, para que pese menos. Importes con 2 decimales, fechas `dd/mm/aaaa`. Si un texto trae `|` o saltos de línea se cambian por espacio.
+- No es para CYBER: no va en el aviso de archivos listos.
+- Las líneas del DAT completo solo se guardan en la base para la última corrida de cada proceso (parámetro `SALIDAS_SOLO_ULTIMA`); el archivo de cada día sí queda en su carpeta.
+- A mano, para una corrida: `EXEC ops.sp_generar_salida <id>, 'DAT_TXT_ASIG';` (o `'DAT_TXT_ACT'`) y `EXEC ops.sp_exportar_salidas <id>, @solo = 'DAT_TXT_ASIG';`.
 
 ### Verificación de estos cambios
 
