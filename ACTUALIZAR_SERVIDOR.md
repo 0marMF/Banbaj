@@ -22,6 +22,8 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 8 | Los correos usan el morado de BanBajío del sitio bb.com.mx (`#583b95`) en lugar del magenta (`#a54686`) | `25_sp_correo.sql` y la semilla `90_semilla_486.sql` (plantillas) |
 | 9 | Saldos de temporada (descuentos navideños): de noviembre a febrero SALDO1 = descuento del mes, SALDO2 = del mes siguiente, SALDO3 = 0 | `01_esquemas_tablas.sql`, `20_sp_comunes.sql`, `22_sp_validacion_entrada.sql`, **`24_sp_temporada.sql` (nuevo)**, `40_sp_actualizacion.sql`, `60_sp_orquestadores.sql`, `87_sp_diagnostico.sql` y la semilla; luego encender `SALDOS_TEMPORADA` |
 | 10 | Validación de saldos por cuenta de cada asignación: con dos asignaciones el mismo día, los saldos de una ya no confirman la otra | `01_esquemas_tablas.sql`, `72_sp_seguimiento.sql` y `76_sp_arribo_cyber.sql` |
+| 11 | En el DAT la columna `CUENTA` muestra la cuenta creada (en TDC la armada) y la llave única pasa a la columna `RIESGO` | `05_tabla_dat_486.sql` (hace el cambio una sola vez), `20`, `24`, `27`, `30`, `32`, `40`, `45`, `46`, `70`, `77`, `80`, `87` y la semilla |
+| 12 | Consultas de validación de saldos de temporada y de la llave | `sql/instalacion/10_validar_temporada_y_llave.sql` (solo lee) |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -195,6 +197,32 @@ EXEC ops.sp_marcar_arribo <id_corrida>, 'SALDOS';   -- el arribo automático sig
 
 No cambia nada en CYBER: se usa la misma consulta a `RCVRY.delqmst` (solo se agrega la columna de `DMHOSTUP`) y no se crean ni modifican procedimientos de CYBER.
 
+### 11. `CUENTA` con la cuenta creada y llave única en `RIESGO`
+
+Hasta ahora la columna `CUENTA` del DAT guardaba el riesgo (era la llave) y la cuenta creada estaba solo en `CTA_BANCO`. Desde esta versión:
+
+| Columna del DAT | TDC | Consumo e Hipotecario |
+| --- | --- | --- |
+| `RIESGO` | ACC_NUM — **llave única** (llave primaria) | crédito — **llave única** |
+| `CUENTA` | cuenta armada (últimos 4 dígitos de PRIME+4DIG + RFC) | crédito |
+| `CTA_BANCO` | cuenta armada (va a CYBER en DMSSNUM) | crédito |
+
+- Folios, reasignadas, devoluciones, retiros, actualización de saldos, teléfonos, etiquetas y temporada cruzan por `RIESGO`. Lo que va a CYBER no cambia.
+- El histórico (`dat.HISTORIA_FOLIO`), las devoluciones y los blanqueos siguen guardando el riesgo en su columna `CUENTA`.
+- Al correr `05_tabla_dat_486.sql` en un servidor con la versión anterior, el cambio se hace solo y una vez: `RIESGO` = la llave de antes, `CUENTA` = `CTA_BANCO`, y la llave primaria pasa a `RIESGO`. Se imprime `DAT: la llave única pasó a RIESGO…`.
+- Las corridas anteriores al cambio ya no se pueden revertir (sus respaldos traen la llave de antes): queda en el parámetro `LLAVE_RIESGO_MIGRADA`.
+
+Hazlo sin corridas en proceso (pausa el job), corre todos los scripts de `sql/` en orden y la semilla, y revisa con el bloque B de la consulta del punto 12.
+
+### 12. Consultas de validación (`sql/instalacion/10_validar_temporada_y_llave.sql`)
+
+Solo lee. Córrelo completo y manda el resultado si algo no cuadra:
+
+- **Bloque A (saldos de temporada):** parámetros, fecha de los procedimientos instalados, el paso `SALDOS TEMPORADA` de las últimas corridas, las columnas que tomó la última asignación y sus avisos, la columna base de SALDO1, los encabezados de saldo de la última base guardada, cuántas cuentas de la base maestra guardada traen las columnas de cada mes, una muestra del DAT y lo que mandó la última actualización a CYBER.
+- **Bloque B (llave):** llave primaria del DAT (debe salir `RIESGO`), cuentas sin riesgo, riesgos repetidos, cuentas con `CUENTA` distinta de la cuenta creada (todas deben salir en 0) y una muestra de TDC y Consumo.
+
+Si encendiste `SALDOS_TEMPORADA` y los saldos no cambian, el bloque A dice si faltó instalar algo, si el encabezado del banco no coincide o si la base guardada todavía no trae las columnas de mes.
+
 ### Verificación de estos cambios
 
 ```sql
@@ -205,6 +233,7 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   -- deben salir solo RUTA_SALIDA y ASIG_FECHAS_INICIO_MES
 SELECT SISTEMA FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');   -- las dos, si las capturaste
 SELECT COL_LENGTH('stg.CYBER_DELQMST_ACT', 'HOSTUP') AS HOSTUP;               -- no NULL (punto 10)
+-- Puntos 11 y 12: correr sql/instalacion/10_validar_temporada_y_llave.sql (bloque B: llave primaria RIESGO y revisiones en 0)
 ```
 
 Después de la siguiente corrida, revisa que en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.
@@ -227,7 +256,7 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ETIQUETA
 - **Correos** con el formato del equipo (`Documento1.txt` de Banbaj_banc), con la firma del buzón del 486 (`asig.486.cdmx@sertec.com.mx`) y los colores de BanBajío: encabezado morado `#a54686` y acento rojo `#ed1c24`, con los grises del formato de ejemplo. Los correos de alerta (importancia alta) llevan una franja roja y el ícono "!". Las tablas de los correos usan los mismos colores. La semilla reemplaza el cuerpo de las plantillas y la firma; el asunto, la lista y la importancia que hayas cambiado se respetan.
 - **Pruebas de entorno.** Con el modo de prueba encendido, cada actualización o asignación queda anotada en `ops.PRUEBA_CORRIDA` desde que empieza. Así el paso 7 de `pruebas_entorno/` la revierte aunque el paso 6 se corte a la mitad. El paso 7 también lista las corridas que arrancaron con el modo encendido aunque no estén anotadas, y acepta `@anotar_corrida` para agregar una a mano.
 - **La semilla conserva** `LLAVE_RIESGO_MIGRADA`, `MIGRACION_LIMPIA` y `PRUEBAS_LIMPIAS`.
-- **Llave única por riesgo.** La llave del DAT y del histórico es el riesgo en todos los segmentos (en TDC, el ACC_NUM). La cuenta armada de TDC queda en `CTA_BANCO` y sigue yendo a CYBER (DMSSNUM, SCBPAG, etiquetas). Consumo e Hipotecario devuelven por riesgo.
+- **Llave única por riesgo.** La llave del DAT es la columna `RIESGO` y la del histórico el riesgo, en todos los segmentos (en TDC, el ACC_NUM). La columna `CUENTA` del DAT muestra la cuenta creada (en TDC la armada), que también está en `CTA_BANCO` y sigue yendo a CYBER (DMSSNUM, SCBPAG, etiquetas). Consumo e Hipotecario devuelven por riesgo.
 - **Validación de la entrada.** Antes de tocar el DAT se revisa el layout y los datos de cada archivo: importes, teléfonos, correos, catálogos, cuentas repetidas, riesgo repetido o con letras, archivo idéntico al de un día anterior, saldos que no cruzan con el DAT y volumen. Si algo no pasa, la corrida se detiene (CANCELADA) y llega `VALIDACION_ENTRADA_486`. Avisos sin parar: riesgo con otro RFC, cambio de segmento y pagos repetidos.
 - **Una asignación por segmento.** Si el otro segmento llega más tarde, el job corre otra asignación solo con él; el arribo sigue cada asignación del día.
 - **Proceso autónomo.** El job corre actualización y asignación, escribe los archivos, avisa al equipo de asignaciones y corre solo las depuraciones en CYBER cuando detecta que subieron los planos. A mano queda subir los planos de ancho fijo.
@@ -477,7 +506,7 @@ USE [BNABAJ_486];
 EXEC ops.sp_migrar_486 @carpeta = N'C:\MIGRA486\', @confirmar = 1;
 ```
 
-Carga todo en una sola transacción: si algo falla, no queda nada a medias. Al final pasa lo cargado a la llave por riesgo (`ops.sp_llave_riesgo_migrar`): en TDC la llave deja de ser la cuenta armada y pasa a ser el ACC_NUM; la armada queda en `CTA_BANCO`. Antes de cargar revisa la llave: si en el DAT hay una CUENTA vacía o repetida, o un riesgo TDC vacío, de más de 20 caracteres o repetido, no carga nada (error 50913); la revisión con `@confirmar = 0` lista esos casos para corregirlos en FoxPro. El campo REE (estructura, `U1ARCOD3`) viene del DAT de FoxPro tal cual y la primera actualización lo recalcula con las mismas reglas.
+Carga todo en una sola transacción: si algo falla, no queda nada a medias. Al final pasa lo cargado a la llave por riesgo (`ops.sp_llave_riesgo_migrar`): la llave del DAT es `RIESGO` (en TDC el ACC_NUM) y la armada se queda en `CUENTA` y en `CTA_BANCO`. Antes de cargar revisa la llave: si en el DAT hay una CUENTA vacía o repetida, o un riesgo TDC vacío, de más de 20 caracteres o repetido, no carga nada (error 50913); la revisión con `@confirmar = 0` lista esos casos para corregirlos en FoxPro. El campo REE (estructura, `U1ARCOD3`) viene del DAT de FoxPro tal cual y la primera actualización lo recalcula con las mismas reglas.
 
 La ETIQUETA6 (REE) viene en `DAT.DBF` y se conserva tal cual. Al cargar, `ops.sp_etiqueta6_desde_cyber` completa con CYBER (`U1EXT2`) solo las cuentas que la traen vacía; no pisa lo que trae FoxPro. Si el servidor vinculado todavía no está, sale un aviso; córrelo a mano antes de la primera asignación (`EXEC ops.sp_etiqueta6_desde_cyber @confirmar = 1;`).
 
