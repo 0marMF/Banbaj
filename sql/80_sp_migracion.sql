@@ -98,6 +98,7 @@ BEGIN
 
     /* 2. Transformar a tablas temporales con la forma del destino */
     SELECT TOP (0) * INTO #d_dat FROM dat.DAT_486;
+    ALTER TABLE #d_dat ALTER COLUMN RIESGO VARCHAR(35) NULL;   -- la llave mala se revisa abajo (#llave_mal) antes de cargar
     SELECT TOP (0) CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, CTA_BANCO, SUB_CTE, ESTATUS, FE_ALTA, FE_BAJA, MOTIVO_BAJA, DATOS_BAJA INTO #d_hist FROM dat.HISTORIA_FOLIO;
     /* ORD_FECHA / ORD_FILA: fecha de asignación y renglón del archivo, solo para saber cuál periodo es el más reciente */
     ALTER TABLE #d_hist ADD REUSA_FOLIO BIT NOT NULL DEFAULT 1, ORD_FECHA DATE NULL, ORD_FILA INT NULL;

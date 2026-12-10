@@ -2120,11 +2120,12 @@ SET @rs = CONCAT(@rs, '|', (SELECT STRING_AGG(CONCAT(CLAVE, '=', VALOR), ',') WI
 EXEC pru.sp_igual N'PRUEBA ENTORNO: modo prueba manda correos solo a la dirección de prueba, no escribe en CYBER y al apagarse repone todo',
      N'1|prueba@ejemplo.com:SOLO:[PRUEBA]|0|AVISO|/tmp/prueba/|CORREO_PRUEBA_PARA=,CYBER_SOLO_LECTURA=0|SALIDA REPUESTA|0', @rs;
 
-/* Cambio de llave de lo ya cargado: TDC con RIESGO pasa a la llave nueva; sin RIESGO se queda; las corridas de antes
-   ya no se revierten */
+/* Cambio de llave de lo ya cargado (FoxPro): la llave del DAT es RIESGO y CUENTA se queda con la cuenta creada
+   (en TDC la armada), que también pasa a CTA_BANCO; el histórico TDC pasa al riesgo; las corridas de antes ya no se revierten.
+   Una cuenta cuya única llave es la armada (sin riesgo propio) la conserva. */
 INSERT INTO dat.DAT_486 (FOLIO, CLIENTE, CUENTA, CUENTA2, RIESGO, SEGMENTO2, SUB_CTE)
 VALUES ('900001', '486', '9001XAXX010101000', '486-900001', '1000009001', 'TDC', 'NVA'),
-       ('900002', '486', '9002XAXX010101000', '486-900002', NULL, 'TDC', 'NVA');
+       ('900002', '486', '9002XAXX010101000', '486-900002', '9002XAXX010101000', 'TDC', 'NVA');
 INSERT INTO dat.HISTORIA_FOLIO (CLIENTE, CUENTA, FOLIO, CUENTA2, SEGMENTO2, RIESGO, SUB_CTE, ESTATUS, FE_ALTA, ID_CORRIDA_ALTA)
 VALUES ('486', '9001XAXX010101000', 900001, '486-900001', 'TDC', '1000009001', 'NVA', 'A', '2026-01-01', 0);
 DECLARE @ult INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA);
@@ -2136,8 +2137,8 @@ END TRY
 BEGIN CATCH
     SET @err = ERROR_NUMBER();
 END CATCH;
-SET @rs = CONCAT((SELECT CONCAT(CUENTA, ':', CTA_BANCO) FROM dat.DAT_486 WHERE CUENTA2 = '486-900001'), '|',
-                 (SELECT CONCAT(CUENTA, ':', CTA_BANCO) FROM dat.DAT_486 WHERE CUENTA2 = '486-900002'), '|',
+SET @rs = CONCAT((SELECT CONCAT(RIESGO, ':', CUENTA, ':', CTA_BANCO) FROM dat.DAT_486 WHERE CUENTA2 = '486-900001'), '|',
+                 (SELECT CONCAT(RIESGO, ':', CUENTA, ':', CTA_BANCO) FROM dat.DAT_486 WHERE CUENTA2 = '486-900002'), '|',
                  (SELECT CONCAT(CUENTA, ':', CTA_BANCO) FROM dat.HISTORIA_FOLIO WHERE CUENTA2 = '486-900001'), '|',
                  (SELECT COUNT(*) FROM dat.DAT_486 WHERE CTA_BANCO IS NULL), '|',
                  CASE WHEN (SELECT TRY_CONVERT(INT, VALOR) FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'LLAVE_RIESGO_MIGRADA') = @ult THEN 'MARCA' ELSE 'SIN MARCA' END, '|',
@@ -2145,8 +2146,8 @@ SET @rs = CONCAT((SELECT CONCAT(CUENTA, ':', CTA_BANCO) FROM dat.DAT_486 WHERE C
 DELETE FROM dat.HISTORIA_FOLIO WHERE CUENTA2 IN ('486-900001', '486-900002');
 DELETE FROM dat.DAT_486 WHERE CUENTA2 IN ('486-900001', '486-900002');
 DELETE FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'LLAVE_RIESGO_MIGRADA';
-EXEC pru.sp_igual N'LLAVE: ops.sp_llave_riesgo_migrar pasa TDC a riesgo (DAT e histórico), deja la que no tiene riesgo y marca hasta dónde no se revierte',
-     N'1000009001:9001XAXX010101000|9002XAXX010101000:9002XAXX010101000|1000009001:9001XAXX010101000|0|MARCA|NO REVIERTE', @rs;
+EXEC pru.sp_igual N'LLAVE: ops.sp_llave_riesgo_migrar deja la llave en RIESGO y la cuenta creada en CUENTA y CTA_BANCO (histórico TDC al riesgo) y marca hasta dónde no se revierte',
+     N'1000009001:9001XAXX010101000:9001XAXX010101000|9002XAXX010101000:9002XAXX010101000:9002XAXX010101000|1000009001:9001XAXX010101000|0|MARCA|NO REVIERTE', @rs;
 GO
 
 /* ---------------------------------------------------------------------
