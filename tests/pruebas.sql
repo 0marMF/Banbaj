@@ -395,7 +395,19 @@ UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'20261102';
 UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'20261030' WHERE CUENTA = (SELECT MIN(CUENTA) FROM stg.CYBER_DELQMST_ACT);
 INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA, DOMICILIO, HOSTUP) VALUES (N'486-OTRO1', NULL, N'20261102'), (N'486-OTRO2', NULL, N'20261102'),
        (N'486-OTRO3', NULL, N'20261102'), (N'486-OTRO4', NULL, N'20261102'), (N'486-OTRO5', NULL, N'20261102');
+/* Recordatorio para subir los saldos: los archivos se avisaron hace 2 horas y faltan saldos -> un recordatorio;
+   la vuelta siguiente (antes de ARRIBO_RECORDATORIO_MIN) no repite */
+UPDATE cfg.PARAMETRO SET VALOR = N'60' WHERE CLIENTE = '486' AND CLAVE = 'ARRIBO_RECORDATORIO_MIN';
+IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'AVISO ARCHIVOS') EXEC ops.sp_log @id, 'AVISO ARCHIVOS', 'OK', NULL, N'prueba';
+UPDATE ops.BITACORA SET FECHA = DATEADD(HOUR, -2, SYSDATETIME()) WHERE ID_CORRIDA = @id AND PASO = 'AVISO ARCHIVOS';
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- saldos incompletos: espera
+DECLARE @rec1 INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO' AND ESTATUS = 'OK'),
+        @rec_msg NVARCHAR(400) = (SELECT TOP (1) MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO');
+EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT;                               -- antes de 60 minutos: no repite
+DECLARE @rec_r NVARCHAR(600) = CONCAT(@rec1, '|', (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'ARRIBO RECORDATORIO'), '|',
+                                      CASE WHEN @rec_msg LIKE CONCAT(N'%', @nsdos - 1, N' de ', @nsdos, N' cuentas del SCBSDOS con los saldos del día en CYBER (faltan 1)%') THEN 'AVANCE' ELSE @rec_msg END, '|',
+                                      (SELECT COUNT(*) FROM mail.PLANTILLA WHERE CODIGO = 'RECORDATORIO_SALDOS_486'));
+EXEC pru.sp_igual N'ARRIBO AUTO: recordatorio para subir los saldos cada ARRIBO_RECORDATORIO_MIN minutos mientras no están arriba', N'1|1|AVANCE|1', @rec_r;
 UPDATE stg.CYBER_DELQMST_ACT SET HOSTUP = N'02/11/26';                                                 -- fecha del día (DD/MM/AA, como val.txt) en todas
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- saldos arriba: gescar NVA/REA y depuración de teléfonos (sin servidor vinculado -> ERROR)
 EXEC ops.sp_arribo_automatico @fecha = '2026-11-02', @sin_bajar = 1, @resultado = @ar OUTPUT; SET @ars += @ar + N',';    -- teléfonos con error: los correos esperan
@@ -484,6 +496,16 @@ DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @d_reseed) WITH NO_INFOMSGS;
 TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
 EXEC pru.sp_igual N'ARRIBO AUTO: dos asignaciones el mismo día; saldos por cuenta de cada una (otro segmento espera los suyos; mismo segmento espera a la primera y luego se marca a mano)',
      N'ESPERANDO SALDOS,SALDOS OK,ESPERANDO SALDOS DE LA CORRIDA A,SALDOS POR MARCAR A MANO,SALDOS POR MARCAR A MANO,SALDOS OK|1|1|1', @rs2;
+/* Continuar a mano (job apagado): cuadre de pagos de la actualización y arribo de las asignaciones del día, sin arrancar corridas */
+DECLARE @cont NVARCHAR(400) = N'OK', @cont_esp NVARCHAR(40) = CONCAT(N'OK|', (SELECT COUNT(*) FROM ops.CORRIDA WHERE FECHA_PROCESO = '2026-11-02' AND PROCESO = 'ASIG'));
+BEGIN TRY
+    EXEC ops.sp_continuar_a_mano @fecha = '2026-11-02', @sin_bajar = 1;
+END TRY
+BEGIN CATCH
+    SET @cont = ERROR_MESSAGE();
+END CATCH;
+SET @cont = CONCAT(@cont, '|', (SELECT COUNT(*) FROM ops.CORRIDA WHERE FECHA_PROCESO = '2026-11-02' AND PROCESO = 'ASIG'));
+EXEC pru.sp_igual N'CONTINUAR A MANO: ops.sp_continuar_a_mano sigue el día sin arrancar corridas nuevas', @cont_esp, @cont;
 
 /* Retiro automático (sql/77): tope por segmento y hallazgo al equipo de asignaciones */
 DECLARE @rap BIT, @rap1 BIT, @cta1 VARCHAR(20), @ntdc INT = (SELECT COUNT(*) FROM dat.DAT_486 WHERE SEGMENTO2 = 'TDC');

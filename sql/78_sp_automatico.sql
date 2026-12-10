@@ -402,3 +402,74 @@ BEGIN
     EXEC mail.sp_enviar @plantilla = 'ARCHIVOS_LISTOS_486', @id_corrida = @id_corrida, @valores = @json, @solo_prueba = @solo_prueba;
 END;
 GO
+
+/* =====================================================================
+   Continuar a mano lo que hace el job después de las corridas
+   ---------------------------------------------------------------------
+   Cuando la actualización (ops.sp_actualizacion_486) o la asignación
+   (ops.sp_asignacion_486) se corren a mano con el job apagado, lo que
+   sigue lo hace el job en cada vuelta y nadie lo llama. Esto hace esa
+   parte, sin arrancar corridas nuevas:
+     - Actualización: cuadre de pagos contra CYBER (ops.sp_cuadre_automatico).
+       Espera a que los pagos del SCBPAG se vean en CYBER; a la hora límite
+       (CUADRE_PAGOS_HORA_LIMITE) cierra el cuadre y avisa lo que no subió.
+     - Asignación: arribo de cada asignación del día (ops.sp_arribo_automatico):
+       saldos arriba -> gescar de nuevas, reasignadas y sin teléfono ->
+       depuración de teléfonos -> SCBTEL -> correos -> fin de asignación.
+       Mientras los saldos no estén arriba manda el recordatorio
+       (ARRIBO_RECORDATORIO_MIN).
+   No repite lo que ya quedó OK: se corre cada vez que el equipo sube algo
+   (o cada 30 minutos) hasta que diga TERMINADO.
+     EXEC ops.sp_continuar_a_mano;                       -- hoy
+     EXEC ops.sp_continuar_a_mano @fecha = '2026-12-10';  -- la FECHA_PROCESO de las corridas
+   ===================================================================== */
+CREATE OR ALTER PROCEDURE ops.sp_continuar_a_mano
+    @fecha     DATE        = NULL,
+    @cliente   VARCHAR(10) = '486',
+    @sin_bajar BIT         = 0          -- 1 = pruebas: usa lo que ya está en stg (no baja de CYBER)
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    DECLARE @cuadre NVARCHAR(400), @arribo NVARCHAR(400);
+
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    BEGIN
+        BEGIN TRY
+            EXEC ops.sp_cuadre_automatico @fecha = @fecha, @cliente = @cliente, @sin_bajar = @sin_bajar, @resultado = @cuadre OUTPUT;
+        END TRY
+        BEGIN CATCH
+            SET @cuadre = LEFT(CONCAT(N'ERROR: ', ERROR_MESSAGE()), 400);
+        END CATCH;
+    END
+    ELSE SET @cuadre = N'SIN ACTUALIZACION OK DEL DIA';
+
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    BEGIN
+        BEGIN TRY
+            EXEC ops.sp_arribo_automatico @fecha = @fecha, @cliente = @cliente, @sin_bajar = @sin_bajar, @resultado = @arribo OUTPUT;
+        END TRY
+        BEGIN CATCH
+            SET @arribo = LEFT(CONCAT(N'ERROR: ', ERROR_MESSAGE()), 400);
+        END CATCH;
+    END
+    ELSE SET @arribo = N'SIN ASIGNACION OK DEL DIA';
+
+    SELECT @fecha AS FECHA, @cuadre AS ACTUALIZACION_CUADRE_PAGOS, @arribo AS ASIGNACION_ARRIBO,
+           CASE WHEN (@cuadre IN (N'CUADRE AUTOMATICO APAGADO', N'SIN ACTUALIZACION OK DEL DIA')
+                      OR EXISTS (SELECT 1 FROM ops.BITACORA b JOIN ops.CORRIDA c ON c.ID_CORRIDA = b.ID_CORRIDA
+                                 WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ACT' AND c.FECHA_PROCESO = @fecha AND c.ESTATUS = 'OK' AND b.PASO = 'CUADRE AUTOMATICO'))
+                     AND (@arribo IN (N'SIN ASIGNACION OK DEL DIA', N'ARRIBO AUTOMATICO APAGADO')
+                          OR NOT EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.FECHA_PROCESO = @fecha AND c.ESTATUS = 'OK'
+                                         AND NOT EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = c.ID_CORRIDA AND b.PASO = 'ARRIBO SCBTEL' AND b.ESTATUS = 'OK')))
+                THEN N'TERMINADO: no falta nada del día'
+                ELSE N'Falta algo: vuelve a correrlo cuando el equipo suba lo que sigue' END AS SIGUE;
+
+    /* Último paso de cada corrida del día */
+    SELECT c.ID_CORRIDA, c.PROCESO, c.ESTATUS, b.FECHA, b.PASO, b.ESTATUS AS ESTATUS_PASO, b.MENSAJE
+    FROM ops.CORRIDA c
+    OUTER APPLY (SELECT TOP (1) x.FECHA, x.PASO, x.ESTATUS, x.MENSAJE FROM ops.BITACORA x WHERE x.ID_CORRIDA = c.ID_CORRIDA ORDER BY x.ID DESC) b
+    WHERE c.CLIENTE = @cliente AND c.FECHA_PROCESO = @fecha AND c.PROCESO IN ('ACT', 'ASIG') AND c.ESTATUS <> 'REVERTIDA'
+    ORDER BY c.ID_CORRIDA;
+END;
+GO
