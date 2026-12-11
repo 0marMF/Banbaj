@@ -137,7 +137,7 @@ Todo lo que lee o escribe archivos (`BULK INSERT`, OLE, 7-Zip) lo hace la **cuen
 
 ### 2. Job diario (`02_crear_job_486.sql`)
 
-Crea el job **Banbaj 486 diario** en el Agente de SQL Server, con seis pasos (actualización, cuadre de pagos, asignación, arribo, correos y cierre del día) en la base BNABAJ_486, cada 30 minutos de lunes a viernes entre 07:00 y 22:00. Cada paso revisa qué falta y no repite lo que ya corrió. Si el job ya existía, al volver a correr el script conserva si estaba encendido o apagado. Si la base tiene otro nombre, cambiar `@base` al inicio del script (en los tres jobs). También crea **Banbaj 486 ladas** (día 1 de cada mes) y **Banbaj 486 mantenimiento** (domingos 06:00: retención y prueba de restauración).
+Crea el job **Banbaj 486 diario** en el Agente de SQL Server, con seis pasos (actualización, cuadre de pagos, asignación, arribo, correos y cierre del día) en la base BNABAJ_486, cada 30 minutos de lunes a viernes entre 07:00 y 22:00. Cada paso revisa qué falta y no repite lo que ya corrió. Si el job ya existía, al volver a correr el script conserva si estaba encendido o apagado. Si la base tiene otro nombre, cambiar `@base` al inicio del script (en los tres jobs). También crea **Banbaj 486 ladas** (día 1 de cada mes), **Banbaj 486 respaldo** (diario 23:00: respaldo completo en `D:\Respaldos_BD_BNBJ\`; la cuenta del servicio de SQL Server necesita Modificar en esa carpeta) y **Banbaj 486 mantenimiento** (domingos 06:00: retención y prueba de restauración).
 
 ### 3. Rutas, Oracle y credenciales (`03_parametros_y_credenciales.sql`)
 

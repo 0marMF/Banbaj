@@ -40,10 +40,9 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 26 | Los archivos escritos se vuelven a contar en disco | `52_sp_exportar.sql` y `62` |
 | 27 | Verificación en CYBER de saldos, vencido, pago mínimo, PVS y retiro | `62`, `77_sp_retiro_automatico.sql`, `78_sp_automatico.sql` y la semilla (`CYBER_VERIFICAR`) |
 | 28 | Historial de cambios de parámetros y de cambios a mano en el DAT | `62` y la semilla |
-| 29 | Saldos fuera de rango detienen la actualización | **`64_sp_cierre_y_mantenimiento.sql` (nuevo)**, `60` y la semilla (`ACT_SALDO_VAR_MAX_PCT`, `ACT_SALTO_FACTOR`, `ACT_SALTOS_MAX_PCT`, `ACT_SALDO_MIN_CUENTAS`) |
-| 30 | Conciliación diaria DAT contra CYBER | `64` |
-| 31 | Correo de cierre del día (paso 6 del job) | `64`, `60`, `sql/instalacion/02_crear_job_486.sql` y la semilla (plantilla `CIERRE_DIARIO_486`, `CIERRE_DIARIO_HORA`) |
-| 32 | Retención de datos viejos y prueba de restauración (job semanal) | `64`, `02_crear_job_486.sql`, `85`, `87` y la semilla (`RETENCION_*`, `RESPALDO_BD_MAX_DIAS`) |
+| 29 | Conciliación diaria DAT contra CYBER | **`64_sp_cierre_y_mantenimiento.sql` (nuevo)** |
+| 30 | Correo de cierre del día (paso 6 del job) | `64`, `60`, `sql/instalacion/02_crear_job_486.sql` y la semilla (plantilla `CIERRE_DIARIO_486`, `CIERRE_DIARIO_HORA`) |
+| 31 | Respaldo diario de la base en `D:\Respaldos_BD_BNBJ\`, retención de datos viejos y prueba de restauración (jobs diario y semanal) | `64`, `02_crear_job_486.sql`, `85`, `87` y la semilla (`RESPALDO_BD_RUTA` = `D:\Respaldos_BD_BNBJ\`, `RETENCION_*`, `RESPALDO_BD_*`) |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -295,7 +294,7 @@ El job **Banbaj 486 diario** pasa de un paso (`ops.sp_diario_486`) a cinco, cada
 | 3 Asignacion | `ops.sp_paso_asignacion` | Corre las bases que ninguna corrida ha cargado (punto 18). Solo con la actualización de hoy OK |
 | 4 Arribo | `ops.sp_paso_arribo` | Saldos, gescar, teléfonos, SCBTEL, recordatorios y fin de asignación |
 | 5 Correos | `ops.sp_paso_correos` | Avisa si hay correos que no salieron (punto 20) |
-| 6 Cierre | `ops.sp_paso_cierre` | Desde las 21:30, el correo de cierre del día (punto 31) |
+| 6 Cierre | `ops.sp_paso_cierre` | Desde las 21:30, el correo de cierre del día (punto 30) |
 
 - Si un paso termina con error, queda marcado como fallido en el historial del job, con el mensaje, y el job se bloquea (punto 22).
 - Para correr un solo paso: *Start Job at Step…* en el Agente, o su procedimiento. `ops.sp_diario_486` sigue funcionando y corre los cinco en orden.
@@ -436,23 +435,7 @@ Después de ejecutar en CYBER los scripts de la actualización (`ACT_SALDOS`, `A
   SELECT TOP (20) FECHA, OPERACION, FILAS, COLUMNAS, RIESGOS, USUARIO, APLICACION, EQUIPO FROM ops.DAT_CAMBIO_DIRECTO ORDER BY ID DESC;
   ```
 
-### 29. Saldos fuera de rango en la actualización
-
-Antes de tocar el DAT, la actualización compara los saldos que llegaron contra los que tiene el DAT (paso `ACT RANGO SALDOS` en la bitácora):
-
-- **Detiene** (error 50028, el DAT no cambia, llega el hallazgo "Saldos fuera de rango en la actualización" y el job se bloquea) si en un segmento:
-  - el saldo total cambia más de `ACT_SALDO_VAR_MAX_PCT` % (30), o
-  - más del `ACT_SALTOS_MAX_PCT` % (5) de las cuentas multiplica su saldo por `ACT_SALTO_FACTOR` (10) o más. Es lo que pasa con un archivo con los decimales corridos.
-- **Solo avisa** si hay algunas cuentas que se multiplican pero no llegan a ese porcentaje (con ejemplos enmascarados).
-- Solo se revisan segmentos con al menos `ACT_SALDO_MIN_CUENTAS` (20) cuentas en el archivo. `0` en los porcentajes apaga la revisión.
-- Si los saldos son correctos (por ejemplo, un cambio masivo que avisó el banco):
-  ```sql
-  EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', N'1';
-  EXEC ops.sp_actualizacion_486 @fecha = '2026-12-11';
-  EXEC ops.sp_liberar_job @motivo = N'Saldos de TDC confirmados con el banco';
-  ```
-
-### 30. Conciliación DAT contra CYBER
+### 29. Conciliación DAT contra CYBER
 
 `ops.sp_conciliar_cyber` baja de CYBER las cuentas activas del 486 y las compara con el DAT:
 
@@ -462,11 +445,11 @@ Antes de tocar el DAT, la actualización compara los saldos que llegaron contra 
 | En el DAT, no activa en CYBER | No subió su SCBSDOS, o se retiró o dio de baja en CYBER | Subirla o retirarla del DAT |
 | Por subir | Es de una asignación cuyos saldos todavía no suben | Nada: no cuenta como diferencia |
 
-- Corre sola con el cierre del día (punto 31). A mano: `EXEC ops.sp_conciliar_cyber;`.
+- Corre sola con el cierre del día (punto 30). A mano: `EXEC ops.sp_conciliar_cyber;`.
 - Si hay diferencias llega el hallazgo "Conciliación DAT contra CYBER con diferencias" con hasta 30 cuentas. La lista completa queda en `ops.CONCILIACION` y el resumen de cada día en `ops.CONCILIACION_RESUMEN`.
 - Solo avisa, no bloquea.
 
-### 31. Correo de cierre del día
+### 30. Correo de cierre del día
 
 El paso **6 Cierre** del job, a partir de `CIERRE_DIARIO_HORA` (21:30), manda una vez al día el correo **"Banbaj 486: cierre del día"** al equipo de asignaciones (`CIERRE_DIARIO_486`) con:
 
@@ -475,13 +458,22 @@ El paso **6 Cierre** del job, a partir de `CIERRE_DIARIO_HORA` (21:30), manda un
 - bloqueos del job del día, quién los liberó y por qué, o si sigue bloqueado;
 - lo que se corrió a mano, por usuario;
 - errores y avisos de la bitácora;
-- controles: conciliación con CYBER (la corre en ese momento), cuadre de conteos, recuento de archivos, verificación en CYBER, saldos fuera de rango, cambios de parámetros y cambios a mano en el DAT, correos que no salieron.
+- controles: conciliación con CYBER (la corre en ese momento), cuadre de conteos, recuento de archivos, verificación en CYBER, cambios de parámetros y cambios a mano en el DAT, correos que no salieron.
 
 Corre aunque el job esté bloqueado. A mano o para volver a mandarlo: `EXEC ops.sp_cierre_diario @forzar = 1;`. `CIERRE_DIARIO = 0` lo apaga. Queda en `ops.CIERRE_DIARIO`.
 
-### 32. Retención y prueba de restauración
+### 31. Respaldo de la base, retención y prueba de restauración
 
-Nuevo job **Banbaj 486 mantenimiento**, los domingos a las 06:00 (`ops.sp_mantenimiento`):
+**Respaldo de la base.** Nuevo job **Banbaj 486 respaldo**, todos los días a las 23:00 (`ops.sp_respaldar_bd`):
+
+- Respaldo completo en `RESPALDO_BD_RUTA` = `D:\Respaldos_BD_BNBJ\` (crea la carpeta si no existe), con nombre `BNABAJ_486_FULL_<aaaammdd>_<hhmm>.bak`, `CHECKSUM` y compresión (si la edición de SQL Server la tiene).
+- Se verifica en el momento con `RESTORE VERIFYONLY`.
+- Se guardan `RESPALDO_BD_DIAS_GUARDAR` (14) días; los `.bak` más viejos de esa carpeta se borran solos.
+- Si falla (no existe la unidad D:, sin permisos, sin espacio) llega el hallazgo "Respaldo de la base con error" y el paso del job queda en error.
+- La cuenta del servicio de SQL Server necesita **Modificar** en `D:\Respaldos_BD_BNBJ\`. A mano: `EXEC ops.sp_respaldar_bd;`.
+- Si la ruta cambia: `UPDATE cfg.PARAMETRO SET VALOR = N'E:\Otra\' WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';` (la semilla la conserva).
+
+**Mantenimiento semanal.** Nuevo job **Banbaj 486 mantenimiento**, los domingos a las 06:00 (`ops.sp_mantenimiento`):
 
 - **Retención** (`ops.sp_retencion`), en lotes para no crecer el log:
 
@@ -492,10 +484,13 @@ Nuevo job **Banbaj 486 mantenimiento**, los domingos a las 06:00 (`ops.sp_manten
   | Cuerpo de los correos enviados | `RETENCION_CORREOS_DIAS` (180); el renglón del envío se queda |
 
   Nunca toca las corridas que todavía se pueden revertir (las que tienen respaldo vigente) ni nada de los últimos 30 días. No se borran las corridas, el histórico de folios ni los historiales (parámetros, layout, DAT, bloqueos). Para ver qué borraría: `EXEC ops.sp_retencion;` (con `@confirmar = 1` borra).
-- **Prueba de restauración** (`ops.sp_probar_restauracion`): arma en una tabla temporal, sin tocar el DAT, una copia del último respaldo del DAT y revisa que traiga los renglones del control, que no le falten columnas del DAT, que el riesgo no venga vacío ni repetido y que el consecutivo esté guardado. También revisa que la base tenga un **respaldo completo** de no más de `RESPALDO_BD_MAX_DIAS` (7) días en el historial de SQL Server; si sistemas no la respalda, marca FALLA.
-- Si algo falla llega el hallazgo "Mantenimiento con fallas". El historial queda en `ops.MANTENIMIENTO`.
+- **Prueba de restauración** (`ops.sp_probar_restauracion`):
+  1. Arma en una tabla temporal, sin tocar el DAT, una copia del último respaldo del DAT por corrida y revisa que traiga sus renglones, que no le falten columnas, que el riesgo no venga vacío ni repetido y que el consecutivo esté guardado.
+  2. Revisa que el último respaldo completo de la base no tenga más de `RESPALDO_BD_MAX_DIAS` (7) días.
+  3. **Restaura de verdad** ese `.bak` en una base temporal (`BNABAJ_486_PRUEBA_RESTAURA`, con sus archivos en la misma carpeta de respaldos), la revisa con `DBCC CHECKDB`, lee el DAT y la borra. Pide espacio libre del tamaño de la base en D:. `RESPALDO_BD_PROBAR_RESTAURA = 0` lo apaga.
+- Si algo falla llega el hallazgo "Mantenimiento con fallas". El historial (respaldos, retención y pruebas) queda en `ops.MANTENIMIENTO`.
 
-Corre `sql/instalacion/02_crear_job_486.sql` para crear el job nuevo y el paso 6.
+Corre `sql/instalacion/02_crear_job_486.sql` para crear los jobs nuevos y el paso 6.
 
 ### Verificación de estos cambios
 
@@ -509,9 +504,9 @@ SELECT SISTEMA FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');   
 SELECT COL_LENGTH('stg.CYBER_DELQMST_ACT', 'HOSTUP') AS HOSTUP;               -- no NULL (punto 10)
 -- Puntos 11 y 12: correr sql/instalacion/10_validar_temporada_y_llave.sql (bloque B: llave primaria RIESGO y revisiones en 0)
 EXEC ops.sp_job_estado;                                                        -- punto 22: LIBRE
-EXEC ops.sp_retencion;                                                         -- punto 32: qué borraría (no borra)
-EXEC ops.sp_probar_restauracion;                                               -- punto 32: restauración OK; respaldo de la base según sistemas
-EXEC ops.sp_cierre_diario @forzar = 1;                                         -- punto 31: llega el correo de cierre (con la conciliación del punto 30)
+EXEC ops.sp_retencion;                                                         -- punto 31: qué borraría (no borra)
+EXEC ops.sp_probar_restauracion;                                               -- punto 31: restauración del DAT, respaldo de la base y restauración en base temporal OK
+EXEC ops.sp_cierre_diario @forzar = 1;                                         -- punto 30: llega el correo de cierre (con la conciliación del punto 29)
 SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR', 'CYBER_VERIFICAR');   -- 10, 50 y 1
 SELECT OBJECT_ID('cfg.tr_PARAMETRO_HISTORIAL') AS TRIG_PARAM, OBJECT_ID('dat.tr_DAT_486_CAMBIO_DIRECTO') AS TRIG_DAT;  -- los dos no NULL

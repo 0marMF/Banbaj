@@ -51,7 +51,7 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486'
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE IN ('ARRIBO_AUTOMATICO', 'RETIRO_CYBER_AUTOMATICO');
 /* Controles de dic-2026: los archivos de prueba se acaban de generar (siempre "se están copiando") y el escenario usa bases
    de distintos tamaños; el archivo a medio copiar y el volumen contra la base anterior se prueban aparte (bloque CONTROLES) */
-UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR', 'ACT_SALDO_VAR_MAX_PCT', 'ACT_SALTOS_MAX_PCT');
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');
 /* Validación de datos de la entrada: el escenario trae a propósito un saldo 'abc' y un correo sin arroba para probar
    el rechazo por renglón. Esas reglas se toleran aquí; la detención se prueba aparte. El riesgo repetido o vacío
    no tiene tolerancia: detiene la asignación (bloque LLAVE). */
@@ -2022,7 +2022,7 @@ DECLARE @rs NVARCHAR(4000), @err INT, @msg NVARCHAR(4000), @c INT, @f DATE, @n I
 /* Carpetas de prueba (la prueba de la semilla deja la configuración de fábrica en lo no editado) */
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig/', PATRON_NOMBRE = REPLACE(PATRON_NOMBRE, '.csv', '%'), CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ASIG';
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/act_ok/', CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ACT';
-UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR', 'ACT_SALDO_VAR_MAX_PCT', 'ACT_SALTOS_MAX_PCT');   -- ver Preparación
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');   -- ver Preparación
 
 /* Pagos repetidos en el archivo (20000004, 500, dos veces): aviso */
 SET @rs = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE PASO = 'ACT PAGOS REPETIDOS' AND ESTATUS = 'AVISO' AND REGISTROS = 1 AND MENSAJE NOT LIKE N'%20000004%'), '|',
@@ -2627,37 +2627,8 @@ EXEC pru.sp_igual N'HISTORIAL: cambios de parámetros con valor anterior y nuevo
 GO
 
 /* ---------------------------------------------------------------------
-   CONTROLES 2 (dic-2026): saldos fuera de rango, conciliación DAT contra CYBER, cierre del día, retención y restauración
+   CONTROLES 2 (dic-2026): conciliación DAT contra CYBER, cierre del día, retención y restauración
    --------------------------------------------------------------------- */
-/* Saldos fuera de rango: decimales corridos detienen; aceptado se anota; una cuenta que se multiplica solo avisa */
-DECLARE @ca INT, @k INT = 1, @e1 INT = 0, @e2 INT = 0, @r NVARCHAR(2000);
-EXEC ops.sp_corrida_iniciar '486', 'ACT', '2031-02-03', NULL, @ca OUTPUT;
-EXEC ops.sp_corrida_finalizar @ca, 'OK', N'Prueba: saldos fuera de rango';
-UPDATE cfg.PARAMETRO SET VALOR = '30' WHERE CLIENTE = '486' AND CLAVE = 'ACT_SALDO_VAR_MAX_PCT';
-UPDATE cfg.PARAMETRO SET VALOR = '5' WHERE CLIENTE = '486' AND CLAVE = 'ACT_SALTOS_MAX_PCT';
-WHILE @k <= 20
-BEGIN
-    INSERT INTO stg.SALDOS_486 (ID_CORRIDA, ORIGEN, SEGMENTO2, CUENTA, CUENTA2, SDO_ACT, ANT_SDO_ACT)
-    VALUES (@ca, 'PRUEBA', 'PRUEBA', CONCAT('R', @k), CONCAT('486-R', @k), 100000.00, 1000.00);     -- x100: decimales corridos
-    SET @k += 1;
-END;
-BEGIN TRY EXEC ops.sp_act_validar_saldos @ca; END TRY BEGIN CATCH SET @e1 = ERROR_NUMBER(); END CATCH;
-EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', N'1';
-BEGIN TRY EXEC ops.sp_act_validar_saldos @ca; END TRY BEGIN CATCH SET @e2 = ERROR_NUMBER(); END CATCH;
-EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', NULL;
-UPDATE stg.SALDOS_486 SET SDO_ACT = 1000.00 WHERE ID_CORRIDA = @ca;
-UPDATE stg.SALDOS_486 SET ANT_SDO_ACT = 100.00 WHERE ID_CORRIDA = @ca AND CUENTA = 'R1';           -- una sola cuenta x10
-EXEC ops.sp_act_validar_saldos @ca;
-SET @r = CONCAT(@e1, '|', @e2, '|',
-                (SELECT STRING_AGG(ESTATUS, ',') WITHIN GROUP (ORDER BY ID) FROM ops.BITACORA WHERE ID_CORRIDA = @ca AND PASO = 'ACT RANGO SALDOS'), '|',
-                SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @ca AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%fuera de rango%')), '|',
-                CASE WHEN (SELECT TOP (1) MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = @ca AND PASO = 'ACT RANGO SALDOS' AND ESTATUS = 'ERROR') LIKE N'%PRUEBA cambia 9900.00%' THEN 'MSG' ELSE 'SIN MSG' END);
-DELETE FROM stg.SALDOS_486 WHERE ID_CORRIDA = @ca;
-UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ACT_SALDO_VAR_MAX_PCT', 'ACT_SALTOS_MAX_PCT');
-EXEC pru.sp_igual N'RANGO SALDOS: decimales corridos detienen la actualización con hallazgo; aceptado queda anotado; una cuenta que se multiplica solo avisa',
-     N'50028|0|ERROR,AVISO,AVISO|1|MSG', @r;
-GO
-
 /* Conciliación DAT contra CYBER (con lo que ya está en stg.CYBER_DELQMST_ACT) */
 DECLARE @falta NVARCHAR(28) = (SELECT TOP (1) CUENTA2 FROM dat.DAT_486 d WHERE CUENTA2 IS NOT NULL
                                  AND NOT EXISTS (SELECT 1 FROM ops.ARRIBO_PENDIENTE p WHERE p.CUENTA = d.CUENTA2) ORDER BY CUENTA2),

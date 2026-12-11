@@ -3,14 +3,6 @@ GO
 /* =====================================================================
    Banbaj · 64 Controles del segundo lote (diciembre 2026)
    ---------------------------------------------------------------------
-   5.  Saldos fuera de rango en la actualización (ops.sp_act_validar_saldos):
-       el saldo total de un segmento no puede cambiar más de
-       ACT_SALDO_VAR_MAX_PCT % contra lo que tenía el DAT, ni más del
-       ACT_SALTOS_MAX_PCT % de las cuentas multiplicar su saldo por
-       ACT_SALTO_FACTOR o más (decimales corridos). Si pasa, la actualización
-       se detiene antes de tocar el DAT. Si es correcto:
-         EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', N'1';
-         EXEC ops.sp_actualizacion_486 @fecha = '...';
    9.  Conciliación DAT contra CYBER (ops.sp_conciliar_cyber): cuentas
        activas del 486 en CYBER que no están en el DAT y al revés.
    10. Cierre del día (ops.sp_cierre_diario, paso 6 del job): correo con lo
@@ -20,85 +12,6 @@ GO
        "Banbaj 486 mantenimiento"): depura lo viejo y revisa que el último
        respaldo del DAT se pueda restaurar y que la base tenga respaldo.
    ===================================================================== */
-
-/* ---------- 5. Saldos fuera de rango ---------- */
-CREATE OR ALTER PROCEDURE ops.sp_act_validar_saldos
-    @id_corrida INT
-AS
-BEGIN
-    SET NOCOUNT ON;
-    DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
-    DECLARE @var_max DECIMAL(9,2) = ISNULL(TRY_CONVERT(DECIMAL(9,2), cfg.fn_param(@cliente, 'ACT_SALDO_VAR_MAX_PCT')), 30),
-            @factor  DECIMAL(9,2) = ISNULL(TRY_CONVERT(DECIMAL(9,2), cfg.fn_param(@cliente, 'ACT_SALTO_FACTOR')), 10),
-            @saltos_max DECIMAL(9,2) = ISNULL(TRY_CONVERT(DECIMAL(9,2), cfg.fn_param(@cliente, 'ACT_SALTOS_MAX_PCT')), 5),
-            @min_ctas INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ACT_SALDO_MIN_CUENTAS')), 20),
-            @msg NVARCHAR(4000), @tabla NVARCHAR(MAX), @ej NVARCHAR(1000), @acepta BIT;
-    IF @var_max <= 0 AND @saltos_max <= 0 RETURN;
-    SET @acepta = CASE WHEN CAST(SESSION_CONTEXT(N'BANBAJ_ACEPTA_SALDOS') AS VARCHAR(5)) = '1' THEN 1 ELSE 0 END;
-
-    SELECT x.SEGMENTO2,
-           COUNT(*) AS CUENTAS,
-           SUM(x.ANT_SDO_ACT) AS ANTES,
-           SUM(x.SDO_ACT) AS AHORA,
-           SUM(CASE WHEN x.ANT_SDO_ACT >= 100 AND x.SDO_ACT >= x.ANT_SDO_ACT * @factor THEN 1 ELSE 0 END) AS SALTOS
-    INTO #seg
-    FROM stg.SALDOS_486 x
-    WHERE x.ID_CORRIDA = @id_corrida AND x.SDO_ACT IS NOT NULL AND x.ANT_SDO_ACT IS NOT NULL
-    GROUP BY x.SEGMENTO2;
-    ALTER TABLE #seg ADD VAR_PCT DECIMAL(18,2) NULL, SALTOS_PCT DECIMAL(9,2) NULL, DETIENE BIT NOT NULL DEFAULT 0;
-    UPDATE #seg SET VAR_PCT = CASE WHEN ANTES > 0 THEN CAST(ABS(AHORA - ANTES) * 100.0 / ANTES AS DECIMAL(18,2)) END,
-                    SALTOS_PCT = CAST(SALTOS * 100.0 / CUENTAS AS DECIMAL(9,2));
-    UPDATE #seg SET DETIENE = 1
-    WHERE CUENTAS >= @min_ctas AND ((@var_max > 0 AND VAR_PCT > @var_max) OR (@saltos_max > 0 AND SALTOS_PCT > @saltos_max));
-
-    SET @tabla = (SELECT SEGMENTO2 AS [Segmento], CAST(CUENTAS AS NVARCHAR(12)) AS [Cuentas],
-                         FORMAT(ANTES, 'N2') AS [Saldo antes], FORMAT(AHORA, 'N2') AS [Saldo ahora],
-                         CONCAT(ISNULL(CAST(VAR_PCT AS NVARCHAR(20)), N'—'), N'%') AS [Cambio],
-                         CONCAT(SALTOS, N' (', SALTOS_PCT, N'%)') AS [Cuentas que se multiplican],
-                         CASE WHEN DETIENE = 1 THEN N'DETIENE' ELSE N'' END AS [Resultado]
-                  FROM #seg ORDER BY SEGMENTO2 FOR JSON PATH);
-    SELECT @ej = STRING_AGG(CAST(CONCAT(cfg.fn_enmascarar(e.CUENTA), N' ', FORMAT(e.ANT_SDO_ACT, 'N2'), N' -> ', FORMAT(e.SDO_ACT, 'N2')) AS NVARCHAR(MAX)), N'; ')
-    FROM (SELECT TOP (5) x.CUENTA, x.ANT_SDO_ACT, x.SDO_ACT FROM stg.SALDOS_486 x
-          WHERE x.ID_CORRIDA = @id_corrida AND x.ANT_SDO_ACT >= 100 AND x.SDO_ACT >= x.ANT_SDO_ACT * @factor
-          ORDER BY x.SDO_ACT / NULLIF(x.ANT_SDO_ACT, 0) DESC) e;
-
-    IF EXISTS (SELECT 1 FROM #seg WHERE DETIENE = 1)
-    BEGIN
-        SET @msg = CONCAT(N'Saldos fuera de rango: ',
-                          (SELECT STRING_AGG(CONCAT(SEGMENTO2, N' cambia ', VAR_PCT, N'% (máximo ', @var_max, N'%), ', SALTOS, N' cuentas multiplican su saldo x',
-                                                    CAST(@factor AS INT), N' o más (', SALTOS_PCT, N'%, máximo ', @saltos_max, N'%)'), N'; ')
-                           FROM #seg WHERE DETIENE = 1),
-                          CASE WHEN @ej IS NOT NULL THEN N'. Ejemplos: ' + @ej ELSE N'' END, N'.');
-        IF @acepta = 1
-        BEGIN
-            SET @msg = LEFT(N'Aceptado a mano (BANBAJ_ACEPTA_SALDOS): ' + @msg, 4000);
-            EXEC ops.sp_log @id_corrida, 'ACT RANGO SALDOS', 'AVISO', NULL, @msg;
-            RETURN;
-        END;
-        SET @msg = LEFT(CONCAT(@msg, N' Puede ser un archivo con decimales corridos o equivocado. Si es correcto: ',
-                               N'EXEC sp_set_session_context N''BANBAJ_ACEPTA_SALDOS'', N''1''; y volver a correr la actualización.'), 4000);
-        EXEC ops.sp_log @id_corrida, 'ACT RANGO SALDOS', 'ERROR', NULL, @msg;
-        BEGIN TRY
-            EXEC mail.sp_hallazgo @id_corrida, N'Saldos fuera de rango en la actualización', @msg,
-                 N'Revisar el archivo de saldos con el banco. La actualización se detuvo antes de tocar el DAT y el job quedó bloqueado.', @tabla;
-        END TRY
-        BEGIN CATCH
-        END CATCH;
-        THROW 50028, @msg, 1;
-    END;
-    IF EXISTS (SELECT 1 FROM #seg WHERE SALTOS > 0)
-    BEGIN
-        SET @msg = CONCAT(N'Cuentas que multiplican su saldo x', CAST(@factor AS INT), N' o más (no detiene): ',
-                          (SELECT STRING_AGG(CONCAT(SEGMENTO2, N' ', SALTOS), N', ') FROM #seg WHERE SALTOS > 0),
-                          CASE WHEN @ej IS NOT NULL THEN N'. Ejemplos: ' + @ej ELSE N'' END);
-        EXEC ops.sp_log @id_corrida, 'ACT RANGO SALDOS', 'AVISO', NULL, @msg;
-        RETURN;
-    END;
-    SET @msg = (SELECT STRING_AGG(CONCAT(SEGMENTO2, N' ', ISNULL(CAST(VAR_PCT AS NVARCHAR(20)), N'—'), N'%'), N' · ') FROM #seg);
-    SET @msg = CONCAT(N'Cambio del saldo total por segmento: ', ISNULL(@msg, N'sin cuentas para comparar'));
-    EXEC ops.sp_log @id_corrida, 'ACT RANGO SALDOS', 'OK', NULL, @msg;
-END;
-GO
 
 /* ---------- 9. Conciliación DAT contra CYBER ---------- */
 IF OBJECT_ID('ops.CONCILIACION') IS NULL
@@ -324,7 +237,6 @@ BEGIN
                                                    (SELECT COUNT(*) FROM ops.BITACORA b JOIN #corr c ON c.ID_CORRIDA = b.ID_CORRIDA WHERE b.PASO = 'ARCHIVO VERIFICADO' AND b.ESTATUS = 'ERROR'), N' con error')),
         (4, N'Verificación en CYBER', CONCAT((SELECT COUNT(*) FROM ops.BITACORA b JOIN #corr c ON c.ID_CORRIDA = b.ID_CORRIDA WHERE b.PASO = 'CYBER VERIFICADO' AND b.ESTATUS = 'OK'), N' OK · ',
                                             (SELECT COUNT(*) FROM ops.BITACORA b JOIN #corr c ON c.ID_CORRIDA = b.ID_CORRIDA WHERE b.PASO = 'CYBER VERIFICADO' AND b.ESTATUS = 'AVISO'), N' sin aplicar')),
-        (5, N'Saldos fuera de rango', CONCAT((SELECT COUNT(*) FROM ops.BITACORA b JOIN #corr c ON c.ID_CORRIDA = b.ID_CORRIDA WHERE b.PASO = 'ACT RANGO SALDOS' AND b.ESTATUS IN ('ERROR', 'AVISO')), N' avisos')),
         (6, N'Cambios de parámetros', ISNULL((SELECT STRING_AGG(CAST(CONCAT(h.CLAVE, N' ', ISNULL(h.ANTES, N'∅'), N' → ', ISNULL(h.DESPUES, N'∅'), N' (', h.USUARIO, N')') AS NVARCHAR(MAX)), N'; ')
                                                FROM cfg.PARAMETRO_HISTORIAL h WHERE CAST(h.FECHA AS DATE) = @fecha), N'Ninguno')),
         (7, N'Cambios a mano en el DAT', ISNULL((SELECT STRING_AGG(CAST(CONCAT(x.OPERACION, N' ', x.FILAS, N' filas (', ISNULL(x.COLUMNAS, N'—'), N') por ', x.USUARIO) AS NVARCHAR(MAX)), N'; ')
@@ -615,4 +527,8 @@ BEGIN
         SET @resultado = LEFT(N'RESPALDO CON ERROR: ' + @det, 400);
     END CATCH;
 END;
+GO
+
+/* El control de saldos fuera de rango se descartó (es tema de operación, no está en los criterios del cliente) */
+DROP PROCEDURE IF EXISTS ops.sp_act_validar_saldos;
 GO

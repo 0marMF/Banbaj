@@ -186,7 +186,6 @@ BEGIN
         EXEC ops.sp_homologar_entradas @id_corrida;
         EXEC ops.sp_validar            @id_corrida, 'POST_CARGA';     -- pagos negativos (se excluyen y se avisa), pagos a T-1 (alerta)
         EXEC ops.sp_act_preparar       @id_corrida;
-        EXEC ops.sp_act_validar_saldos @id_corrida;                    -- saldos fuera de rango contra el DAT: se detiene antes de tocarlo (sql/64)
         EXEC ops.sp_validar            @id_corrida, 'RETIRO';         -- criterios de retiro -> ops.DEVOLUCION
         IF @aplicar_retiro IS NULL
             EXEC ops.sp_retiro_decidir @id_corrida, @aplicar_retiro OUTPUT;   -- tope por segmento
