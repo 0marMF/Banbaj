@@ -150,12 +150,12 @@ BEGIN
       (N'Respaldos', N'Modelo de recuperación', CASE WHEN @modelo = 'FULL' THEN 'OK' ELSE 'AVISO' END, @modelo,
        CASE WHEN @modelo <> 'FULL' THEN N'Con SIMPLE solo se puede regresar al respaldo de la noche anterior. Para regresar a cualquier hora: sql/instalacion/12_administracion_bd.sql.' END),
       (N'Respaldos', N'Último respaldo completo', CASE WHEN @ult_full >= DATEADD(DAY, -@full_dias, GETDATE()) THEN 'OK' ELSE 'FALLA' END,
-       ISNULL(CONCAT(CONVERT(CHAR(16), @ult_full, 120), N' · ', @full_gb, N' GB promedio'), N'nunca'),
+       CASE WHEN @ult_full IS NULL THEN N'nunca' ELSE CONCAT(CONVERT(CHAR(16), @ult_full, 120), N' · ', @full_gb, N' GB promedio') END,
        CASE WHEN @ult_full IS NULL OR @ult_full < DATEADD(DAY, -@full_dias, GETDATE()) THEN N'Revisar el job "Banbaj 486 respaldo" y EXEC ops.sp_respaldar_bd;' END);
     IF @modelo = 'FULL'
         INSERT INTO #r (AREA, REVISION, RESULTADO, VALOR, ACCION) VALUES
           (N'Respaldos', N'Último respaldo del log', CASE WHEN @ult_log >= DATEADD(HOUR, -@log_h, GETDATE()) THEN 'OK' ELSE 'FALLA' END,
-           ISNULL(CONCAT(CONVERT(CHAR(16), @ult_log, 120), N' · ', ISNULL(@log_dia_gb, 0), N' GB por día'), N'nunca'),
+           CASE WHEN @ult_log IS NULL THEN N'nunca' ELSE CONCAT(CONVERT(CHAR(16), @ult_log, 120), N' · ', ISNULL(@log_dia_gb, 0), N' GB por día') END,
            CASE WHEN @ult_log IS NULL OR @ult_log < DATEADD(HOUR, -@log_h, GETDATE()) THEN N'Sin respaldo del log el log crece sin límite. Revisar el job "Banbaj 486 respaldo log".' END);
 
     /* Espacio: unidad de respaldos (D:), carpeta de salida y unidades de los archivos de la base */
