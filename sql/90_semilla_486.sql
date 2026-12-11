@@ -25,6 +25,9 @@ DELETE FROM cfg.REGLA WHERE CLIENTE = N'486';
 DELETE FROM cfg.SALIDA WHERE CLIENTE = N'486';
 DELETE FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = N'486';
 /* Interruptores de operación (temporada): se guarda su valor y se repone después de recargar los parámetros */
+/* Historial de parámetros: lo que había antes de la semilla, para anotar solo lo que cambió (cfg.PARAMETRO_HISTORIAL) */
+DROP TABLE IF EXISTS #param_antes;
+SELECT CLAVE, VALOR INTO #param_antes FROM cfg.PARAMETRO WHERE CLIENTE = N'486';
 DROP TABLE IF EXISTS #param_operacion;
 SELECT CLAVE, VALOR INTO #param_operacion FROM cfg.PARAMETRO WHERE CLIENTE = N'486' AND CLAVE IN (N'SALDOS_TEMPORADA', N'SALDOS_TEMPORADA_MESES', N'SALDOS_TEMPORADA_ARCHIVOS', N'SALDOS_TEMPORADA_HORA_CAMBIO');
 DELETE FROM cfg.PARAMETRO WHERE CLIENTE = N'486' AND CLAVE NOT IN (N'LLAVE_RIESGO_MIGRADA', N'MIGRACION_LIMPIA', N'PRUEBAS_LIMPIAS');
@@ -67,6 +70,9 @@ INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'CYBER_REMESA_MAIL_COLUMNAS', N'CUENTA,CORREO', N'Columnas de RCVRY.JSP_TAB_MAIL_REMESA_486 en el orden de sub_mail.TXT (confirmar con LOAD_MAIL_REMESA.CTL)');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'CYBER_HOSTUP_EXPR', N'to_char(DMHOSTUP, ''YYYYMMDD'')', N'Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo la baja por cuenta y revisa las cuentas del SCBSDOS de cada asignación. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ASIG_DIAS_ATRAS', N'5', N'Días hacia atrás en que el paso de asignación del job busca bases maestras que ninguna corrida ha cargado (base atrasada). Corren con la fecha de su nombre');
+INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ARCHIVO_MIN_ESTABLE', N'10', N'Minutos sin cambios que debe tener un archivo de entrada para leerlo (evita tomar una base que todavía se está copiando). El job lo deja para la siguiente vuelta; a mano se detiene. 0 = no se revisa');
+INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ASIG_MIN_PCT_BASE_ANTERIOR', N'50', N'Porcentaje mínimo de cuentas que debe traer una base maestra contra la base anterior del mismo segmento; si trae menos, la asignación se detiene (archivo incompleto o equivocado). 0 = no se revisa');
+INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'CYBER_VERIFICAR', N'1', N'1 = después de ejecutar en CYBER los scripts de la actualización y del retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo que se mandó; si algo no quedó, avisa para correr el script a mano');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ASIG_CAMPOS_PROTEGIDOS_ATRASADA', N'SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG', N'En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ARRIBO_RECORDATORIO_MIN', N'60', N'Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ARRIBO_RECORDATORIO_MAX', N'8', N'Máximo de recordatorios para subir los saldos por asignación');
@@ -126,6 +132,9 @@ INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'CAMPOS_ACTUALIZA_EXISTENTES', N'TEL1,TEL2,TEL3,TEL4,TEL5,TEL6,TEL7,TEL8,TEL9,TEL10,TEL11,TEL12,TEL13,CORREO1,CORREO2,DIRECC1,DIRECC2,DIRECC3,DIRECC4,DIRECC5,ESTADO,PVS,TRAMO,ETIQUETA1,SALDO1,SALDO2,SALDO3,ETIQUETA6', N'Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6: la elegibilidad a REE cambia con cada base');
 /* Se repone el valor que operación ya tenía en los interruptores de temporada (volver a correr la semilla no la apaga) */
 UPDATE p SET VALOR = o.VALOR FROM cfg.PARAMETRO p JOIN #param_operacion o ON o.CLAVE = p.CLAVE WHERE p.CLIENTE = N'486';
+/* Lo que la semilla cambió queda en el historial de parámetros (operación SEMILLA) */
+IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL
+    INSERT INTO cfg.PARAMETRO_HISTORIAL (CLIENTE, CLAVE, ANTES, DESPUES, OPERACION) SELECT N'486', COALESCE(p.CLAVE, a.CLAVE), a.VALOR, p.VALOR, 'SEMILLA' FROM (SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = N'486') p FULL JOIN #param_antes a ON a.CLAVE = p.CLAVE WHERE ISNULL(p.VALOR, N'<<NULL>>') <> ISNULL(a.VALOR, N'<<NULL>>') OR p.CLAVE IS NULL OR a.CLAVE IS NULL;
 
 /* CP -> estado */
 INSERT INTO cfg.CP_ESTADO (CP_INI, CP_FIN, ESTADO) VALUES ('01000', '19999', 'CDMX');

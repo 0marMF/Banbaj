@@ -662,6 +662,9 @@ PARAMETROS = [
     ("CYBER_REMESA_MAIL_COLUMNAS", "CUENTA,CORREO", "Columnas de RCVRY.JSP_TAB_MAIL_REMESA_486 en el orden de sub_mail.TXT (confirmar con LOAD_MAIL_REMESA.CTL)"),
     ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo la baja por cuenta y revisa las cuentas del SCBSDOS de cada asignación. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
     ("ASIG_DIAS_ATRAS", "5", "Días hacia atrás en que el paso de asignación del job busca bases maestras que ninguna corrida ha cargado (base atrasada). Corren con la fecha de su nombre"),
+    ("ARCHIVO_MIN_ESTABLE", "10", "Minutos sin cambios que debe tener un archivo de entrada para leerlo (evita tomar una base que todavía se está copiando). El job lo deja para la siguiente vuelta; a mano se detiene. 0 = no se revisa"),
+    ("ASIG_MIN_PCT_BASE_ANTERIOR", "50", "Porcentaje mínimo de cuentas que debe traer una base maestra contra la base anterior del mismo segmento; si trae menos, la asignación se detiene (archivo incompleto o equivocado). 0 = no se revisa"),
+    ("CYBER_VERIFICAR", "1", "1 = después de ejecutar en CYBER los scripts de la actualización y del retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo que se mandó; si algo no quedó, avisa para correr el script a mano"),
     ("ASIG_CAMPOS_PROTEGIDOS_ATRASADA", "SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG", "En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización"),
     ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),
     ("ARRIBO_RECORDATORIO_MAX", "8", "Máximo de recordatorios para subir los saldos por asignación"),
@@ -1043,6 +1046,9 @@ def sql_semilla(scb, dat):
           f"DELETE FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = {cli};",
           # Marcas de estado que deja el propio proceso (no son configuración): la semilla no las borra
           "/* Interruptores de operación (temporada): se guarda su valor y se repone después de recargar los parámetros */",
+          "/* Historial de parámetros: lo que había antes de la semilla, para anotar solo lo que cambió (cfg.PARAMETRO_HISTORIAL) */",
+          "DROP TABLE IF EXISTS #param_antes;",
+          f"SELECT CLAVE, VALOR INTO #param_antes FROM cfg.PARAMETRO WHERE CLIENTE = {cli};",
           "DROP TABLE IF EXISTS #param_operacion;",
           f"SELECT CLAVE, VALOR INTO #param_operacion FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE IN (" + ", ".join(q(x) for x in PARAMETROS_OPERACION) + ");",
           f"DELETE FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE NOT IN (" + ", ".join(q(x) for x in PARAMETROS_ESTADO) + ");",
@@ -1059,6 +1065,12 @@ def sql_semilla(scb, dat):
         L.append(f"INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES ({cli}, {q(k)}, {q(v)}, {q(d)});")
     L.append("/* Se repone el valor que operación ya tenía en los interruptores de temporada (volver a correr la semilla no la apaga) */")
     L.append(f"UPDATE p SET VALOR = o.VALOR FROM cfg.PARAMETRO p JOIN #param_operacion o ON o.CLAVE = p.CLAVE WHERE p.CLIENTE = {cli};")
+    L.append("/* Lo que la semilla cambió queda en el historial de parámetros (operación SEMILLA) */")
+    L.append("IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL")
+    L.append(f"    INSERT INTO cfg.PARAMETRO_HISTORIAL (CLIENTE, CLAVE, ANTES, DESPUES, OPERACION) "
+             f"SELECT {cli}, COALESCE(p.CLAVE, a.CLAVE), a.VALOR, p.VALOR, 'SEMILLA' "
+             f"FROM (SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = {cli}) p FULL JOIN #param_antes a ON a.CLAVE = p.CLAVE "
+             f"WHERE ISNULL(p.VALOR, N'<<NULL>>') <> ISNULL(a.VALOR, N'<<NULL>>') OR p.CLAVE IS NULL OR a.CLAVE IS NULL;")
     L.append("")
 
     L.append("/* CP -> estado */")

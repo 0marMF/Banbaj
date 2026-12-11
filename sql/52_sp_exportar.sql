@@ -228,6 +228,8 @@ BEGIN
     DECLARE @dir_cyber NVARCHAR(400) = @destino + N'cyber\';
     IF EXISTS (SELECT 1 FROM #plan WHERE TIPO = 'SCRIPT') EXEC ops.sp_crear_carpeta @dir_cyber;
     CREATE TABLE #archivo_lineas (NUM INT NOT NULL, LINEA NVARCHAR(4000) NOT NULL);
+    CREATE TABLE #verifica (ARCHIVO VARCHAR(50), RUTA NVARCHAR(400), GENERADAS INT, EN_DISCO INT NULL);
+    DECLARE @en_disco INT;
     DECLARE @o INT, @tipo VARCHAR(10), @arch VARCHAR(50), @ruta NVARCHAR(400), @cs VARCHAR(30), @eol VARCHAR(4), @enc BIT, @sep VARCHAR(5), @n INT, @escritos INT = 0;
     DECLARE p CURSOR LOCAL FAST_FORWARD FOR SELECT ORDEN, TIPO, ARCHIVO, RUTA, CHARSET, EOL, ENCABEZADO, SEP, LINEAS FROM #plan ORDER BY ORDEN;
     OPEN p; FETCH NEXT FROM p INTO @o, @tipo, @arch, @ruta, @cs, @eol, @enc, @sep, @n;
@@ -246,10 +248,32 @@ BEGIN
             INSERT INTO #archivo_lineas (NUM, LINEA) SELECT NUM, SENTENCIA FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id_corrida AND SCRIPT = @arch;
         EXEC ops.sp_escribir_archivo @ruta, @cs, @eol;
         SET @escritos += 1;
+        /* Se vuelve a contar en disco: el archivo debe traer exactamente los renglones generados */
+        SET @en_disco = NULL;
+        EXEC ops.sp_archivo_contar_lineas @ruta, @en_disco OUTPUT;
+        INSERT INTO #verifica (ARCHIVO, RUTA, GENERADAS, EN_DISCO) SELECT @arch, @ruta, COUNT(*), @en_disco FROM #archivo_lineas;
         PRINT CONCAT(LEFT(@ruta + REPLICATE(' ', 70), 70), ' ', @n, ' líneas');
         FETCH NEXT FROM p INTO @o, @tipo, @arch, @ruta, @cs, @eol, @enc, @sep, @n;
     END;
     CLOSE p; DEALLOCATE p;
+
+    /* Renglones en disco contra lo generado (sobre todo gescar y SCBSDOS): si no cuadra se detiene antes del ZIP y del aviso */
+    IF EXISTS (SELECT 1 FROM #verifica WHERE EN_DISCO IS NOT NULL AND EN_DISCO <> GENERADAS)
+    BEGIN
+        SET @msg = CONCAT(N'Archivos escritos incompletos (renglones en disco / generados): ',
+                          (SELECT STRING_AGG(CONCAT(ARCHIVO, N' ', EN_DISCO, N'/', GENERADAS), N', ') FROM #verifica WHERE EN_DISCO IS NOT NULL AND EN_DISCO <> GENERADAS),
+                          N'. Revisar espacio y permisos de ', @destino, N' y volver a escribir: EXEC ops.sp_exportar_salidas ', @id_corrida, N';');
+        EXEC ops.sp_log @id_corrida, 'ARCHIVO VERIFICADO', 'ERROR', NULL, @msg;
+        THROW 50855, @msg, 1;
+    END;
+    IF EXISTS (SELECT 1 FROM #verifica)
+    BEGIN
+        SET @msg = CONCAT((SELECT COUNT(*) FROM #verifica WHERE EN_DISCO IS NOT NULL), N' de ', (SELECT COUNT(*) FROM #verifica),
+                          N' archivos recontados en disco, todos con los renglones generados',
+                          CASE WHEN EXISTS (SELECT 1 FROM #verifica WHERE EN_DISCO IS NULL)
+                               THEN CONCAT(N' (sin poder leer: ', (SELECT STRING_AGG(ARCHIVO, N', ') FROM #verifica WHERE EN_DISCO IS NULL), N')') ELSE N'' END);
+        EXEC ops.sp_log @id_corrida, 'ARCHIVO VERIFICADO', 'OK', @escritos, @msg;
+    END;
 
     /* ZIP con contraseña (7-Zip por xp_cmdshell) */
     IF @zip_ruta IS NOT NULL

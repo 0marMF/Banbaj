@@ -2,8 +2,13 @@
    Banbaj · Instalación 2 de 3 · Jobs de SQL Server Agent (una vez)
    ---------------------------------------------------------------------
    "Banbaj 486 diario": cada 30 minutos, de lunes a viernes, de 07:00 a 22:00,
-   en la base indicada. Cinco pasos; cada uno sigue al siguiente aunque falle,
-   y en el historial del job se ve qué paso falló:
+   en la base indicada. Cinco pasos. Si la actualización, la asignación o el
+   arribo fallan (o los gescar no salen bien), el job se BLOQUEA: no sigue con
+   los demás pasos (salvo el 5, revisar correos) y en las vueltas siguientes
+   tampoco, hasta que alguien revise y lo libere:
+       EXEC ops.sp_job_estado;
+       EXEC ops.sp_liberar_job @motivo = N'qué se revisó y corrigió';
+   El cuadre de pagos solo avisa. En el historial del job se ve qué paso falló:
      1 Actualización   ops.sp_paso_actualizacion
      2 Cuadre de pagos ops.sp_paso_cuadre
      3 Asignación      ops.sp_paso_asignacion (bases nuevas, atrasadas o segunda del día)
@@ -28,24 +33,24 @@ END;
 EXEC msdb.dbo.sp_add_job @job_name = @job, @enabled = @encendido,
      @description = N'Actualización, cuadre, asignación, arribo y revisión de correos del cliente 486 (un paso cada uno)', @job_id = @id OUTPUT;
 
-/* Cada paso marca la sesión como JOB (bitácora) y, si el resultado trae error, falla para que se vea en el historial;
-   en cualquier caso sigue al paso siguiente */
+/* Cada paso marca la sesión como JOB (bitácora). Si el job está bloqueado el paso no hace nada y sigue.
+   Si el resultado trae error, el paso falla (se ve en el historial) y salta al paso 5. */
 DECLARE @pre NVARCHAR(400) = N'EXEC sp_set_session_context N''BANBAJ_ORIGEN'', N''JOB''; '
       + N'IF cfg.fn_es_fin_de_semana(CAST(GETDATE() AS DATE)) = 1 RETURN; DECLARE @r NVARCHAR(2000); ';
-DECLARE @post NVARCHAR(200) = N' IF @r LIKE N''%CON ERROR%'' THROW 50900, @r, 1;';
+DECLARE @post NVARCHAR(200) = N' IF @r LIKE N''BLOQUEADO%'' RETURN; IF @r LIKE N''%CON ERROR%'' THROW 50900, @r, 1;';
 DECLARE @c1 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_actualizacion @resultado = @r OUTPUT;' + @post,
         @c2 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_cuadre @resultado = @r OUTPUT;' + @post,
         @c3 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_asignacion @resultado = @r OUTPUT;' + @post,
         @c4 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_arribo @resultado = @r OUTPUT;' + @post,
         @c5 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_correos @resultado = @r OUTPUT;';
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 1, @step_name = N'1 Actualizacion', @subsystem = N'TSQL', @database_name = @base,
-     @command = @c1, @on_success_action = 3, @on_fail_action = 3;
+     @command = @c1, @on_success_action = 3, @on_fail_action = 4, @on_fail_step_id = 5;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 2, @step_name = N'2 Cuadre de pagos', @subsystem = N'TSQL', @database_name = @base,
      @command = @c2, @on_success_action = 3, @on_fail_action = 3;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 3, @step_name = N'3 Asignacion', @subsystem = N'TSQL', @database_name = @base,
-     @command = @c3, @on_success_action = 3, @on_fail_action = 3;
+     @command = @c3, @on_success_action = 3, @on_fail_action = 4, @on_fail_step_id = 5;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 4, @step_name = N'4 Arribo', @subsystem = N'TSQL', @database_name = @base,
-     @command = @c4, @on_success_action = 3, @on_fail_action = 3;
+     @command = @c4, @on_success_action = 3, @on_fail_action = 4, @on_fail_step_id = 5;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 5, @step_name = N'5 Correos', @subsystem = N'TSQL', @database_name = @base,
      @command = @c5, @on_success_action = 1, @on_fail_action = 2;
 EXEC msdb.dbo.sp_update_job @job_id = @id, @start_step_id = 1;
