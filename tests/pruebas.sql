@@ -2432,6 +2432,36 @@ EXEC pru.sp_igual N'CORREOS: el paso 5 avisa una vez de los correos sin enviar y
      N'AVISA|0|1:ERROR|1|1', @rm;
 GO
 
+/* Paso de asignación del job con una base atrasada: llegó el 09/12 (fecha en el nombre), se corre el 10/12 después de la
+   actualización del 10/12: la corrida queda con fecha 09/12, solo con esa base, sin cambiar a las existentes los campos de
+   la actualización, con hallazgo y marcada como JOB */
+DECLARE @ruta_con NVARCHAR(400) = (SELECT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
+        @act10 INT, @ra NVARCHAR(2000), @lat INT, @rl NVARCHAR(1000), @pend NVARCHAR(400);
+UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig_atrasada/' WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO';
+EXEC ops.sp_corrida_iniciar '486', 'ACT', '2026-12-10', NULL, @act10 OUTPUT;
+EXEC ops.sp_corrida_finalizar @act10, 'OK', N'Prueba: actualización del 10/12';
+CREATE TABLE #bases (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512), FECHA_BASE DATE, FECHA_CARPETA DATE);
+EXEC ops.sp_bases_pendientes @fecha = '2026-12-10', @mostrar = 0;
+SELECT @pend = STRING_AGG(CONCAT(CODIGO, ':', CONVERT(CHAR(10), FECHA_BASE, 23)), ',') FROM #bases WHERE CODIGO = 'MAESTRA_CONSUMO';
+DROP TABLE #bases;
+EXEC sp_set_session_context N'BANBAJ_ORIGEN', N'JOB';
+EXEC ops.sp_paso_asignacion @fecha = '2026-12-10', @resultado = @ra OUTPUT;
+EXEC sp_set_session_context N'BANBAJ_ORIGEN', NULL;
+SET @lat = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'ASIG');
+SET @rl = CONCAT(@pend, '|', CASE WHEN @ra LIKE N'ASIGNACION OK (corrida %, base del 09/12/2026: BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC.csv)%' THEN 'OK' ELSE @ra END, '|',
+                 (SELECT CONCAT(CONVERT(CHAR(10), FECHA_PROCESO, 23), ':', ESTATUS, ':', ORIGEN) FROM ops.CORRIDA WHERE ID_CORRIDA = @lat), '|',
+                 (SELECT STRING_AGG(CONCAT(CODIGO, ':', ESTATUS), ',') WITHIN GROUP (ORDER BY CODIGO) FROM ops.ARCHIVO_CARGADO WHERE ID_CORRIDA = @lat), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @lat AND PASO = 'ASIG BASE ATRASADA'), '|',
+                 (SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @lat AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%atrasada%'));
+/* La siguiente vuelta ya no la vuelve a correr */
+EXEC ops.sp_paso_asignacion @fecha = '2026-12-10', @resultado = @ra OUTPUT;
+SET @rl = CONCAT(@rl, '|', @ra);
+BEGIN TRY EXEC ops.sp_revertir_corrida @lat, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
+UPDATE cfg.ARCHIVO SET RUTA = @ruta_con WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO';
+EXEC pru.sp_igual N'PASO ASIGNACION: base atrasada con la fecha de su nombre, sola, sin tocar los campos de la actualización, con hallazgo y una sola vez',
+     N'MAESTRA_CONSUMO:2026-12-09|OK|2026-12-09:OK:JOB|MAESTRA_CONSUMO:CARGADO|1|1|SIN BASES NUEVAS', @rl;
+GO
+
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
 DECLARE @dg NVARCHAR(4000) = N'OK';
 BEGIN TRY EXEC ops.sp_diagnostico @escribir = 0, @cyber = 0; END TRY BEGIN CATCH SET @dg = CONCAT(ERROR_NUMBER(), N' ', ERROR_MESSAGE()); END CATCH;

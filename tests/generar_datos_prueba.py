@@ -86,6 +86,12 @@ def main(destino):
             correo1="Malo@Correo.com", correo2="notiene@hotmail.com"),
     ])
 
+    # asig_atrasada/: base de Consumo que llegó el 09/12 y se corre después (paso de asignación del job, dic-2026)
+    escribir(destino / "asig_atrasada" / "BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC.csv", con_h, [
+        con("20000001", "CLIENTE PRUEBA C1", "5100.00", "810.00", "PERSONAL", "PERSONAL", "VENCIDA", "90+", "96", tel="5577777777"),
+        con("20000003", "CLIENTE PRUEBA C3", "3100.00", "310.00", "PERSONAL", "PERSONAL", "VENCIDA", "90+", "96", tel="5533333333"),
+    ])
+
     # Validación de la entrada (decisión 17/11)
     # asig_layout/: el banco le cambió el nombre a la columna de SALDO2 en TDC -> la asignación se detiene
     tdc_ren = [("MONTO LIQUIDACION A PLAZOS" if h == "MONTO A CUBRIR PLAZOS PAGO LIQUIDACION" else h) for h in tdc_h]
