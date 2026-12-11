@@ -2125,10 +2125,16 @@ EXEC pru.sp_igual N'LLAVE: avisa (enmascarado) el riesgo con otro RFC y el cambi
 DECLARE @p1 INT, @p2 INT, @seg INT, @ok1 INT;
 SET @f = '2031-01-11';
 EXEC ops.sp_corrida_iniciar '486', 'ASIG', @f, NULL, @ok1 OUTPUT;
-/* Las mismas bases (mismo archivo) que ya cargó una asignación de las pruebas */
+/* Todas las bases de la carpeta de ese día ya cargadas por una asignación OK */
+DECLARE @dir_b TABLE (subdirectory NVARCHAR(512), depth INT, [file] INT);
+DECLARE @carp_b NVARCHAR(400) = (SELECT cfg.fn_ruta(RUTA, @f) FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @tdc_id);
+INSERT INTO @dir_b EXEC master.sys.xp_dirtree @carp_b, 1, 1;
 INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS)
-SELECT @ok1, ID_ARCHIVO, MAX(CODIGO), MAX(RUTA), 'CARGADO' FROM ops.ARCHIVO_CARGADO
-WHERE ID_ARCHIVO IN (@tdc_id, @con_id) AND ESTATUS = 'CARGADO' GROUP BY ID_ARCHIVO;
+SELECT @ok1, a.ID_ARCHIVO, a.CODIGO, cfg.fn_ruta(a.RUTA, @f) + d.subdirectory, 'CARGADO'
+FROM cfg.ARCHIVO a JOIN @dir_b d ON d.[file] = 1
+ AND d.subdirectory LIKE REPLACE(REPLACE(REPLACE(a.PATRON_NOMBRE, N'{AAAAMMDD}', N'%'), N'{DD-MM-AAAA}', N'%'), N'{AAAA-MM-DD}', N'%') COLLATE Latin1_General_CI_AI
+WHERE a.ID_ARCHIVO IN (@tdc_id, @con_id) AND cfg.fn_ruta(a.RUTA, @f) = @carp_b
+  AND NOT EXISTS (SELECT 1 FROM ops.ARCHIVO_CARGADO x WHERE x.ID_CORRIDA = @ok1 AND x.ID_ARCHIVO = a.ID_ARCHIVO);
 EXEC ops.sp_corrida_finalizar @ok1, 'OK', N'Prueba de asignación por segmento (ya asignada)';
 EXEC ops.sp_archivos_presentes '486', 'ASIG', @f, @p1 OUTPUT, @solo_pendientes = 1;
 EXEC ops.sp_archivos_presentes '486', 'ASIG', '2031-01-10', @p2 OUTPUT, @solo_pendientes = 1;
