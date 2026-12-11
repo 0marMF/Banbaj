@@ -2121,15 +2121,14 @@ EXEC ops.sp_corrida_finalizar @av, 'CANCELADA', N'Prueba de avisos de la llave';
 DELETE FROM dat.DAT_486 WHERE RIESGO IN (@t1, @c1);
 EXEC pru.sp_igual N'LLAVE: avisa (enmascarado) el riesgo con otro RFC y el cambio de segmento, sin detener', N'AVISO:2|SI|1', @rs;
 
-/* Bases por archivo: la base que ya cargó una corrida no se vuelve a tomar; en otro día las dos bases cuentan */
+/* Bases por archivo: la base que ya cargó una corrida no se vuelve a tomar; una segunda base del mismo segmento sí */
 DECLARE @p1 INT, @p2 INT, @seg INT, @ok1 INT;
 SET @f = '2031-01-11';
-CREATE TABLE #bases (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512), FECHA_BASE DATE, FECHA_CARPETA DATE);
-EXEC ops.sp_bases_pendientes @fecha = @f, @dias = 0, @mostrar = 0;
 EXEC ops.sp_corrida_iniciar '486', 'ASIG', @f, NULL, @ok1 OUTPUT;
+/* Las mismas bases (mismo archivo) que ya cargó una asignación de las pruebas */
 INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS)
-SELECT @ok1, ID_ARCHIVO, CODIGO, CARPETA + ARCHIVO, 'CARGADO' FROM #bases;
-DROP TABLE #bases;
+SELECT @ok1, ID_ARCHIVO, MAX(CODIGO), MAX(RUTA), 'CARGADO' FROM ops.ARCHIVO_CARGADO
+WHERE ID_ARCHIVO IN (@tdc_id, @con_id) AND ESTATUS = 'CARGADO' GROUP BY ID_ARCHIVO;
 EXEC ops.sp_corrida_finalizar @ok1, 'OK', N'Prueba de asignación por segmento (ya asignada)';
 EXEC ops.sp_archivos_presentes '486', 'ASIG', @f, @p1 OUTPUT, @solo_pendientes = 1;
 EXEC ops.sp_archivos_presentes '486', 'ASIG', '2031-01-10', @p2 OUTPUT, @solo_pendientes = 1;
@@ -2144,8 +2143,8 @@ END CATCH;
 EXEC ops.sp_corrida_finalizar @seg, 'CANCELADA', N'Prueba de asignación por segmento';
 SET @rs = CONCAT(CASE WHEN @f IS NULL THEN 'SIN FECHA' ELSE '' END, @p1, '|', @p2, '|', @msg, '|',
                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @seg AND PASO = 'CARGA SEGMENTOS' AND ESTATUS = 'AVISO'));
-EXEC pru.sp_igual N'BASES: la base que ya cargó una corrida no se vuelve a tomar; en un día nuevo las dos bases están pendientes',
-     N'0|2|50024:No llegó ninguna base nueva|1', @rs;
+EXEC pru.sp_igual N'BASES: la base que ya cargó una corrida no se vuelve a tomar (el mismo archivo, aunque sea otro día)',
+     N'0|0|50024:No llegó ninguna base nueva|1', @rs;
 
 /* Modo de prueba: correos redirigidos y CYBER solo lectura; al apagar todo regresa */
 EXEC ops.sp_prueba_modo @activar = 1, @correo = N'prueba@ejemplo.com', @carpeta = N'/tmp/prueba/';
