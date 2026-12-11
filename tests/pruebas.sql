@@ -2022,6 +2022,7 @@ DECLARE @rs NVARCHAR(4000), @err INT, @msg NVARCHAR(4000), @c INT, @f DATE, @n I
 /* Carpetas de prueba (la prueba de la semilla deja la configuración de fábrica en lo no editado) */
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig/', PATRON_NOMBRE = REPLACE(PATRON_NOMBRE, '.csv', '%'), CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ASIG';
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/act_ok/', CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ACT';
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');   -- ver Preparación
 
 /* Pagos repetidos en el archivo (20000004, 500, dos veces): aviso */
 SET @rs = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE PASO = 'ACT PAGOS REPETIDOS' AND ESTATUS = 'AVISO' AND REGISTROS = 1 AND MENSAJE NOT LIKE N'%20000004%'), '|',
@@ -2510,7 +2511,7 @@ GO
 DECLARE @rc NVARCHAR(400) = (SELECT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
         @ia INT = (SELECT ID_ARCHIVO FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
         @arch NVARCHAR(400) = N'/datos/asig_atrasada/BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC.csv',
-        @k NVARCHAR(100), @mn INT, @e1 INT = 0, @e2 INT = 0, @c2 INT, @c3 INT, @rv NVARCHAR(1000), @nl INT, @nl0 INT;
+        @k NVARCHAR(100), @mn INT, @e1 INT = 0, @e2 INT = 0, @c2 INT, @c3 INT, @rv NVARCHAR(1000) = N'', @nl INT, @nl0 INT;
 SET @k = CONCAT(N'BANBAJ_ARCH_', @ia);
 EXEC ops.sp_archivo_minutos N'/datos/asig_atrasada/', N'BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC.csv', @mn OUTPUT;
 EXEC sp_set_session_context N'BANBAJ_FORZAR', N'1';
@@ -2521,26 +2522,33 @@ BEGIN
     BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09'; END TRY BEGIN CATCH SET @e1 = ERROR_NUMBER(); END CATCH;
     UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ARCHIVO_MIN_ESTABLE';
 END;
-UPDATE cfg.PARAMETRO SET VALOR = '1000' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_MIN_PCT_BASE_ANTERIOR';   -- pide 10 veces la base anterior
+/* Primero una corrida OK con esta base (será "la anterior" del segmento); cuadra sus conteos */
+BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09', @id_corrida = @c3 OUTPUT; END TRY BEGIN CATCH SET @rv = ERROR_MESSAGE(); END CATCH;
+/* La misma base pidiendo 10 veces la anterior: se detiene */
+UPDATE cfg.PARAMETRO SET VALOR = '1000' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_MIN_PCT_BASE_ANTERIOR';
 BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09'; END TRY BEGIN CATCH SET @e2 = ERROR_NUMBER(); END CATCH;
 SET @c2 = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'ASIG');
-/* Si es correcta, se acepta para esa sesión; la corrida cuadra sus conteos */
+/* Aceptada para esa sesión: ya no se detiene (se revisa en la bitácora que no haya error de volumen) */
 EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';
-BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09', @id_corrida = @c3 OUTPUT; END TRY BEGIN CATCH SET @rv = ERROR_MESSAGE(); END CATCH;
+DECLARE @c4 INT, @e4 INT = 0;
+BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09', @id_corrida = @c4 OUTPUT; END TRY BEGIN CATCH SET @e4 = ERROR_NUMBER(); END CATCH;
 EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', NULL;
 EXEC sp_set_session_context N'BANBAJ_FORZAR', NULL;
 EXEC sp_set_session_context @k, NULL;
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_MIN_PCT_BASE_ANTERIOR';
 SET @rv = CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' WHEN @e1 = 50026 THEN 'COPIANDOSE' ELSE CONCAT('?', @e1) END, '|', @e2, '|',
                  (SELECT CONCAT(c.ESTATUS, ':', a.ESTATUS) FROM ops.CORRIDA c JOIN ops.ARCHIVO_CARGADO a ON a.ID_CORRIDA = c.ID_CORRIDA AND a.ID_ARCHIVO = @ia WHERE c.ID_CORRIDA = @c2), '|',
-                 ISNULL((SELECT CONCAT(ESTATUS, ':', REGISTROS) FROM ops.BITACORA WHERE ID_CORRIDA = @c3 AND PASO = 'CUADRE CORRIDA'), @rv));
-SET @rv = REPLACE(@rv, CONCAT(':', (SELECT COUNT(*) FROM dat.DAT_486)), ':DAT');
+                 ISNULL((SELECT CONCAT(ESTATUS, ':', REGISTROS) FROM ops.BITACORA WHERE ID_CORRIDA = @c3 AND PASO = 'CUADRE CORRIDA'), @rv), '|',
+                 CASE WHEN @e4 = 0 AND NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @c4 AND ESTATUS = 'ERROR' AND MENSAJE LIKE N'%ASIG_MIN_PCT_BASE_ANTERIOR%')
+                      THEN 'ACEPTADA' ELSE CONCAT('?', @e4) END);
+SET @rv = REPLACE(@rv, CONCAT(':', (SELECT REGISTROS FROM ops.BITACORA WHERE ID_CORRIDA = @c3 AND PASO = 'CUADRE CORRIDA'), '|'), ':DAT|');
+BEGIN TRY EXEC ops.sp_revertir_corrida @c4, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
 BEGIN TRY EXEC ops.sp_revertir_corrida @c3, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
 /* Recuento de renglones en disco: encabezado + 2 cuentas; un archivo que no existe no se puede leer */
 EXEC ops.sp_archivo_contar_lineas @arch, @nl OUTPUT;
 EXEC ops.sp_archivo_contar_lineas N'/datos/no_existe.txt', @nl0 OUTPUT;
 SET @rv = CONCAT(@rv, '|', @nl, '|', ISNULL(CAST(@nl0 AS VARCHAR(10)), 'NULL'));
-SET @rc = CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' ELSE 'COPIANDOSE' END, '|50027|ERROR:ERROR|OK:DAT|3|NULL');   -- EXEC no acepta expresiones
+SET @rc = CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' ELSE 'COPIANDOSE' END, '|50027|ERROR:ERROR|OK:DAT|ACEPTADA|3|NULL');   -- EXEC no acepta expresiones
 EXEC pru.sp_igual N'CONTROLES: archivo copiándose se detiene; base con muy pocas cuentas se detiene; aceptada cuadra sus conteos; recuento en disco',
      @rc, @rv;
 GO
