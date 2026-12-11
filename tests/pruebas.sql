@@ -2442,6 +2442,10 @@ GO
 DECLARE @ruta_con NVARCHAR(400) = (SELECT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
         @act10 INT, @ra NVARCHAR(2000), @lat INT, @rl NVARCHAR(1000), @pend NVARCHAR(400);
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig_atrasada/' WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO';
+/* Sin Ole Automation (Linux) escribir archivos falla y bloquearía el job: aquí no se escriben (el bloqueo se prueba aparte) */
+DECLARE @p_ret NVARCHAR(100) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RETIRO_AUTOMATICO'),
+        @p_exp NVARCHAR(100) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'EXPORTAR_AUTOMATICO');
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('RETIRO_AUTOMATICO', 'EXPORTAR_AUTOMATICO');
 EXEC ops.sp_corrida_iniciar '486', 'ACT', '2026-12-10', NULL, @act10 OUTPUT;
 EXEC ops.sp_corrida_finalizar @act10, 'OK', N'Prueba: actualización del 10/12';
 CREATE TABLE #bases (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512), FECHA_BASE DATE, FECHA_CARPETA DATE);
@@ -2462,6 +2466,8 @@ EXEC ops.sp_paso_asignacion @fecha = '2026-12-10', @resultado = @ra OUTPUT;
 SET @rl = CONCAT(@rl, '|', @ra);
 BEGIN TRY EXEC ops.sp_revertir_corrida @lat, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
 UPDATE cfg.ARCHIVO SET RUTA = @ruta_con WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO';
+UPDATE cfg.PARAMETRO SET VALOR = @p_ret WHERE CLIENTE = '486' AND CLAVE = 'RETIRO_AUTOMATICO';
+UPDATE cfg.PARAMETRO SET VALOR = @p_exp WHERE CLIENTE = '486' AND CLAVE = 'EXPORTAR_AUTOMATICO';
 EXEC pru.sp_igual N'PASO ASIGNACION: base atrasada con la fecha de su nombre, sola, sin tocar los campos de la actualización, con hallazgo y una sola vez',
      N'MAESTRA_CONSUMO:2026-12-09|OK|2026-12-09:OK:JOB|MAESTRA_CONSUMO:CARGADO|1|1|SIN BASES NUEVAS', @rl;
 GO
@@ -2472,7 +2478,7 @@ GO
    --------------------------------------------------------------------- */
 /* Bloqueo: un paso que falla bloquea; los pasos 1 a 4 no hacen nada hasta liberar; el 5 (correos) sigue */
 DECLARE @cb INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA), @b1 NVARCHAR(400), @b3 NVARCHAR(2000), @b4 NVARCHAR(400), @b5 NVARCHAR(400),
-        @bl NVARCHAR(400) = N'', @bd BIGINT, @bq BIT, @bq2 BIT, @br NVARCHAR(1000), @nb0 INT;
+        @bl NVARCHAR(400) = N'', @bd BIGINT, @bq BIT, @bq2 BIT, @br NVARCHAR(1000), @nb0 INT, @bd0 BIGINT = (SELECT MAX(ID) FROM ops.BITACORA);
 UPDATE ops.JOB_BLOQUEO SET ACTIVO = 0 WHERE ACTIVO = 1;
 SET @nb0 = (SELECT COUNT(*) FROM ops.JOB_BLOQUEO);
 EXEC ops.sp_job_bloquear 'ASIGNACION', @cb, N'Prueba: asignación con error';
@@ -2489,7 +2495,7 @@ SET @br = CONCAT(CASE WHEN @b1 LIKE N'BLOQUEADO desde % (paso ASIGNACION, corrid
                  CASE WHEN @b5 LIKE N'BLOQUEADO%' THEN @b5 ELSE 'CORREOS' END, '|', @bl, '|',
                  (SELECT COUNT(*) FROM ops.JOB_BLOQUEO) - @nb0, '|',
                  (SELECT CONCAT(ACTIVO, ':', CASE WHEN LIBERADO_POR = ORIGINAL_LOGIN() THEN 'USR' ELSE LIBERADO_POR END, ':', MOTIVO_LIBERA) FROM ops.JOB_BLOQUEO WHERE ID = (SELECT MAX(ID) FROM ops.JOB_BLOQUEO)), '|',
-                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @cb AND PASO IN ('JOB BLOQUEADO', 'JOB LIBERADO')), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID > @bd0 AND ID_CORRIDA = @cb AND PASO IN ('JOB BLOQUEADO', 'JOB LIBERADO')), '|',
                  SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @cb AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%bloqueado%')), '|',
                  CASE WHEN @b3 LIKE N'BLOQUEADO%' THEN @b3 ELSE 'LIBRE' END);
 EXEC pru.sp_igual N'BLOQUEO: un paso con error bloquea el job; los pasos 1 a 4 esperan, correos sigue; se libera con motivo y queda quién',

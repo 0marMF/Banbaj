@@ -556,11 +556,7 @@ BEGIN
         IF @id IS NOT NULL
         BEGIN
             EXEC ops.sp_job_revisar @desde, 'ASIGNACION', @bloq OUTPUT;
-            IF @bloq = 1
-            BEGIN
-                SET @r += N' · CON ERROR: ' + ops.fn_job_bloqueo();
-                SET @id = NULL;                 -- no sigue con otras bases
-            END;
+            IF @bloq = 1 SET @r += N' · CON ERROR: ' + ops.fn_job_bloqueo();
         END;
         /* Limpia la sesión: lo elegido solo vale para esta corrida */
         EXEC sp_set_session_context N'BANBAJ_FORZAR', NULL;
@@ -587,7 +583,7 @@ BEGIN
             END CATCH;
         END;
         DROP TABLE #elegidas;
-        IF @id IS NULL BREAK;            -- con error no se sigue con las demás: el job queda bloqueado hasta que se revise (ops.sp_liberar_job)
+        IF @id IS NULL OR ops.fn_job_bloqueo() IS NOT NULL BREAK;   -- con error no se sigue con las demás: el job queda bloqueado hasta que se revise (ops.sp_liberar_job)
     END;
     SET @resultado = CASE WHEN @r = N'' THEN N'SIN BASES NUEVAS' ELSE LEFT(@r, 2000) END;
     SELECT N'3 ASIGNACION' AS PASO, @resultado AS RESULTADO;
