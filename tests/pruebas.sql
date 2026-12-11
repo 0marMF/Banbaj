@@ -51,7 +51,7 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486'
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE IN ('ARRIBO_AUTOMATICO', 'RETIRO_CYBER_AUTOMATICO');
 /* Controles de dic-2026: los archivos de prueba se acaban de generar (siempre "se están copiando") y el escenario usa bases
    de distintos tamaños; el archivo a medio copiar y el volumen contra la base anterior se prueban aparte (bloque CONTROLES) */
-UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR', 'ACT_SALDO_VAR_MAX_PCT', 'ACT_SALTOS_MAX_PCT');
 /* Validación de datos de la entrada: el escenario trae a propósito un saldo 'abc' y un correo sin arroba para probar
    el rechazo por renglón. Esas reglas se toleran aquí; la detención se prueba aparte. El riesgo repetido o vacío
    no tiene tolerancia: detiene la asignación (bloque LLAVE). */
@@ -2022,7 +2022,7 @@ DECLARE @rs NVARCHAR(4000), @err INT, @msg NVARCHAR(4000), @c INT, @f DATE, @n I
 /* Carpetas de prueba (la prueba de la semilla deja la configuración de fábrica en lo no editado) */
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig/', PATRON_NOMBRE = REPLACE(PATRON_NOMBRE, '.csv', '%'), CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ASIG';
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/act_ok/', CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ACT';
-UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');   -- ver Preparación
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR', 'ACT_SALDO_VAR_MAX_PCT', 'ACT_SALTOS_MAX_PCT');   -- ver Preparación
 
 /* Pagos repetidos en el archivo (20000004, 500, dos veces): aviso */
 SET @rs = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE PASO = 'ACT PAGOS REPETIDOS' AND ESTATUS = 'AVISO' AND REGISTROS = 1 AND MENSAJE NOT LIKE N'%20000004%'), '|',
@@ -2624,6 +2624,104 @@ SET @rh = CONCAT((SELECT STRING_AGG(CONCAT(ANTES, '>', DESPUES, ':', OPERACION),
 SET @pv = CONCAT(@pv, N'>7:CAMBIO,7>', @pv, N':CAMBIO|1|UPDATE:1:SDO_ACT:RIESGO:USR:JSON');
 EXEC pru.sp_igual N'HISTORIAL: cambios de parámetros con valor anterior y nuevo; cambios directos al DAT con quién, columnas y cómo estaban',
      @pv, @rh;
+GO
+
+/* ---------------------------------------------------------------------
+   CONTROLES 2 (dic-2026): saldos fuera de rango, conciliación DAT contra CYBER, cierre del día, retención y restauración
+   --------------------------------------------------------------------- */
+/* Saldos fuera de rango: decimales corridos detienen; aceptado se anota; una cuenta que se multiplica solo avisa */
+DECLARE @ca INT, @k INT = 1, @e1 INT = 0, @e2 INT = 0, @r NVARCHAR(2000);
+EXEC ops.sp_corrida_iniciar '486', 'ACT', '2031-02-03', NULL, @ca OUTPUT;
+EXEC ops.sp_corrida_finalizar @ca, 'OK', N'Prueba: saldos fuera de rango';
+UPDATE cfg.PARAMETRO SET VALOR = '30' WHERE CLIENTE = '486' AND CLAVE = 'ACT_SALDO_VAR_MAX_PCT';
+UPDATE cfg.PARAMETRO SET VALOR = '5' WHERE CLIENTE = '486' AND CLAVE = 'ACT_SALTOS_MAX_PCT';
+WHILE @k <= 20
+BEGIN
+    INSERT INTO stg.SALDOS_486 (ID_CORRIDA, ORIGEN, SEGMENTO2, CUENTA, CUENTA2, SDO_ACT, ANT_SDO_ACT)
+    VALUES (@ca, 'PRUEBA', 'PRUEBA', CONCAT('R', @k), CONCAT('486-R', @k), 100000.00, 1000.00);     -- x100: decimales corridos
+    SET @k += 1;
+END;
+BEGIN TRY EXEC ops.sp_act_validar_saldos @ca; END TRY BEGIN CATCH SET @e1 = ERROR_NUMBER(); END CATCH;
+EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', N'1';
+BEGIN TRY EXEC ops.sp_act_validar_saldos @ca; END TRY BEGIN CATCH SET @e2 = ERROR_NUMBER(); END CATCH;
+EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', NULL;
+UPDATE stg.SALDOS_486 SET SDO_ACT = 1000.00 WHERE ID_CORRIDA = @ca;
+UPDATE stg.SALDOS_486 SET ANT_SDO_ACT = 100.00 WHERE ID_CORRIDA = @ca AND CUENTA = 'R1';           -- una sola cuenta x10
+EXEC ops.sp_act_validar_saldos @ca;
+SET @r = CONCAT(@e1, '|', @e2, '|',
+                (SELECT STRING_AGG(ESTATUS, ',') WITHIN GROUP (ORDER BY ID) FROM ops.BITACORA WHERE ID_CORRIDA = @ca AND PASO = 'ACT RANGO SALDOS'), '|',
+                SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @ca AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%fuera de rango%')), '|',
+                CASE WHEN (SELECT TOP (1) MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = @ca AND PASO = 'ACT RANGO SALDOS' AND ESTATUS = 'ERROR') LIKE N'%PRUEBA cambia 9900.00%' THEN 'MSG' ELSE 'SIN MSG' END);
+DELETE FROM stg.SALDOS_486 WHERE ID_CORRIDA = @ca;
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ACT_SALDO_VAR_MAX_PCT', 'ACT_SALTOS_MAX_PCT');
+EXEC pru.sp_igual N'RANGO SALDOS: decimales corridos detienen la actualización con hallazgo; aceptado queda anotado; una cuenta que se multiplica solo avisa',
+     N'50028|0|ERROR,AVISO,AVISO|1|MSG', @r;
+GO
+
+/* Conciliación DAT contra CYBER (con lo que ya está en stg.CYBER_DELQMST_ACT) */
+DECLARE @falta NVARCHAR(28) = (SELECT TOP (1) CUENTA2 FROM dat.DAT_486 d WHERE CUENTA2 IS NOT NULL
+                                 AND NOT EXISTS (SELECT 1 FROM ops.ARRIBO_PENDIENTE p WHERE p.CUENTA = d.CUENTA2) ORDER BY CUENTA2),
+        @r1 NVARCHAR(400), @r2 NVARCHAR(400), @rc NVARCHAR(2000), @c INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA);
+TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA) SELECT CUENTA2 FROM dat.DAT_486 WHERE CUENTA2 IS NOT NULL AND CUENTA2 <> @falta;
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA) VALUES (N'486-999999');
+EXEC ops.sp_conciliar_cyber @fecha = '2031-02-03', @sin_bajar = 1, @resultado = @r1 OUTPUT;
+SET @rc = CONCAT(CASE WHEN @r1 LIKE N'DIFERENCIAS: 1 activas en CYBER que no están en el DAT · 1 del DAT que no están activas en CYBER%' THEN 'DIF' ELSE @r1 END, '|',
+                 (SELECT STRING_AGG(CONCAT(TIPO, ':', CASE WHEN CUENTA2 = @falta THEN 'FALTA' ELSE CUENTA2 END, ':', MOTIVO), ',') WITHIN GROUP (ORDER BY TIPO)
+                  FROM ops.CONCILIACION WHERE FECHA = '2031-02-03' AND TIPO <> 'PENDIENTE'), '|',
+                 (SELECT CONCAT(SOLO_CYBER, ':', SOLO_DAT) FROM ops.CONCILIACION_RESUMEN WHERE FECHA = '2031-02-03'), '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @c AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Conciliaci%')));
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA) VALUES (@falta);
+DELETE FROM stg.CYBER_DELQMST_ACT WHERE CUENTA = N'486-999999';
+EXEC ops.sp_conciliar_cyber @fecha = '2031-02-03', @sin_bajar = 1, @resultado = @r2 OUTPUT;
+SET @rc = CONCAT(@rc, '|', CASE WHEN @r2 LIKE N'CONCILIADO: DAT % · CYBER %' THEN 'CONCILIADO' ELSE @r2 END);
+DELETE FROM ops.CONCILIACION WHERE FECHA = '2031-02-03';
+DELETE FROM ops.CONCILIACION_RESUMEN WHERE FECHA = '2031-02-03';
+TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
+EXEC pru.sp_igual N'CONCILIACION: cuentas activas en CYBER que no están en el DAT y al revés, con hallazgo; sin diferencias queda conciliado',
+     N'DIF|SOLO_CYBER:486-999999:No está en Banbaj,SOLO_DAT:FALTA:No está activa en CYBER|1:1|1|CONCILIADO', @rc;
+GO
+
+/* Cierre del día: un correo con corridas, pendientes, bloqueos, lo hecho a mano, errores y controles; una vez al día */
+DECLARE @hoy DATE = CAST(GETDATE() AS DATE), @x1 NVARCHAR(400), @x2 NVARCHAR(400), @x3 NVARCHAR(400), @x4 NVARCHAR(400), @rx NVARCHAR(2000), @n0 INT;
+DELETE FROM ops.CIERRE_DIARIO WHERE FECHA = @hoy;
+SET @n0 = (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'CIERRE_DIARIO_486');
+EXEC ops.sp_paso_cierre @fecha = @hoy, @hora = '08:00', @resultado = @x1 OUTPUT;
+EXEC ops.sp_cierre_diario @fecha = @hoy, @resultado = @x2 OUTPUT;
+EXEC ops.sp_cierre_diario @fecha = @hoy, @resultado = @x3 OUTPUT;
+EXEC ops.sp_paso_cierre @fecha = @hoy, @hora = '21:45', @resultado = @x4 OUTPUT;
+SET @rx = CONCAT(@x1, '|', CASE WHEN @x2 LIKE N'CIERRE ENVIADO: % corridas · % errores · % con pendientes · %' THEN 'ENVIADO' ELSE @x2 END, '|', @x3, '|', @x4, '|',
+                 (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'CIERRE_DIARIO_486') - @n0, '|',
+                 (SELECT TOP (1) CONCAT(CASE WHEN ASUNTO LIKE N'Banbaj 486: cierre del día __/__/____' THEN 'ASUNTO' ELSE ASUNTO END, ':',
+                                        CASE WHEN CUERPO LIKE N'%Qué llegó y qué corrió%<table%Controles%Conciliación DAT contra CYBER%' THEN 'CUERPO' ELSE 'SIN CUERPO' END)
+                  FROM mail.ENVIO WHERE PLANTILLA = 'CIERRE_DIARIO_486' ORDER BY ID DESC), '|',
+                 (SELECT COUNT(*) FROM ops.CIERRE_DIARIO WHERE FECHA = @hoy));
+EXEC pru.sp_igual N'CIERRE: el paso 6 espera la hora, el correo de cierre sale una vez con corridas, controles y conciliación',
+     N'CIERRE A LAS 21:30|ENVIADO|CIERRE YA ENVIADO|CIERRE YA ENVIADO|1|ASUNTO:CUERPO|1', @rx;
+GO
+
+/* Retención y prueba de restauración */
+DECLARE @c1 INT = (SELECT MIN(ID_CORRIDA) FROM ops.CORRIDA), @ini DATETIME2(0), @f INT, @rm NVARCHAR(2000), @m0 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.MANTENIMIENTO);
+SET @ini = (SELECT INICIO FROM ops.CORRIDA WHERE ID_CORRIDA = @c1);
+UPDATE ops.CORRIDA SET INICIO = '2024-01-02' WHERE ID_CORRIDA = @c1;                              -- corrida vieja (sin respaldo vigente)
+INSERT INTO ops.SALIDA_LINEA (ID_CORRIDA, ARCHIVO, NUM, LINEA) VALUES (@c1, 'PRUEBA_RET', 1, N'línea vieja');
+EXEC ops.sp_log @c1, 'PRUEBA RETENCION', 'OK', NULL, N'Prueba: bitácora vieja';
+EXEC ops.sp_retencion @confirmar = 0;
+SET @rm = CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c1 AND ARCHIVO = 'PRUEBA_RET'), '|');
+EXEC ops.sp_retencion @confirmar = 1;
+SET @rm = CONCAT(@rm, (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c1), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c1), '|',
+                 (SELECT COUNT(*) FROM ops.CORRIDA WHERE ID_CORRIDA = @c1), '|',
+                 (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE ID > @m0 AND RESULTADO = 'BORRADO' AND REVISION = N'Retención: ops.SALIDA_LINEA'));
+UPDATE ops.CORRIDA SET INICIO = @ini WHERE ID_CORRIDA = @c1;
+EXEC ops.sp_probar_restauracion @fallas = @f OUTPUT;
+SET @rm = CONCAT(@rm, '|', (SELECT STRING_AGG(CONCAT(REVISION, ':', RESULTADO), ',') WITHIN GROUP (ORDER BY ID)
+                            FROM ops.MANTENIMIENTO WHERE ID > @m0 AND REVISION NOT LIKE N'Retención%'), '|', @f);
+EXEC ops.sp_mantenimiento @confirmar = 0;
+SET @rm = CONCAT(@rm, '|', (SELECT TOP (1) CONCAT(ESTATUS, ':', REGISTROS) FROM ops.BITACORA WHERE PASO = 'MANTENIMIENTO' ORDER BY ID DESC), '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Mantenimiento con fallas%')));
+EXEC pru.sp_igual N'MANTENIMIENTO: retención borra lo viejo sin tocar las corridas; el respaldo del DAT se restaura en una copia; sin respaldo de la base avisa',
+     N'1|0|0|1|1|Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:FALLA|1|AVISO:1|1', @rm;
 GO
 
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */

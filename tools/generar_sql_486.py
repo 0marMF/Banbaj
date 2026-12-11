@@ -665,6 +665,16 @@ PARAMETROS = [
     ("ARCHIVO_MIN_ESTABLE", "10", "Minutos sin cambios que debe tener un archivo de entrada para leerlo (evita tomar una base que todavía se está copiando). El job lo deja para la siguiente vuelta; a mano se detiene. 0 = no se revisa"),
     ("ASIG_MIN_PCT_BASE_ANTERIOR", "50", "Porcentaje mínimo de cuentas que debe traer una base maestra contra la base anterior del mismo segmento; si trae menos, la asignación se detiene (archivo incompleto o equivocado). 0 = no se revisa"),
     ("CYBER_VERIFICAR", "1", "1 = después de ejecutar en CYBER los scripts de la actualización y del retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo que se mandó; si algo no quedó, avisa para correr el script a mano"),
+    ("ACT_SALDO_VAR_MAX_PCT", "30", "En la actualización, cambio máximo (%) del saldo total de un segmento contra lo que tenía el DAT; si lo supera, la actualización se detiene antes de tocar el DAT (archivo con decimales corridos o equivocado). 0 = no se revisa"),
+    ("ACT_SALTO_FACTOR", "10", "Una cuenta 'se multiplica' si su saldo nuevo es este número de veces el que tenía (o más) y tenía al menos 100"),
+    ("ACT_SALTOS_MAX_PCT", "5", "Porcentaje máximo de cuentas de un segmento que pueden multiplicar su saldo (ACT_SALTO_FACTOR) en una actualización; si se supera, se detiene. Si son menos, solo avisa en la bitácora. 0 = no se revisa"),
+    ("ACT_SALDO_MIN_CUENTAS", "20", "Mínimo de cuentas de un segmento en el archivo de saldos para revisar el rango (con menos no se revisa)"),
+    ("CIERRE_DIARIO", "1", "1 = el paso 6 del job manda el correo de cierre del día (CIERRE_DIARIO_486) con la conciliación DAT contra CYBER"),
+    ("CIERRE_DIARIO_HORA", "21:30", "A partir de esta hora el job manda el cierre del día (una vez por día; el job corre hasta las 22:00)"),
+    ("RETENCION_SALIDAS_DIAS", "90", "Días que se guardan las líneas de salida (ops.SALIDA_LINEA), los scripts de CYBER y la conciliación; los archivos ya quedaron en disco. Mínimo 30"),
+    ("RETENCION_BITACORA_DIAS", "365", "Días que se guardan la bitácora y los rechazos de cada corrida. Mínimo 30"),
+    ("RETENCION_CORREOS_DIAS", "180", "Días que se guarda el cuerpo de los correos enviados (mail.ENVIO); después queda el renglón sin cuerpo. Mínimo 30"),
+    ("RESPALDO_BD_MAX_DIAS", "7", "Días máximos sin respaldo completo de la base (msdb) antes de que la prueba de restauración marque FALLA"),
     ("ASIG_CAMPOS_PROTEGIDOS_ATRASADA", "SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG", "En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización"),
     ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),
     ("ARRIBO_RECORDATORIO_MAX", "8", "Máximo de recordatorios para subir los saldos por asignación"),
@@ -991,6 +1001,12 @@ PLANTILLAS = [
      "Banbaj detuvo la corrida antes de tocar el DAT: la información que llegó no pasó la validación.",
      "<p>{{RESUMEN}}</p>{{HTML_LAYOUT}}{{HTML_NUEVOS}}{{HTML_DATOS}}<p><b>Qué hacer:</b></p><ol>{{HTML_PASOS}}</ol>"
      "<p>{{PROCESO}} · corrida {{ID_CORRIDA}} del {{FECHA_PROCESO}}</p>", "High"),
+    # Cierre del día: resumen al equipo de asignaciones (ops.sp_cierre_diario, paso 6 del job)
+    ("CIERRE_DIARIO_486", "ASIGNACIONES_486", "Banbaj 486: cierre del día {{DIA}}",
+     "Resumen del día del cliente 486.",
+     "<p><b>{{RESUMEN}}</b></p><h3>Qué llegó y qué corrió</h3>{{HTML_CORRIDAS}}{{HTML_SIN_CORRIDAS}}<h3>Pendientes</h3>{{HTML_PENDIENTES}}"
+     "<h3>Bloqueos del job</h3>{{HTML_BLOQUEOS}}<h3>Lo que se corrió a mano</h3>{{HTML_MANUAL}}<h3>Errores y avisos</h3>{{HTML_ERRORES}}"
+     "<h3>Controles</h3>{{HTML_CONTROLES}}", "Normal"),
     ("MAESTRA_NUMEROS_EXCEL_486", "ASIGNACIONES_486", "Asignación 486 detenida: base maestra con números cortados por Excel {{FECHA}}",
      "La base maestra se guardó como CSV con cuentas en notación científica (ej. 1.23457E+15). Formatea esas columnas como Texto en Excel, vuelve a guardar el CSV y corre de nuevo.",
      "<p>Registros: {{REGISTROS}}</p>", "High"),
@@ -1006,7 +1022,8 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
            'ARCHIVOS_LISTOS_486': 'Archivos listos para arribar',
            'RECORDATORIO_SALDOS_486': 'Recordatorio: subir los saldos',
            'VALIDACION_ENTRADA_486': 'Validación de la entrada',
-           'MAESTRA_NUMEROS_EXCEL_486': 'Base maestra con números cortados'}
+           'MAESTRA_NUMEROS_EXCEL_486': 'Base maestra con números cortados',
+           'CIERRE_DIARIO_486': 'Cierre del día'}
 # Parámetros que escribe el proceso, no la semilla: cuándo se pasó a la llave por riesgo (no se revierte antes de esa corrida)
 # y si ya se limpió la migración o las pruebas de entorno (sql/80 y sql/85 ya no vuelven a crear nada)
 PARAMETROS_ESTADO = ["LLAVE_RIESGO_MIGRADA", "MIGRACION_LIMPIA", "PRUEBAS_LIMPIAS"]

@@ -2,9 +2,9 @@
    Banbaj · Instalación 2 de 3 · Jobs de SQL Server Agent (una vez)
    ---------------------------------------------------------------------
    "Banbaj 486 diario": cada 30 minutos, de lunes a viernes, de 07:00 a 22:00,
-   en la base indicada. Cinco pasos. Si la actualización, la asignación o el
+   en la base indicada. Seis pasos. Si la actualización, la asignación o el
    arribo fallan (o los gescar no salen bien), el job se BLOQUEA: no sigue con
-   los demás pasos (salvo el 5, revisar correos) y en las vueltas siguientes
+   los demás pasos (salvo el 5, revisar correos, y el 6, cierre) y en las vueltas siguientes
    tampoco, hasta que alguien revise y lo libere:
        EXEC ops.sp_job_estado;
        EXEC ops.sp_liberar_job @motivo = N'qué se revisó y corrigió';
@@ -14,6 +14,8 @@
      3 Asignación      ops.sp_paso_asignacion (bases nuevas, atrasadas o segunda del día)
      4 Arribo          ops.sp_paso_arribo
      5 Correos         ops.sp_paso_correos (avisa si hay correos sin enviar)
+     6 Cierre          ops.sp_paso_cierre (desde CIERRE_DIARIO_HORA, correo de cierre del día
+                       con la conciliación DAT contra CYBER; una vez al día)
    Ningún paso repite lo que ya quedó hecho. Se puede correr un solo paso con
    "Start Job at Step..." o llamando su procedimiento.
    Lo que corre el job queda en la bitácora con ORIGEN = JOB.
@@ -31,7 +33,7 @@ BEGIN
 END;
 
 EXEC msdb.dbo.sp_add_job @job_name = @job, @enabled = @encendido,
-     @description = N'Actualización, cuadre, asignación, arribo y revisión de correos del cliente 486 (un paso cada uno)', @job_id = @id OUTPUT;
+     @description = N'Actualización, cuadre, asignación, arribo, revisión de correos y cierre del día del cliente 486 (un paso cada uno)', @job_id = @id OUTPUT;
 
 /* Cada paso marca la sesión como JOB (bitácora). Si el job está bloqueado el paso no hace nada y sigue.
    Si el resultado trae error, el paso falla (se ve en el historial) y salta al paso 5. */
@@ -42,7 +44,8 @@ DECLARE @c1 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_actualizacion @resultado =
         @c2 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_cuadre @resultado = @r OUTPUT;' + @post,
         @c3 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_asignacion @resultado = @r OUTPUT;' + @post,
         @c4 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_arribo @resultado = @r OUTPUT;' + @post,
-        @c5 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_correos @resultado = @r OUTPUT;';
+        @c5 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_correos @resultado = @r OUTPUT;',
+        @c6 NVARCHAR(MAX) = @pre + N'EXEC ops.sp_paso_cierre @resultado = @r OUTPUT;' + @post;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 1, @step_name = N'1 Actualizacion', @subsystem = N'TSQL', @database_name = @base,
      @command = @c1, @on_success_action = 3, @on_fail_action = 4, @on_fail_step_id = 5;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 2, @step_name = N'2 Cuadre de pagos', @subsystem = N'TSQL', @database_name = @base,
@@ -52,14 +55,16 @@ EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 3, @step_name = N'3 Asign
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 4, @step_name = N'4 Arribo', @subsystem = N'TSQL', @database_name = @base,
      @command = @c4, @on_success_action = 3, @on_fail_action = 4, @on_fail_step_id = 5;
 EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 5, @step_name = N'5 Correos', @subsystem = N'TSQL', @database_name = @base,
-     @command = @c5, @on_success_action = 1, @on_fail_action = 2;
+     @command = @c5, @on_success_action = 3, @on_fail_action = 3;
+EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_id = 6, @step_name = N'6 Cierre', @subsystem = N'TSQL', @database_name = @base,
+     @command = @c6, @on_success_action = 1, @on_fail_action = 2;
 EXEC msdb.dbo.sp_update_job @job_id = @id, @start_step_id = 1;
 EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Cada 30 min, L-V 07:00-22:00', @enabled = 1,
      @freq_type = 8, @freq_interval = 62, @freq_recurrence_factor = 1,     -- semanal; 62 = lunes a viernes
      @freq_subday_type = 4, @freq_subday_interval = 30,                     -- cada 30 minutos
      @active_start_time = 70000, @active_end_time = 220000;
 EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
-PRINT CONCAT(N'Job "', @job, N'" con 5 pasos (', CASE WHEN @encendido = 1 THEN N'encendido' ELSE N'apagado, como estaba' END, N').');
+PRINT CONCAT(N'Job "', @job, N'" con 6 pasos (', CASE WHEN @encendido = 1 THEN N'encendido' ELSE N'apagado, como estaba' END, N').');
 GO
 
 /* "Banbaj 486 ladas": el día 1 de cada mes a las 06:00 copia de CYBER la tabla de ladas válidas
@@ -76,6 +81,25 @@ EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_name = N'sp_phnval_actualizar'
      @database_name = @base, @command = N'EXEC ops.sp_phnval_actualizar;', @retry_attempts = 2, @retry_interval = 60;   -- dos reintentos, una hora entre cada uno
 EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Día 1 de cada mes, 06:00', @enabled = 1,
      @freq_type = 16, @freq_interval = 1, @freq_recurrence_factor = 1,     -- mensual, día 1
+     @active_start_time = 60000;
+EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
+GO
+
+/* "Banbaj 486 mantenimiento": los domingos a las 06:00 depura lo viejo (ops.sp_retencion: salidas y scripts de más de
+   RETENCION_SALIDAS_DIAS, bitácora de más de RETENCION_BITACORA_DIAS, cuerpo de correos de más de RETENCION_CORREOS_DIAS)
+   y prueba que el último respaldo del DAT se pueda restaurar y que la base tenga respaldo completo reciente
+   (ops.sp_probar_restauracion). Si algo falla llega HALLAZGO_486. Historial: ops.MANTENIMIENTO. */
+DECLARE @base SYSNAME = N'BNABAJ_486', @job SYSNAME = N'Banbaj 486 mantenimiento', @id UNIQUEIDENTIFIER;
+
+IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @job)
+    EXEC msdb.dbo.sp_delete_job @job_name = @job;
+
+EXEC msdb.dbo.sp_add_job @job_name = @job, @enabled = 1,
+     @description = N'Retención de datos viejos y prueba de restauración del respaldo del DAT (ops.sp_mantenimiento)', @job_id = @id OUTPUT;
+EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_name = N'sp_mantenimiento', @subsystem = N'TSQL',
+     @database_name = @base, @command = N'EXEC sp_set_session_context N''BANBAJ_ORIGEN'', N''JOB''; EXEC ops.sp_mantenimiento @confirmar = 1;';
+EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Domingos 06:00', @enabled = 1,
+     @freq_type = 8, @freq_interval = 1, @freq_recurrence_factor = 1,      -- semanal; 1 = domingo
      @active_start_time = 60000;
 EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
 GO

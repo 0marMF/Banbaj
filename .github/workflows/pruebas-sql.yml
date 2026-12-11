@@ -111,14 +111,15 @@ jobs:
           out=$(sq -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT((SELECT COUNT(*) FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'), '|',
                  (SELECT enabled FROM msdb.dbo.sysjobs WHERE name = N'Banbaj 486 diario'), '|',
                  (SELECT STRING_AGG(CONCAT(s.step_id, ':', s.on_fail_action, '>', s.on_fail_step_id), ',') WITHIN GROUP (ORDER BY s.step_id)
-                  FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'));" | tr -d '\r' | tail -1)
-          if [ "$out" = "5|0|1:4>5,2:3>0,3:4>5,4:4>5,5:2>0" ]; then echo "OK  JOB: 5 pasos, conserva si estaba apagado y con error salta a correos" | tee -a resultado.txt
-          else echo "FALLA  JOB: esperado=[5|0|1:4>5,2:3>0,3:4>5,4:4>5,5:2>0] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+                  FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'), '|',
+                 (SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name = N'Banbaj 486 mantenimiento'));" | tr -d '\r' | tail -1)
+          if [ "$out" = "6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|1" ]; then echo "OK  JOB: 6 pasos, conserva si estaba apagado, con error salta a correos y job de mantenimiento" | tee -a resultado.txt
+          else echo "FALLA  JOB: esperado=[6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|1] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
           # cada paso compila y corre (fuera de horario hábil o sin archivos solo responde)
           sq -d Banbaj -Q "EXEC sp_set_session_context N'BANBAJ_ORIGEN', N'JOB'; DECLARE @r NVARCHAR(2000);
             EXEC ops.sp_paso_actualizacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_cuadre @fecha = '2031-03-03', @resultado = @r OUTPUT;
             EXEC ops.sp_paso_asignacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_arribo @fecha = '2031-03-03', @resultado = @r OUTPUT;
-            EXEC ops.sp_paso_correos @resultado = @r OUTPUT;" | tee -a resultado.txt
+            EXEC ops.sp_paso_correos @resultado = @r OUTPUT; EXEC ops.sp_paso_cierre @fecha = '2031-03-03', @hora = '08:00', @resultado = @r OUTPUT;" | tee -a resultado.txt
 
       - name: La semilla conserva la temporada encendida
         if: always()

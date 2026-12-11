@@ -61,7 +61,7 @@ GO
      CORREO_PRUEBA_PARA  = @correo  (todos los correos solo a esa dirección)
      CYBER_SOLO_LECTURA  = 1        (ningún script se ejecuta en CYBER)
      RUTA_SALIDA         = @carpeta (los archivos y el ZIP no van a la carpeta real)
-   y apaga los jobs "Banbaj 486 diario" y "Banbaj 486 ladas".
+   y apaga los jobs "Banbaj 486 diario", "Banbaj 486 ladas" y "Banbaj 486 mantenimiento".
    @activar = 0 repone todo como estaba (y vuelve a prender los jobs que estaban prendidos).
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ops.sp_prueba_modo
@@ -91,7 +91,7 @@ BEGIN
         SELECT @cliente, k.CLAVE, k.NUEVO, N'Modo de prueba (ops.sp_prueba_modo)' FROM @claves k
         WHERE NOT EXISTS (SELECT 1 FROM cfg.PARAMETRO p WHERE p.CLIENTE = @cliente AND p.CLAVE = k.CLAVE);
         /* Jobs: se apagan y se recuerda si estaban prendidos */
-        DECLARE cj CURSOR LOCAL FAST_FORWARD FOR SELECT name, enabled FROM msdb.dbo.sysjobs WHERE name IN (N'Banbaj 486 diario', N'Banbaj 486 ladas');
+        DECLARE cj CURSOR LOCAL FAST_FORWARD FOR SELECT name, enabled FROM msdb.dbo.sysjobs WHERE name IN (N'Banbaj 486 diario', N'Banbaj 486 ladas', N'Banbaj 486 mantenimiento');
         OPEN cj; FETCH NEXT FROM cj INTO @job, @hab;
         WHILE @@FETCH_STATUS = 0
         BEGIN

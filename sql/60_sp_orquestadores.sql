@@ -186,6 +186,7 @@ BEGIN
         EXEC ops.sp_homologar_entradas @id_corrida;
         EXEC ops.sp_validar            @id_corrida, 'POST_CARGA';     -- pagos negativos (se excluyen y se avisa), pagos a T-1 (alerta)
         EXEC ops.sp_act_preparar       @id_corrida;
+        EXEC ops.sp_act_validar_saldos @id_corrida;                    -- saldos fuera de rango contra el DAT: se detiene antes de tocarlo (sql/64)
         EXEC ops.sp_validar            @id_corrida, 'RETIRO';         -- criterios de retiro -> ops.DEVOLUCION
         IF @aplicar_retiro IS NULL
             EXEC ops.sp_retiro_decidir @id_corrida, @aplicar_retiro OUTPUT;   -- tope por segmento
@@ -255,8 +256,8 @@ GO
    ---------------------------------------------------------------------
    Todos los días hábiles llega la actualización de saldos y pagos; las bases
    maestras (asignación, una por segmento) pueden llegar o no, y a veces tarde.
-   El job corre cada 30 minutos, de lunes a viernes, cinco pasos; cada paso
-   sigue al siguiente aunque falle y ninguno repite lo que ya quedó hecho:
+   El job corre cada 30 minutos, de lunes a viernes, seis pasos; ninguno
+   repite lo que ya quedó hecho:
      1. ops.sp_paso_actualizacion  si llegaron los archivos y no ha corrido hoy
      2. ops.sp_paso_cuadre         cuadre de pagos contra CYBER
      3. ops.sp_paso_asignacion     las bases que no ha cargado ninguna corrida, de
@@ -267,7 +268,11 @@ GO
      4. ops.sp_paso_arribo         arribo de las asignaciones de hoy
      5. ops.sp_paso_correos        avisa si Database Mail tiene correos fallidos
                                    (se reenvían a mano con ops.sp_reenviar_correos)
-   ops.sp_diario_486 corre los cinco en orden (a mano o con el job anterior).
+     6. ops.sp_paso_cierre         desde CIERRE_DIARIO_HORA, el correo de cierre del día
+                                   con la conciliación DAT contra CYBER (sql/64)
+   Si la actualización, la asignación o el arribo fallan, el job se bloquea
+   (sql/62): los pasos 1 a 4 esperan a que se libere; 5 y 6 siguen.
+   ops.sp_diario_486 corre los seis en orden (a mano o con el job anterior).
    Si una corrida falla, el DAT regresa solo a como estaba
    (ops.sp_retroceso_automatico); se corrige la causa y se vuelve a correr a mano.
    ===================================================================== */
@@ -648,7 +653,7 @@ BEGIN
 END;
 GO
 
-/* Los cinco pasos en orden: para correr el día a mano o con el job de un solo paso */
+/* Los seis pasos en orden: para correr el día a mano o con el job de un solo paso */
 CREATE OR ALTER PROCEDURE ops.sp_diario_486
     @fecha  DATE = NULL,
     @forzar BIT  = 0          -- 1 = corre aunque sea fin de semana
@@ -666,5 +671,6 @@ BEGIN
     EXEC ops.sp_paso_asignacion @fecha = @fecha;
     EXEC ops.sp_paso_arribo @fecha = @fecha;
     EXEC ops.sp_paso_correos;
+    EXEC ops.sp_paso_cierre @fecha = @fecha;
 END;
 GO
