@@ -77,6 +77,18 @@ CREATE TABLE mail.ENVIO (
 );
 GO
 
+/* Reenvío a mano (diciembre 2026): se guarda el cuerpo y el perfil para poder volver a mandar lo que Database Mail
+   no pudo enviar (ops.sp_reenviar_correos); AVISADO = ya se avisó de la falla (paso 5 del job); REENVIO_DE = el envío
+   original que se volvió a mandar; REENVIADO_EN = el envío nuevo que lo reemplazó. */
+IF COL_LENGTH('mail.ENVIO', 'CUERPO') IS NULL       ALTER TABLE mail.ENVIO ADD CUERPO NVARCHAR(MAX) NULL;
+IF COL_LENGTH('mail.ENVIO', 'PERFIL') IS NULL       ALTER TABLE mail.ENVIO ADD PERFIL SYSNAME NULL;
+IF COL_LENGTH('mail.ENVIO', 'IMPORTANCIA') IS NULL  ALTER TABLE mail.ENVIO ADD IMPORTANCIA VARCHAR(6) NULL;
+IF COL_LENGTH('mail.ENVIO', 'AVISADO') IS NULL      ALTER TABLE mail.ENVIO ADD AVISADO BIT NOT NULL CONSTRAINT DF_MAIL_ENVIO_AVISADO DEFAULT 0;
+IF COL_LENGTH('mail.ENVIO', 'REENVIO_DE') IS NULL   ALTER TABLE mail.ENVIO ADD REENVIO_DE BIGINT NULL;
+IF COL_LENGTH('mail.ENVIO', 'REENVIADO_EN') IS NULL ALTER TABLE mail.ENVIO ADD REENVIADO_EN BIGINT NULL;
+IF COL_LENGTH('mail.ENVIO', 'USUARIO') IS NULL      ALTER TABLE mail.ENVIO ADD USUARIO NVARCHAR(128) NOT NULL CONSTRAINT DF_MAIL_ENVIO_USUARIO DEFAULT (ORIGINAL_LOGIN());
+GO
+
 /* Destinatarios vigentes por lista, ya armados como los pide sp_send_dbmail */
 CREATE OR ALTER VIEW mail.v_LISTA_RESUELTA
 AS

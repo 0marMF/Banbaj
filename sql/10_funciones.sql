@@ -158,6 +158,22 @@ GO
 /* Ruta de entrada por fecha: Q:\CYBER\C_486\{AAAA}\{MES}\{DD}\ -> Q:\CYBER\C_486\2026\octubre\28\
    Tokens: {AAAA} año, {MM} mes a 2 dígitos, {MES} mes en español en minúsculas, {DD} día a 2 dígitos.
    El nombre del mes no depende del idioma del servidor. */
+/* Fecha que trae el nombre de un archivo: "BASE MAESTRA_CONSUMO 13-11-2026 - SERTEC.csv" -> 2026-11-13.
+   Acepta DD-MM-AAAA (como manda el banco), AAAA-MM-DD y AAAAMMDD. NULL si el nombre no trae fecha. */
+CREATE OR ALTER FUNCTION cfg.fn_fecha_nombre (@nombre NVARCHAR(512))
+RETURNS DATE
+AS
+BEGIN
+    DECLARE @p INT = PATINDEX(N'%[0-3][0-9]-[01][0-9]-[12][0-9][0-9][0-9]%', @nombre);
+    IF @p > 0 RETURN TRY_CONVERT(DATE, SUBSTRING(@nombre, @p, 10), 105);
+    SET @p = PATINDEX(N'%[12][0-9][0-9][0-9]-[01][0-9]-[0-3][0-9]%', @nombre);
+    IF @p > 0 RETURN TRY_CONVERT(DATE, SUBSTRING(@nombre, @p, 10), 23);
+    SET @p = PATINDEX(N'%[12][0-9][0-9][0-9][01][0-9][0-3][0-9]%', @nombre);
+    IF @p > 0 RETURN TRY_CONVERT(DATE, SUBSTRING(@nombre, @p, 8), 112);
+    RETURN NULL;
+END;
+GO
+
 CREATE OR ALTER FUNCTION cfg.fn_ruta (@ruta NVARCHAR(400), @fecha DATE)
 RETURNS NVARCHAR(400)
 AS

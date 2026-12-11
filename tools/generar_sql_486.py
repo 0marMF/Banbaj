@@ -661,6 +661,8 @@ PARAMETROS = [
     ("CYBER_REMESA_TEL_COLUMNAS", "CUENTA,AREA,TELEFONO,TIPOTEL", "Columnas de RCVRY.JSP_TAB_TEL_REMESA_486 en el orden de sub_mst.TXT (confirmar con LOAD_TEL_REMESA.CTL)"),
     ("CYBER_REMESA_MAIL_COLUMNAS", "CUENTA,CORREO", "Columnas de RCVRY.JSP_TAB_MAIL_REMESA_486 en el orden de sub_mail.TXT (confirmar con LOAD_MAIL_REMESA.CTL)"),
     ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo la baja por cuenta y revisa las cuentas del SCBSDOS de cada asignación. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
+    ("ASIG_DIAS_ATRAS", "5", "Días hacia atrás en que el paso de asignación del job busca bases maestras que ninguna corrida ha cargado (base atrasada). Corren con la fecha de su nombre"),
+    ("ASIG_CAMPOS_PROTEGIDOS_ATRASADA", "SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG", "En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización"),
     ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),
     ("ARRIBO_RECORDATORIO_MAX", "8", "Máximo de recordatorios para subir los saldos por asignación"),
     ("ARRIBO_SDOS_MIN_PCT", "100", "% de las cuentas del SCBSDOS de cada asignación que deben tener DMHOSTUP del día para dar por subidos sus saldos (100 = todas)"),

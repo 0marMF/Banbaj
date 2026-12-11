@@ -76,8 +76,8 @@ BEGIN
 
     /* La asignación siempre llega después de la actualización del día */
     IF ISNULL(cfg.fn_param(@cliente, 'ASIG_REQUIERE_ACT'), '1') = '1'
-       AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
-        THROW 50110, 'Primero debe terminar OK la actualización del mismo día (parámetro ASIG_REQUIERE_ACT).', 1;
+       AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO >= @fecha AND ESTATUS = 'OK')
+        THROW 50110, 'Primero debe terminar OK la actualización del mismo día o de uno posterior (parámetro ASIG_REQUIERE_ACT).', 1;
 
     EXEC ops.sp_corrida_iniciar @cliente, 'ASIG', @fecha, @hora_llegada, @id_corrida OUTPUT;
     /* Correo de inicio de asignación a Operación */
@@ -250,55 +250,49 @@ END;
 GO
 
 /* =====================================================================
-   Flujo diario (lunes a viernes)
+   Operación diaria (job "Banbaj 486 diario", por pasos)
    ---------------------------------------------------------------------
-   Todos los días hábiles llega la actualización de saldos y pagos; la
-   asignación puede o no llegar, y siempre llega después.
-
-   ops.sp_archivos_presentes  cuántos archivos de un proceso ya están en la
-                              carpeta del día (Q:\CYBER\C_486\<año>\<mes>\<día>\)
-   ops.sp_diario_486          lo llama un job de SQL Agent cada 30 minutos,
-                              lunes a viernes:
-                              1. si llegaron los archivos de actualización y no
-                                 ha corrido hoy -> ops.sp_actualizacion_486
-                              2. si la actualización de hoy terminó OK, llegó la
-                                 base maestra y no ha corrido -> ops.sp_asignacion_486
-                                 Si después llega la base de otro segmento,
-                                 corre otra asignación solo con ese segmento.
-                              3. arribo automático de cada asignación del día
-                              No repite lo que ya corrió (OK, ERROR o CANCELADA).
-                              Si una corrida falla, el DAT regresa solo a como
-                              estaba (ops.sp_retroceso_automatico); se corrige la
-                              causa y se vuelve a correr a mano.
+   Todos los días hábiles llega la actualización de saldos y pagos; las bases
+   maestras (asignación, una por segmento) pueden llegar o no, y a veces tarde.
+   El job corre cada 30 minutos, de lunes a viernes, cinco pasos; cada paso
+   sigue al siguiente aunque falle y ninguno repite lo que ya quedó hecho:
+     1. ops.sp_paso_actualizacion  si llegaron los archivos y no ha corrido hoy
+     2. ops.sp_paso_cuadre         cuadre de pagos contra CYBER
+     3. ops.sp_paso_asignacion     las bases que no ha cargado ninguna corrida, de
+                                   la carpeta de hoy y de los últimos ASIG_DIAS_ATRAS
+                                   días, de la más vieja a la más nueva, cada una con
+                                   la fecha de su nombre (la fecha en que llegó).
+                                   Solo con la actualización de hoy terminada OK.
+     4. ops.sp_paso_arribo         arribo de las asignaciones de hoy
+     5. ops.sp_paso_correos        avisa si Database Mail tiene correos fallidos
+                                   (se reenvían a mano con ops.sp_reenviar_correos)
+   ops.sp_diario_486 corre los cinco en orden (a mano o con el job anterior).
+   Si una corrida falla, el DAT regresa solo a como estaba
+   (ops.sp_retroceso_automatico); se corrige la causa y se vuelve a correr a mano.
    ===================================================================== */
 CREATE OR ALTER PROCEDURE ops.sp_archivos_presentes
     @cliente         VARCHAR(10),
     @proceso         VARCHAR(10),
     @fecha           DATE,
     @n               INT OUTPUT,
-    @solo_pendientes BIT = 0         -- 1 = solo bases de segmentos que ninguna asignación de ese día intentó
+    @solo_pendientes BIT = 0         -- 1 = solo bases que ninguna corrida ha cargado (por archivo)
 AS
 BEGIN
     SET NOCOUNT ON;
     SET @n = 0;
-    DECLARE @ruta NVARCHAR(400), @patron NVARCHAR(200), @ruta_ant NVARCHAR(400) = N'';
+    DECLARE @ruta NVARCHAR(400), @patron NVARCHAR(200), @ruta_ant NVARCHAR(400) = N'', @base BIT;
     DECLARE @dir TABLE (subdirectory NVARCHAR(512), depth INT, [file] INT);
     DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
         SELECT cfg.fn_ruta(RUTA, @fecha),
                REPLACE(REPLACE(REPLACE(PATRON_NOMBRE,
                    N'{AAAAMMDD}',   CONVERT(CHAR(8), @fecha, 112)),
                    N'{DD-MM-AAAA}', REPLACE(CONVERT(CHAR(10), @fecha, 105), '.', '-')),
-                   N'{AAAA-MM-DD}', CONVERT(CHAR(10), @fecha, 23))
+                   N'{AAAA-MM-DD}', CONVERT(CHAR(10), @fecha, 23)),
+               CASE WHEN a.PROCESO = 'ASIG' AND a.SEGMENTO2 IS NOT NULL THEN 1 ELSE 0 END
         FROM cfg.ARCHIVO a WHERE a.CLIENTE = @cliente AND a.PROCESO = @proceso AND a.ACTIVO = 1
-          AND NOT (@solo_pendientes = 1 AND EXISTS (
-                SELECT 1 FROM ops.ARCHIVO_CARGADO ac
-                JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
-                JOIN cfg.ARCHIVO a2 ON a2.ID_ARCHIVO = ac.ID_ARCHIVO
-                WHERE c.CLIENTE = @cliente AND c.PROCESO = @proceso AND c.FECHA_PROCESO = @fecha AND c.ESTATUS <> 'REVERTIDA'
-                  AND ac.ESTATUS <> 'NO_RECIBIDO' AND (a2.SEGMENTO2 = a.SEGMENTO2 OR (a.SEGMENTO2 IS NULL AND a2.ID_ARCHIVO = a.ID_ARCHIVO))))
         ORDER BY 1;
     OPEN cur;
-    FETCH NEXT FROM cur INTO @ruta, @patron;
+    FETCH NEXT FROM cur INTO @ruta, @patron, @base;
     WHILE @@FETCH_STATUS = 0
     BEGIN
         IF @ruta <> @ruta_ant
@@ -307,102 +301,288 @@ BEGIN
             INSERT INTO @dir EXEC master.sys.xp_dirtree @ruta, 1, 1;
             SET @ruta_ant = @ruta;
         END;
-        IF EXISTS (SELECT 1 FROM @dir WHERE [file] = 1 AND subdirectory LIKE @patron COLLATE Latin1_General_CI_AI)
+        IF EXISTS (SELECT 1 FROM @dir d WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
+                   AND NOT (@solo_pendientes = 1 AND @base = 1 AND EXISTS (
+                        SELECT 1 FROM ops.ARCHIVO_CARGADO ac JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
+                        WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO' AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG')))
             SET @n += 1;
-        FETCH NEXT FROM cur INTO @ruta, @patron;
+        FETCH NEXT FROM cur INTO @ruta, @patron, @base;
     END;
     CLOSE cur; DEALLOCATE cur;
 END;
 GO
 
+/* Bases maestras que ninguna corrida ha cargado: carpeta de @fecha y de los @dias anteriores (ASIG_DIAS_ATRAS).
+   FECHA_BASE = la fecha del nombre ("BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC") o, si no trae, la de la carpeta.
+   Una base cuenta como cargada si aparece en ops.ARCHIVO_CARGADO de una corrida no revertida (aunque haya fallado:
+   se corrige y se corre a mano, o se revierte y el job la vuelve a tomar).
+   Llena #bases si quien llama la creó; con @mostrar = 1 además la regresa. */
+CREATE OR ALTER PROCEDURE ops.sp_bases_pendientes
+    @cliente VARCHAR(10) = '486',
+    @fecha   DATE        = NULL,
+    @dias    INT         = NULL,
+    @mostrar BIT         = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    SET @dias = ISNULL(@dias, ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ASIG_DIAS_ATRAS')), 5));
+    DECLARE @t TABLE (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512),
+                      FECHA_BASE DATE, FECHA_CARPETA DATE);
+    DECLARE @dir TABLE (subdirectory NVARCHAR(512), depth INT, [file] INT);
+    DECLARE @k INT = 0, @f DATE, @ruta NVARCHAR(400), @ruta_ant NVARCHAR(400), @id INT, @cod VARCHAR(50), @seg VARCHAR(30), @patron NVARCHAR(200);
+    WHILE @k <= @dias
+    BEGIN
+        SET @f = DATEADD(DAY, -@k, @fecha);
+        SET @ruta_ant = N'';
+        DECLARE ca CURSOR LOCAL FAST_FORWARD FOR
+            SELECT a.ID_ARCHIVO, a.CODIGO, a.SEGMENTO2, cfg.fn_ruta(a.RUTA, @f),
+                   REPLACE(REPLACE(REPLACE(a.PATRON_NOMBRE, N'{AAAAMMDD}', N'%'), N'{DD-MM-AAAA}', N'%'), N'{AAAA-MM-DD}', N'%')
+            FROM cfg.ARCHIVO a
+            WHERE a.CLIENTE = @cliente AND a.PROCESO = 'ASIG' AND a.ACTIVO = 1 AND a.SEGMENTO2 IS NOT NULL
+            ORDER BY 4, a.ORDEN;
+        OPEN ca; FETCH NEXT FROM ca INTO @id, @cod, @seg, @ruta, @patron;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            IF @ruta <> @ruta_ant
+            BEGIN
+                DELETE FROM @dir;
+                BEGIN TRY
+                    INSERT INTO @dir EXEC master.sys.xp_dirtree @ruta, 1, 1;
+                END TRY
+                BEGIN CATCH
+                END CATCH;
+                SET @ruta_ant = @ruta;
+            END;
+            INSERT INTO @t (ID_ARCHIVO, CODIGO, SEGMENTO2, CARPETA, ARCHIVO, FECHA_BASE, FECHA_CARPETA)
+            SELECT @id, @cod, @seg, @ruta, d.subdirectory, ISNULL(cfg.fn_fecha_nombre(d.subdirectory), @f), @f
+            FROM @dir d
+            WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
+              AND NOT EXISTS (SELECT 1 FROM @t x WHERE x.CARPETA = @ruta AND x.ARCHIVO = d.subdirectory)
+              AND NOT EXISTS (SELECT 1 FROM ops.ARCHIVO_CARGADO ac JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
+                              WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO'
+                                AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG');
+            FETCH NEXT FROM ca INTO @id, @cod, @seg, @ruta, @patron;
+        END;
+        CLOSE ca; DEALLOCATE ca;
+        SET @k += 1;
+    END;
+    DELETE FROM @t WHERE FECHA_BASE > @fecha OR FECHA_BASE < DATEADD(DAY, -@dias, @fecha);
+    IF OBJECT_ID('tempdb..#bases') IS NOT NULL
+        INSERT INTO #bases (ID_ARCHIVO, CODIGO, SEGMENTO2, CARPETA, ARCHIVO, FECHA_BASE, FECHA_CARPETA)
+        SELECT ID_ARCHIVO, CODIGO, SEGMENTO2, CARPETA, ARCHIVO, FECHA_BASE, FECHA_CARPETA FROM @t;
+    IF @mostrar = 1
+        SELECT CODIGO, SEGMENTO2, FECHA_BASE, CARPETA + ARCHIVO AS RUTA FROM @t ORDER BY FECHA_BASE, CODIGO, ARCHIVO;
+END;
+GO
+
+/* Paso 1 del job: actualización del día */
+CREATE OR ALTER PROCEDURE ops.sp_paso_actualizacion
+    @fecha     DATE          = NULL,
+    @resultado NVARCHAR(400) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10) = '486', @n INT, @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0));
+    SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
+        SET @resultado = CASE WHEN EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+                              THEN N'ACTUALIZACION DEL DIA OK' ELSE N'ACTUALIZACION DEL DIA SIN TERMINAR OK' END;
+    ELSE
+    BEGIN
+        EXEC ops.sp_archivos_presentes @cliente, 'ACT', @fecha, @n OUTPUT;
+        IF @n = 0
+            SET @resultado = N'ESPERANDO ACTUALIZACION';
+        ELSE
+        BEGIN
+            BEGIN TRY
+                EXEC ops.sp_actualizacion_486 @fecha = @fecha, @hora_llegada = @hora, @id_corrida = @id OUTPUT;
+                SET @resultado = CONCAT(N'ACTUALIZACION OK (corrida ', @id, N')');
+            END TRY
+            BEGIN CATCH
+                SET @resultado = LEFT(CONCAT(N'ACTUALIZACION CON ERROR: ', ERROR_MESSAGE()), 400);   -- el detalle queda en ops.CORRIDA y ops.BITACORA; el DAT ya se revirtió solo
+            END CATCH;
+        END;
+    END;
+    SELECT N'1 ACTUALIZACION' AS PASO, @resultado AS RESULTADO;
+END;
+GO
+
+/* Paso 2 del job: cuadre de pagos contra CYBER (solo con la actualización del día OK) */
+CREATE OR ALTER PROCEDURE ops.sp_paso_cuadre
+    @fecha     DATE          = NULL,
+    @resultado NVARCHAR(400) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+        SET @resultado = N'SIN ACTUALIZACION OK DEL DIA';
+    ELSE
+        BEGIN TRY
+            EXEC ops.sp_cuadre_automatico @fecha = @fecha, @resultado = @resultado OUTPUT;
+        END TRY
+        BEGIN CATCH
+            SET @resultado = LEFT(CONCAT(N'CUADRE DE PAGOS CON ERROR: ', ERROR_MESSAGE()), 400);
+        END CATCH;
+    SELECT N'2 CUADRE DE PAGOS' AS PASO, @resultado AS RESULTADO;
+END;
+GO
+
+/* Paso 3 del job: asignaciones. Solo con la actualización del día terminada OK (si no, la base se cargaría sobre un DAT
+   a medias). Toma las bases que ninguna corrida ha cargado (ops.sp_bases_pendientes) y corre una asignación por fecha de
+   base, de la más vieja a la más nueva, cada una con la fecha de su nombre: las cuentas quedan con la fecha en que llegó
+   la base aunque se procese después. En cada corrida entra, por segmento, la base más vieja pendiente de esa fecha; si el
+   mismo segmento trae otra base ese mismo día, va en la corrida siguiente. Una base atrasada (de otro día) manda hallazgo. */
+CREATE OR ALTER PROCEDURE ops.sp_paso_asignacion
+    @fecha     DATE          = NULL,
+    @resultado NVARCHAR(2000) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @cliente VARCHAR(10) = '486', @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0)), @fb DATE, @k INT = 0,
+            @r NVARCHAR(2000) = N'', @lista NVARCHAR(2000), @clave NVARCHAR(200), @ruta NVARCHAR(1000), @idarch INT, @err NVARCHAR(4000);
+    SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    BEGIN
+        SET @resultado = N'ESPERANDO LA ACTUALIZACION DEL DIA OK';
+        SELECT N'3 ASIGNACION' AS PASO, @resultado AS RESULTADO;
+        RETURN;
+    END;
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND ESTATUS = 'EN_PROCESO' AND PROCESO IN ('ASIG', 'ACT', 'RET', 'ETI'))
+    BEGIN
+        SET @resultado = N'HAY UNA CORRIDA EN PROCESO';
+        SELECT N'3 ASIGNACION' AS PASO, @resultado AS RESULTADO;
+        RETURN;
+    END;
+    CREATE TABLE #bases (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512),
+                         FECHA_BASE DATE, FECHA_CARPETA DATE);
+    WHILE @k < 10
+    BEGIN
+        TRUNCATE TABLE #bases;
+        EXEC ops.sp_bases_pendientes @cliente = @cliente, @fecha = @fecha, @mostrar = 0;
+        SET @fb = (SELECT MIN(FECHA_BASE) FROM #bases);
+        IF @fb IS NULL BREAK;
+        SET @k += 1;
+        /* Por segmento, la base más vieja pendiente de esa fecha (si hay dos del mismo segmento, la segunda va en otra corrida) */
+        SELECT b.ID_ARCHIVO, b.CARPETA + b.ARCHIVO AS RUTA, b.CODIGO, b.ARCHIVO INTO #elegidas
+        FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY SEGMENTO2 ORDER BY FECHA_CARPETA, ARCHIVO) AS RN FROM #bases WHERE FECHA_BASE = @fb) b
+        WHERE b.RN = 1;
+        SELECT @lista = STRING_AGG(CAST(ARCHIVO AS NVARCHAR(MAX)), N', ') FROM #elegidas;
+        EXEC sp_set_session_context N'BANBAJ_FORZAR', N'1';
+        DECLARE ce CURSOR LOCAL FAST_FORWARD FOR SELECT ID_ARCHIVO, RUTA FROM #elegidas;
+        OPEN ce; FETCH NEXT FROM ce INTO @idarch, @ruta;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            SET @clave = CONCAT(N'BANBAJ_ARCH_', @idarch);
+            EXEC sp_set_session_context @clave, @ruta;
+            FETCH NEXT FROM ce INTO @idarch, @ruta;
+        END;
+        CLOSE ce; DEALLOCATE ce;
+        SET @id = NULL;
+        BEGIN TRY
+            EXEC ops.sp_asignacion_486 @fecha = @fb, @hora_llegada = @hora, @id_corrida = @id OUTPUT;
+            SET @r += CONCAT(CASE WHEN @r <> N'' THEN N' | ' ELSE N'' END, N'ASIGNACION OK (corrida ', @id, N', base del ', CONVERT(CHAR(10), @fb, 103), N': ', @lista, N')');
+        END TRY
+        BEGIN CATCH
+            SET @err = ERROR_MESSAGE();
+            SET @r += CONCAT(CASE WHEN @r <> N'' THEN N' | ' ELSE N'' END, N'ASIGNACION CON ERROR (base del ', CONVERT(CHAR(10), @fb, 103), N': ', @lista, N'): ', @err);
+        END CATCH;
+        /* Limpia la sesión: lo elegido solo vale para esta corrida */
+        EXEC sp_set_session_context N'BANBAJ_FORZAR', NULL;
+        DECLARE cl CURSOR LOCAL FAST_FORWARD FOR SELECT ID_ARCHIVO FROM #elegidas;
+        OPEN cl; FETCH NEXT FROM cl INTO @idarch;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            SET @clave = CONCAT(N'BANBAJ_ARCH_', @idarch);
+            EXEC sp_set_session_context @clave, NULL;
+            FETCH NEXT FROM cl INTO @idarch;
+        END;
+        CLOSE cl; DEALLOCATE cl;
+        /* Base de otro día: hallazgo, para que no pase en silencio */
+        IF @fb < @fecha AND @id IS NOT NULL
+        BEGIN
+            SET @err = CONCAT(N'Se corrió una base atrasada (', @lista, N') con la fecha en que llegó: ', CONVERT(CHAR(10), @fb, 103),
+                              N'. Las cuentas quedan con esa fecha de asignación.',
+                              CASE WHEN EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND ESTATUS = 'OK' AND FECHA_PROCESO > @fb)
+                                   THEN N' Ya había una actualización más nueva: a las cuentas existentes no se les cambiaron los campos de la actualización (ASIG_CAMPOS_PROTEGIDOS_ATRASADA).' ELSE N'' END);
+            BEGIN TRY
+                EXEC mail.sp_hallazgo @id, N'Base maestra atrasada', @err, N'Revisar que sea la base correcta; si no, revertir la corrida con ops.sp_revertir_corrida.';
+            END TRY
+            BEGIN CATCH
+            END CATCH;
+        END;
+        DROP TABLE #elegidas;
+        IF @id IS NULL BREAK;            -- con error no se sigue con las demás: se corrige y el job las toma en la siguiente vuelta
+    END;
+    SET @resultado = CASE WHEN @r = N'' THEN N'SIN BASES NUEVAS' ELSE LEFT(@r, 2000) END;
+    SELECT N'3 ASIGNACION' AS PASO, @resultado AS RESULTADO;
+END;
+GO
+
+/* Paso 4 del job: arribo de las asignaciones de hoy (también las de bases atrasadas que corrieron hoy) */
+CREATE OR ALTER PROCEDURE ops.sp_paso_arribo
+    @fecha     DATE          = NULL,
+    @resultado NVARCHAR(400) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    BEGIN TRY
+        EXEC ops.sp_arribo_automatico @fecha = @fecha, @resultado = @resultado OUTPUT;
+    END TRY
+    BEGIN CATCH
+        SET @resultado = LEFT(CONCAT(N'ARRIBO AUTOMATICO CON ERROR: ', ERROR_MESSAGE()), 400);
+    END CATCH;
+    SELECT N'4 ARRIBO' AS PASO, @resultado AS RESULTADO;
+END;
+GO
+
+/* Paso 5 del job: correos que Database Mail no pudo mandar (p. ej. reiniciaron el servidor de correo). No los reenvía:
+   manda un hallazgo una vez por correo fallido para que se reenvíen a mano con ops.sp_reenviar_correos.
+   El hallazgo también puede fallar si el servidor sigue caído; queda en la bitácora de la corrida 0 de avisos. */
+CREATE OR ALTER PROCEDURE ops.sp_paso_correos
+    @resultado NVARCHAR(400) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @n INT, @lista NVARCHAR(2000), @txt NVARCHAR(4000), @id INT;
+    EXEC ops.sp_correos_fallidos @marcar = 1, @n = @n OUTPUT, @lista = @lista OUTPUT;
+    IF @n = 0
+        SET @resultado = N'SIN CORREOS FALLIDOS';
+    ELSE
+    BEGIN
+        SET @id = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486');
+        SET @txt = CONCAT(N'Database Mail no pudo mandar ', @n, N' correo(s): ', @lista);
+        BEGIN TRY
+            EXEC mail.sp_hallazgo @id, N'Correos sin enviar', @txt,
+                 N'Cuando el servidor de correo esté bien: EXEC ops.sp_reenviar_correos; (reenvía los fallidos de hoy) o EXEC ops.sp_reenviar_correos @id_envio = <ID>;';
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+        SET @resultado = LEFT(CONCAT(N'CORREOS FALLIDOS: ', @n), 400);
+    END;
+    SELECT N'5 CORREOS' AS PASO, @resultado AS RESULTADO;
+END;
+GO
+
+/* Los cinco pasos en orden: para correr el día a mano o con el job de un solo paso */
 CREATE OR ALTER PROCEDURE ops.sp_diario_486
     @fecha  DATE = NULL,
     @forzar BIT  = 0          -- 1 = corre aunque sea fin de semana
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @cliente VARCHAR(10) = '486';
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
-    DECLARE @n INT, @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0));
-
     IF cfg.fn_es_fin_de_semana(@fecha) = 1 AND @forzar = 0
     BEGIN
         SELECT 'FIN DE SEMANA' AS RESULTADO;
         RETURN;
     END;
-
-    /* 1. Actualización */
-    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
-    BEGIN
-        EXEC ops.sp_archivos_presentes @cliente, 'ACT', @fecha, @n OUTPUT;
-        IF @n = 0
-        BEGIN
-            SELECT 'ESPERANDO ACTUALIZACION' AS RESULTADO;
-            RETURN;
-        END;
-        BEGIN TRY
-            EXEC ops.sp_actualizacion_486 @fecha = @fecha, @hora_llegada = @hora, @id_corrida = @id OUTPUT;
-        END TRY
-        BEGIN CATCH
-            SELECT 'ACTUALIZACION CON ERROR' AS RESULTADO, ERROR_MESSAGE() AS DETALLE;   -- el detalle queda en ops.CORRIDA y ops.BITACORA; el DAT ya se revirtió solo
-            RETURN;
-        END CATCH;
-    END;
-
-    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
-    BEGIN
-        SELECT 'ACTUALIZACION DEL DIA SIN TERMINAR OK' AS RESULTADO;
-        RETURN;
-    END;
-
-    /* Cuadre de pagos contra CYBER: solo avisa si a la hora límite algún pago no subió */
-    BEGIN TRY
-        DECLARE @cuadre NVARCHAR(400);
-        EXEC ops.sp_cuadre_automatico @fecha = @fecha, @resultado = @cuadre OUTPUT;
-    END TRY
-    BEGIN CATCH
-        SELECT 'CUADRE DE PAGOS CON ERROR' AS CUADRE, ERROR_MESSAGE() AS DETALLE;
-    END CATCH;
-
-    /* 2. Asignación (puede no llegar) */
-    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
-    BEGIN
-        /* Una asignación por segmento: si llegó la base de un segmento que ninguna asignación de hoy intentó
-           (p. ej. Consumo después de TDC), corre otra asignación solo con ese segmento */
-        EXEC ops.sp_archivos_presentes @cliente, 'ASIG', @fecha, @n OUTPUT, @solo_pendientes = 1;
-        IF @n > 0 AND NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND ESTATUS = 'EN_PROCESO')
-        BEGIN
-            BEGIN TRY
-                EXEC ops.sp_asignacion_486 @fecha = @fecha, @hora_llegada = @hora, @id_corrida = @id OUTPUT;
-                SELECT 'ASIGNACION DE OTRO SEGMENTO OK' AS RESULTADO, @id AS CORRIDA;
-            END TRY
-            BEGIN CATCH
-                SELECT 'ASIGNACION DE OTRO SEGMENTO CON ERROR' AS RESULTADO, ERROR_MESSAGE() AS DETALLE;
-            END CATCH;
-        END
-        ELSE
-            SELECT 'DIA COMPLETO' AS RESULTADO;
-        /* 3. Arribo automático de correos y teléfonos en cuanto el operador sube SCBSDOS y SCBTEL */
-        BEGIN TRY
-            EXEC ops.sp_arribo_automatico @fecha = @fecha;
-        END TRY
-        BEGIN CATCH
-            SELECT 'ARRIBO AUTOMATICO CON ERROR' AS ARRIBO, ERROR_MESSAGE() AS DETALLE;
-        END CATCH;
-        RETURN;
-    END;
-    EXEC ops.sp_archivos_presentes @cliente, 'ASIG', @fecha, @n OUTPUT;
-    IF @n = 0
-    BEGIN
-        SELECT 'ACTUALIZACION OK · SIN ASIGNACION (POR AHORA)' AS RESULTADO;
-        RETURN;
-    END;
-    BEGIN TRY
-        EXEC ops.sp_asignacion_486 @fecha = @fecha, @hora_llegada = @hora, @id_corrida = @id OUTPUT;
-        SELECT 'ACTUALIZACION Y ASIGNACION OK' AS RESULTADO;
-    END TRY
-    BEGIN CATCH
-        SELECT 'ASIGNACION CON ERROR' AS RESULTADO, ERROR_MESSAGE() AS DETALLE;
-    END CATCH;
+    EXEC ops.sp_paso_actualizacion @fecha = @fecha;
+    EXEC ops.sp_paso_cuadre @fecha = @fecha;
+    EXEC ops.sp_paso_asignacion @fecha = @fecha;
+    EXEC ops.sp_paso_arribo @fecha = @fecha;
+    EXEC ops.sp_paso_correos;
 END;
 GO

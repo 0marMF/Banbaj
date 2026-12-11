@@ -119,15 +119,15 @@ BEGIN
              @importance            = @imp,
              @file_attachments      = @adjuntos,
              @mailitem_id           = @mid OUTPUT;
-        INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, CC, CCO, ASUNTO, ADJUNTOS, MAILITEM_ID, ESTATUS)
-        VALUES (@id_corrida, @plantilla, @para, @cc, @cco, @asunto, @adjuntos, @mid, 'ENVIADO');
+        INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, CC, CCO, ASUNTO, ADJUNTOS, MAILITEM_ID, ESTATUS, CUERPO, PERFIL, IMPORTANCIA)
+        VALUES (@id_corrida, @plantilla, @para, @cc, @cco, @asunto, @adjuntos, @mid, 'ENVIADO', @cuerpo, @perfil, @imp);
         IF @id_corrida IS NOT NULL EXEC ops.sp_log @id_corrida, 'CORREO', 'OK', NULL, @plantilla;
         RETURN 0;
     END TRY
     BEGIN CATCH
         DECLARE @err NVARCHAR(4000) = ERROR_MESSAGE();
-        INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, CC, CCO, ASUNTO, ADJUNTOS, ESTATUS, ERROR)
-        VALUES (@id_corrida, @plantilla, @para, @cc, @cco, @asunto, @adjuntos, 'ERROR', @err);
+        INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, CC, CCO, ASUNTO, ADJUNTOS, ESTATUS, ERROR, CUERPO, PERFIL, IMPORTANCIA)
+        VALUES (@id_corrida, @plantilla, @para, @cc, @cco, @asunto, @adjuntos, 'ERROR', @err, @cuerpo, @perfil, @imp);
         IF @id_corrida IS NOT NULL EXEC ops.sp_log @id_corrida, 'CORREO', 'AVISO', NULL, @err;
         RETURN 1;
     END CATCH;
@@ -229,5 +229,124 @@ BEGIN
     IF @solo_prueba = 0 EXEC ops.sp_log @id_corrida, 'HALLAZGO', 'AVISO', NULL, @clave;
     EXEC mail.sp_enviar @plantilla = 'HALLAZGO_486', @id_corrida = @id_corrida, @valores = @json, @solo_prueba = @solo_prueba;
     RETURN 0;
+END;
+GO
+
+/* =====================================================================
+   Correos que no salieron (p. ej. reiniciaron el servidor de correo)
+   ---------------------------------------------------------------------
+   Fallido = sp_send_dbmail dio error (ESTATUS ERROR) o Database Mail lo dejó
+   como "failed" (msdb.dbo.sysmail_allitems), y no se ha reenviado.
+   ops.sp_correos_fallidos  lista los fallidos; con @marcar = 1 solo los que no
+                            se han avisado y los marca (paso 5 del job).
+   ops.sp_reenviar_correos  los vuelve a mandar, a mano, con el mismo asunto,
+                            cuerpo, destinatarios y adjuntos:
+     EXEC ops.sp_reenviar_correos;                          -- los fallidos de hoy
+     EXEC ops.sp_reenviar_correos @desde = '2026-12-10 08:00';
+     EXEC ops.sp_reenviar_correos @id_envio = 1234;         -- uno (aunque no haya fallado)
+     EXEC ops.sp_reenviar_correos @solo_ver = 1;            -- solo enlista
+   ===================================================================== */
+CREATE OR ALTER PROCEDURE ops.sp_correos_fallidos
+    @desde  DATETIME2(0)   = NULL,          -- NULL = hoy
+    @marcar BIT            = 0,
+    @n      INT            = NULL OUTPUT,
+    @lista  NVARCHAR(2000) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @desde = ISNULL(@desde, CAST(CAST(GETDATE() AS DATE) AS DATETIME2(0)));
+    DECLARE @f TABLE (ID BIGINT PRIMARY KEY);
+    INSERT INTO @f (ID)
+    SELECT e.ID FROM mail.ENVIO e
+    WHERE e.FECHA >= @desde AND e.REENVIADO_EN IS NULL AND e.ESTATUS IN ('ENVIADO', 'ERROR')
+      AND (@marcar = 0 OR e.AVISADO = 0)
+      AND NOT (e.REENVIO_DE IS NOT NULL AND e.ESTATUS = 'ERROR')            -- un reenvío que falló: se reintenta desde el original
+      AND ISNULL(e.ASUNTO, N'') NOT LIKE N'%Correos sin enviar%'             -- el propio aviso de fallas no se vuelve a avisar
+      AND (e.ESTATUS = 'ERROR'
+           OR EXISTS (SELECT 1 FROM msdb.dbo.sysmail_allitems m WHERE m.mailitem_id = e.MAILITEM_ID AND m.sent_status = 'failed'));
+    SET @n = (SELECT COUNT(*) FROM @f);
+    SELECT @lista = LEFT(STRING_AGG(CAST(CONCAT(N'#', e.ID, N' ', e.PLANTILLA, N' (', CONVERT(CHAR(5), e.FECHA, 108), N')') AS NVARCHAR(MAX)), N', '), 2000)
+    FROM mail.ENVIO e JOIN @f f ON f.ID = e.ID;
+    IF @marcar = 1
+        UPDATE e SET AVISADO = 1 FROM mail.ENVIO e JOIN @f f ON f.ID = e.ID;
+    ELSE
+        SELECT e.ID AS ID_ENVIO, e.FECHA, e.PLANTILLA, e.ID_CORRIDA, e.ASUNTO, e.PARA, e.ESTATUS,
+               ISNULL(e.ERROR, (SELECT TOP (1) l.description FROM msdb.dbo.sysmail_event_log l WHERE l.mailitem_id = e.MAILITEM_ID ORDER BY l.log_id DESC)) AS ERROR
+        FROM mail.ENVIO e JOIN @f f ON f.ID = e.ID ORDER BY e.ID;
+END;
+GO
+
+CREATE OR ALTER PROCEDURE ops.sp_reenviar_correos
+    @id_envio BIGINT       = NULL,          -- uno en específico (aunque no haya fallado)
+    @desde    DATETIME2(0) = NULL,          -- los fallidos desde esa hora (NULL = hoy)
+    @solo_ver BIT          = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ids TABLE (ID BIGINT PRIMARY KEY);
+    IF @id_envio IS NOT NULL
+        INSERT INTO @ids (ID) SELECT ID FROM mail.ENVIO WHERE ID = @id_envio;
+    ELSE
+    BEGIN
+        DECLARE @l TABLE (ID_ENVIO BIGINT, FECHA DATETIME2(0), PLANTILLA VARCHAR(60), ID_CORRIDA INT, ASUNTO NVARCHAR(255), PARA NVARCHAR(MAX), ESTATUS VARCHAR(15), ERROR NVARCHAR(4000));
+        INSERT INTO @l EXEC ops.sp_correos_fallidos @desde = @desde;
+        INSERT INTO @ids (ID) SELECT ID_ENVIO FROM @l;
+    END;
+    IF @solo_ver = 1
+    BEGIN
+        SELECT e.ID AS ID_ENVIO, e.FECHA, e.PLANTILLA, e.ID_CORRIDA, e.ASUNTO, e.PARA, e.ESTATUS, e.ERROR
+        FROM mail.ENVIO e JOIN @ids i ON i.ID = e.ID ORDER BY e.ID;
+        RETURN;
+    END;
+    DECLARE @id BIGINT, @para NVARCHAR(MAX), @cc NVARCHAR(MAX), @cco NVARCHAR(MAX), @asunto NVARCHAR(255), @cuerpo NVARCHAR(MAX),
+            @adj NVARCHAR(MAX), @perfil SYSNAME, @imp VARCHAR(6), @mid INT, @mid_ant INT, @corr INT, @pl VARCHAR(60), @nuevo BIGINT,
+            @err NVARCHAR(4000), @ok INT = 0, @mal INT = 0, @msg NVARCHAR(400);
+    DECLARE cr CURSOR LOCAL FAST_FORWARD FOR SELECT ID FROM @ids ORDER BY ID;
+    OPEN cr; FETCH NEXT FROM cr INTO @id;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        SELECT @para = e.PARA, @cc = e.CC, @cco = e.CCO, @asunto = e.ASUNTO, @adj = e.ADJUNTOS, @mid_ant = e.MAILITEM_ID,
+               @corr = e.ID_CORRIDA, @pl = e.PLANTILLA, @cuerpo = e.CUERPO, @imp = ISNULL(e.IMPORTANCIA, 'Normal'),
+               @perfil = ISNULL(e.PERFIL, (SELECT TOP (1) PERFIL_DBMAIL FROM mail.PLANTILLA WHERE CODIGO = e.PLANTILLA))
+        FROM mail.ENVIO e WHERE e.ID = @id;
+        /* Envíos de antes de guardar el cuerpo: se toma de Database Mail */
+        IF @cuerpo IS NULL AND @mid_ant IS NOT NULL
+            SELECT @cuerpo = m.body, @imp = ISNULL(m.importance, @imp), @perfil = ISNULL(@perfil, p.name)
+            FROM msdb.dbo.sysmail_allitems m LEFT JOIN msdb.dbo.sysmail_profile p ON p.profile_id = m.profile_id
+            WHERE m.mailitem_id = @mid_ant;
+        SET @nuevo = NULL; SET @mid = NULL;
+        IF @cuerpo IS NULL
+        BEGIN
+            SET @mal += 1;
+            SET @msg = CONCAT(N'Reenvío del correo #', @id, N' (', @pl, N'): no se encontró el cuerpo');
+            IF @corr IS NOT NULL EXEC ops.sp_log @corr, 'CORREO REENVIO', 'ERROR', NULL, @msg;
+        END
+        ELSE
+        BEGIN
+            BEGIN TRY
+                EXEC msdb.dbo.sp_send_dbmail @profile_name = @perfil, @recipients = @para, @copy_recipients = @cc, @blind_copy_recipients = @cco,
+                     @subject = @asunto, @body = @cuerpo, @body_format = 'HTML', @importance = @imp, @file_attachments = @adj, @mailitem_id = @mid OUTPUT;
+                INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, CC, CCO, ASUNTO, ADJUNTOS, MAILITEM_ID, ESTATUS, CUERPO, PERFIL, IMPORTANCIA, REENVIO_DE)
+                VALUES (@corr, @pl, @para, @cc, @cco, @asunto, @adj, @mid, 'ENVIADO', @cuerpo, @perfil, @imp, @id);
+                SET @nuevo = SCOPE_IDENTITY();
+                UPDATE mail.ENVIO SET REENVIADO_EN = @nuevo WHERE ID = @id;
+                SET @ok += 1;
+                SET @msg = CONCAT(N'Correo #', @id, N' (', @pl, N') reenviado como #', @nuevo);
+                IF @corr IS NOT NULL EXEC ops.sp_log @corr, 'CORREO REENVIO', 'OK', NULL, @msg;
+            END TRY
+            BEGIN CATCH
+                SET @err = ERROR_MESSAGE();
+                SET @mal += 1;
+                INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, CC, CCO, ASUNTO, ADJUNTOS, ESTATUS, ERROR, CUERPO, PERFIL, IMPORTANCIA, REENVIO_DE, AVISADO)
+                VALUES (@corr, @pl, @para, @cc, @cco, @asunto, @adj, 'ERROR', @err, @cuerpo, @perfil, @imp, @id, 1);
+                SET @msg = LEFT(CONCAT(N'Reenvío del correo #', @id, N' (', @pl, N') con error: ', @err), 400);
+                IF @corr IS NOT NULL EXEC ops.sp_log @corr, 'CORREO REENVIO', 'ERROR', NULL, @msg;
+            END CATCH;
+        END;
+        FETCH NEXT FROM cr INTO @id;
+    END;
+    CLOSE cr; DEALLOCATE cr;
+    SELECT @ok AS REENVIADOS, @mal AS CON_ERROR,
+           CASE WHEN @ok + @mal = 0 THEN N'No hay correos que reenviar' WHEN @mal = 0 THEN N'Listo' ELSE N'Revisa los que dieron error (Database Mail sigue sin poder mandar o falta el cuerpo)' END AS RESULTADO;
 END;
 GO

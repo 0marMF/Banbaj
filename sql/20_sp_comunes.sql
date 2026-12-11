@@ -159,12 +159,43 @@ BEGIN
                   N'{AAAA-MM-DD}', CONVERT(CHAR(10), @fecha, 23));
 
     DECLARE @dir TABLE (subdirectory NVARCHAR(512), depth INT, [file] INT);
-    INSERT INTO @dir EXEC master.sys.xp_dirtree @ruta, 1, 1;
+    DECLARE @archivo NVARCHAR(512), @forzado NVARCHAR(1000) = CAST(SESSION_CONTEXT(CONCAT(N'BANBAJ_ARCH_', @id_archivo)) AS NVARCHAR(1000)),
+            @ya NVARCHAR(1000), @es_base BIT = CASE WHEN EXISTS (SELECT 1 FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo AND PROCESO = 'ASIG' AND SEGMENTO2 IS NOT NULL) THEN 1 ELSE 0 END;
+    IF @forzado IS NOT NULL
+    BEGIN
+        /* Archivo elegido por el paso de asignación del job (base atrasada o segunda base del día): ruta completa */
+        SET @ruta = LEFT(@forzado, LEN(@forzado) - CHARINDEX(N'\', REVERSE(@forzado)) + 1);
+        SET @archivo = RIGHT(@forzado, CHARINDEX(N'\', REVERSE(@forzado)) - 1);
+    END
+    ELSE
+    BEGIN
+        INSERT INTO @dir EXEC master.sys.xp_dirtree @ruta, 1, 1;
+        /* Si hay varios, el de fecha más reciente en el nombre (DD-MM-AAAA no ordena bien por nombre).
+           Las bases (asignación por segmento) que ya cargó otra corrida no se vuelven a tomar: así una segunda base
+           del mismo segmento el mismo día sí entra, y la misma base no se carga dos veces. */
+        SELECT TOP (1) @archivo = d.subdirectory
+        FROM @dir d
+        WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
+          AND NOT (@es_base = 1 AND EXISTS (SELECT 1 FROM ops.ARCHIVO_CARGADO ac JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
+                                           WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO'
+                                             AND c.ID_CORRIDA <> @id_corrida AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG'))
+        ORDER BY cfg.fn_fecha_nombre(d.subdirectory) DESC, d.subdirectory DESC;
+        IF @archivo IS NULL AND @es_base = 1
+            SELECT TOP (1) @ya = CONCAT(N'YA CARGADO: ', d.subdirectory, N' (corrida ', ac.ID_CORRIDA, N')')
+            FROM @dir d
+            JOIN ops.ARCHIVO_CARGADO ac ON ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO'
+            JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG' AND c.ID_CORRIDA <> @id_corrida
+            WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
+            ORDER BY ac.ID_CORRIDA DESC;
+    END;
 
-    DECLARE @archivo NVARCHAR(512) =
-        (SELECT TOP (1) subdirectory FROM @dir
-         WHERE [file] = 1 AND subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
-         ORDER BY subdirectory DESC);
+    IF @ya IS NOT NULL
+    BEGIN
+        INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS)
+        VALUES (@id_corrida, @id_archivo, @codigo, LEFT(@ya, 500), 'NO_RECIBIDO');
+        EXEC ops.sp_log @id_corrida, @paso, 'AVISO', 0, @ya;
+        RETURN;
+    END;
 
     IF @archivo IS NULL
     BEGIN
@@ -445,33 +476,15 @@ BEGIN
 
     SET @recibidos = 0;
     DECLARE @id INT, @ok BIT, @fecha DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida),
-            @omitidos NVARCHAR(400);
-    /* Una asignación por segmento: la base de un segmento que ya se asignó hoy (corrida OK o en proceso) no se
-       vuelve a tomar; así, si el otro segmento llega más tarde, su asignación solo trae lo suyo */
-    SELECT @omitidos = STRING_AGG(CAST(CONCAT(a.CODIGO, N' (corrida ', x.ID_CORRIDA, N')') AS NVARCHAR(MAX)), N', ')
-    FROM cfg.ARCHIVO a
-    CROSS APPLY (SELECT TOP (1) c.ID_CORRIDA FROM ops.ARCHIVO_CARGADO ac
-                 JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
-                 JOIN cfg.ARCHIVO a2 ON a2.ID_ARCHIVO = ac.ID_ARCHIVO
-                 WHERE @proceso = 'ASIG' AND c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.FECHA_PROCESO = @fecha
-                   AND c.ID_CORRIDA <> @id_corrida AND c.ESTATUS IN ('OK', 'EN_PROCESO') AND ac.ESTATUS = 'CARGADO'
-                   AND a2.SEGMENTO2 = a.SEGMENTO2
-                 ORDER BY c.ID_CORRIDA DESC) x
-    WHERE a.CLIENTE = @cliente AND a.PROCESO = @proceso AND a.ACTIVO = 1 AND a.SEGMENTO2 IS NOT NULL;
-    IF @omitidos IS NOT NULL
-    BEGIN
-        SET @omitidos = CONCAT(N'Segmentos ya asignados hoy, no se vuelven a tomar: ', @omitidos);
-        EXEC ops.sp_log @id_corrida, 'CARGA SEGMENTOS', 'AVISO', NULL, @omitidos;
-    END;
+            @omitidos NVARCHAR(2000);
+    /* Bases por archivo: la base que ya cargó otra corrida no se vuelve a tomar (ops.sp_cargar_archivo), pero una segunda
+       base del mismo segmento sí. Con archivos elegidos por el paso de asignación del job (sesión BANBAJ_FORZAR = 1) solo se
+       cargan esos. */
+    DECLARE @forzar BIT = CASE WHEN CAST(SESSION_CONTEXT(N'BANBAJ_FORZAR') AS VARCHAR(5)) = '1' THEN 1 ELSE 0 END;
     DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
         SELECT a.ID_ARCHIVO FROM cfg.ARCHIVO a
         WHERE a.CLIENTE = @cliente AND a.PROCESO = @proceso AND a.ACTIVO = 1
-          AND NOT (@proceso = 'ASIG' AND a.SEGMENTO2 IS NOT NULL AND EXISTS (
-                SELECT 1 FROM ops.ARCHIVO_CARGADO ac
-                JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
-                JOIN cfg.ARCHIVO a2 ON a2.ID_ARCHIVO = ac.ID_ARCHIVO
-                WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.FECHA_PROCESO = @fecha AND c.ID_CORRIDA <> @id_corrida
-                  AND c.ESTATUS IN ('OK', 'EN_PROCESO') AND ac.ESTATUS = 'CARGADO' AND a2.SEGMENTO2 = a.SEGMENTO2))
+          AND NOT (@forzar = 1 AND @proceso = 'ASIG' AND SESSION_CONTEXT(CONCAT(N'BANBAJ_ARCH_', a.ID_ARCHIVO)) IS NULL)
         ORDER BY a.ORDEN, a.ID_ARCHIVO;
     OPEN cur;
     FETCH NEXT FROM cur INTO @id;
@@ -482,6 +495,14 @@ BEGIN
         FETCH NEXT FROM cur INTO @id;
     END;
     CLOSE cur; DEALLOCATE cur;
+    /* Bases que ya cargó otra corrida: un solo aviso */
+    SELECT @omitidos = STRING_AGG(CAST(SUBSTRING(RUTA, 13, 500) AS NVARCHAR(MAX)), N', ')
+    FROM ops.ARCHIVO_CARGADO WHERE ID_CORRIDA = @id_corrida AND ESTATUS = 'NO_RECIBIDO' AND RUTA LIKE N'YA CARGADO: %';
+    IF @omitidos IS NOT NULL
+    BEGIN
+        SET @omitidos = CONCAT(N'Bases que ya cargó otra corrida, no se vuelven a tomar: ', @omitidos);
+        EXEC ops.sp_log @id_corrida, 'CARGA SEGMENTOS', 'AVISO', NULL, @omitidos;
+    END;
 
     /* Validación de la entrada: ya se revisaron todos los archivos; si alguno no pasó
        (layout o datos), se avisa al equipo de asignaciones con todo lo encontrado y se detiene la corrida.

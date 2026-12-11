@@ -243,6 +243,19 @@ BEGIN
     DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
     DECLARE @campos NVARCHAR(4000) = cfg.fn_param(@cliente, 'CAMPOS_ACTUALIZA_EXISTENTES');
     DECLARE @set NVARCHAR(MAX), @d NVARCHAR(MAX), @l NVARCHAR(MAX), @sql NVARCHAR(MAX), @n INT, @existentes INT;
+    /* Base atrasada (su fecha es anterior a una actualización que ya corrió): a las cuentas existentes no se les cambian
+       los campos que mantiene la actualización, que ya trae datos más nuevos (ASIG_CAMPOS_PROTEGIDOS_ATRASADA) */
+    DECLARE @prot NVARCHAR(4000) = NULL, @f_asig DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND ESTATUS = 'OK' AND FECHA_PROCESO > @f_asig)
+    BEGIN
+        SET @prot = ISNULL(cfg.fn_param(@cliente, 'ASIG_CAMPOS_PROTEGIDOS_ATRASADA'), N'SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG');
+        SELECT @campos = STRING_AGG(CAST(c.value AS NVARCHAR(MAX)), N',')
+        FROM (SELECT DISTINCT LTRIM(RTRIM(value)) AS value FROM STRING_SPLIT(@campos, ',')) c
+        WHERE c.value NOT IN (SELECT LTRIM(RTRIM(value)) FROM STRING_SPLIT(@prot, ','));
+        DECLARE @msg_prot NVARCHAR(4000) = CONCAT(N'Base del ', CONVERT(CHAR(10), @f_asig, 103),
+            N' con una actualización más nueva: a las cuentas existentes no se les cambian ', @prot);
+        EXEC ops.sp_log @id_corrida, 'ASIG BASE ATRASADA', 'AVISO', NULL, @msg_prot;
+    END;
 
     UPDATE l SET ES_EXISTENTE = 1
     FROM stg.LAYOUT_486 l
