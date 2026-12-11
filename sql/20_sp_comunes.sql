@@ -171,20 +171,21 @@ BEGIN
     BEGIN
         INSERT INTO @dir EXEC master.sys.xp_dirtree @ruta, 1, 1;
         /* Si hay varios, el de fecha más reciente en el nombre (DD-MM-AAAA no ordena bien por nombre).
-           Las bases (asignación por segmento) que ya cargó otra corrida no se vuelven a tomar: así una segunda base
-           del mismo segmento el mismo día sí entra, y la misma base no se carga dos veces. */
+           Las bases (asignación por segmento) que ya cargó otra corrida OK o en proceso no se vuelven a tomar: así una
+           segunda base del mismo segmento el mismo día sí entra, y la misma base no se asigna dos veces (si la corrida
+           falló o se canceló, a mano sí se puede volver a correr). */
         SELECT TOP (1) @archivo = d.subdirectory
         FROM @dir d
         WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
           AND NOT (@es_base = 1 AND EXISTS (SELECT 1 FROM ops.ARCHIVO_CARGADO ac JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
-                                           WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO'
-                                             AND c.ID_CORRIDA <> @id_corrida AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG'))
+                                           WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS = 'CARGADO'
+                                             AND c.ID_CORRIDA <> @id_corrida AND c.ESTATUS IN ('OK', 'EN_PROCESO') AND c.PROCESO = 'ASIG'))
         ORDER BY cfg.fn_fecha_nombre(d.subdirectory) DESC, d.subdirectory DESC;
         IF @archivo IS NULL AND @es_base = 1
             SELECT TOP (1) @ya = CONCAT(N'YA CARGADO: ', d.subdirectory, N' (corrida ', ac.ID_CORRIDA, N')')
             FROM @dir d
-            JOIN ops.ARCHIVO_CARGADO ac ON ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO'
-            JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG' AND c.ID_CORRIDA <> @id_corrida
+            JOIN ops.ARCHIVO_CARGADO ac ON ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS = 'CARGADO'
+            JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA AND c.ESTATUS IN ('OK', 'EN_PROCESO') AND c.PROCESO = 'ASIG' AND c.ID_CORRIDA <> @id_corrida
             WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
             ORDER BY ac.ID_CORRIDA DESC;
     END;
