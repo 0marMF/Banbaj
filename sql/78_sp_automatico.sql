@@ -444,7 +444,7 @@ BEGIN
     END
     ELSE SET @cuadre = N'SIN ACTUALIZACION OK DEL DIA';
 
-    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND (FECHA_PROCESO = @fecha OR CAST(INICIO AS DATE) = @fecha) AND ESTATUS = 'OK')
     BEGIN
         BEGIN TRY
             EXEC ops.sp_arribo_automatico @fecha = @fecha, @cliente = @cliente, @sin_bajar = @sin_bajar, @resultado = @arribo OUTPUT;
@@ -460,7 +460,7 @@ BEGIN
                       OR EXISTS (SELECT 1 FROM ops.BITACORA b JOIN ops.CORRIDA c ON c.ID_CORRIDA = b.ID_CORRIDA
                                  WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ACT' AND c.FECHA_PROCESO = @fecha AND c.ESTATUS = 'OK' AND b.PASO = 'CUADRE AUTOMATICO'))
                      AND (@arribo IN (N'SIN ASIGNACION OK DEL DIA', N'ARRIBO AUTOMATICO APAGADO')
-                          OR NOT EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.FECHA_PROCESO = @fecha AND c.ESTATUS = 'OK'
+                          OR NOT EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND (c.FECHA_PROCESO = @fecha OR CAST(c.INICIO AS DATE) = @fecha) AND c.ESTATUS = 'OK'
                                          AND NOT EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = c.ID_CORRIDA AND b.PASO = 'ARRIBO SCBTEL' AND b.ESTATUS = 'OK')))
                 THEN N'TERMINADO: no falta nada del día'
                 ELSE N'Falta algo: vuelve a correrlo cuando el equipo suba lo que sigue' END AS SIGUE;
@@ -469,7 +469,7 @@ BEGIN
     SELECT c.ID_CORRIDA, c.PROCESO, c.ESTATUS, b.FECHA, b.PASO, b.ESTATUS AS ESTATUS_PASO, b.MENSAJE
     FROM ops.CORRIDA c
     OUTER APPLY (SELECT TOP (1) x.FECHA, x.PASO, x.ESTATUS, x.MENSAJE FROM ops.BITACORA x WHERE x.ID_CORRIDA = c.ID_CORRIDA ORDER BY x.ID DESC) b
-    WHERE c.CLIENTE = @cliente AND c.FECHA_PROCESO = @fecha AND c.PROCESO IN ('ACT', 'ASIG') AND c.ESTATUS <> 'REVERTIDA'
+    WHERE c.CLIENTE = @cliente AND (c.FECHA_PROCESO = @fecha OR CAST(c.INICIO AS DATE) = @fecha) AND c.PROCESO IN ('ACT', 'ASIG') AND c.ESTATUS <> 'REVERTIDA'
     ORDER BY c.ID_CORRIDA;
 END;
 GO

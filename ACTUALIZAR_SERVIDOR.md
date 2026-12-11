@@ -28,6 +28,11 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 14 | El DAT actualizado en TXT (`DAT486_<aaaammdd>.txt`, separado por `\|`) al terminar la actualización y cada asignación | `50_sp_salidas.sql` y la semilla |
 | 15 | Recordatorio para subir los saldos (`RECORDATORIO_SALDOS_486`) mientras el SCBSDOS no se ve en CYBER | `76_sp_arribo_cyber.sql` y la semilla |
 | 16 | Continuar a mano lo que hace el job después de la actualización y la asignación (`ops.sp_continuar_a_mano`) | `78_sp_automatico.sql` y `sql/instalacion/11_continuar_a_mano.sql` |
+| 17 | Job por pasos (actualización, cuadre, asignación, arribo y correos) | `60_sp_orquestadores.sql` y `sql/instalacion/02_crear_job_486.sql` |
+| 18 | Bases atrasadas y segunda base del mismo segmento: corren solas con la fecha de su nombre | `10_funciones.sql`, `20_sp_comunes.sql`, `30_sp_asignacion.sql`, `60`, `76`, `78` y la semilla |
+| 19 | Bitácora con cómo se ejecutó (`JOB` o `MANUAL`) y qué usuario | `01_esquemas_tablas.sql` |
+| 20 | Reenvío a mano de correos que no salieron y aviso del job | `03_correo.sql`, `25_sp_correo.sql` y `60` |
+| 21 | Un usuario por persona del equipo de asignaciones | `sql/instalacion/04_accesos_remotos.sql` |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -267,6 +272,59 @@ EXEC ops.sp_continuar_a_mano @fecha = '2026-12-10';  -- la FECHA_PROCESO de las 
 ```
 
 No arranca corridas nuevas ni repite lo que ya quedó OK. Córrelo cada vez que el equipo suba algo (o cada 30 minutos) hasta que la columna `SIGUE` diga `TERMINADO`. El script `11_continuar_a_mano.sql` trae además el detalle de los pasos y qué significa cada respuesta.
+
+### 17. Job por pasos
+
+El job **Banbaj 486 diario** pasa de un paso (`ops.sp_diario_486`) a cinco, cada 30 minutos de lunes a viernes:
+
+| Paso | Procedimiento | Qué hace |
+| --- | --- | --- |
+| 1 Actualizacion | `ops.sp_paso_actualizacion` | Corre la actualización si llegaron sus archivos y no ha corrido hoy |
+| 2 Cuadre de pagos | `ops.sp_paso_cuadre` | Revisa los pagos del SCBPAG en CYBER; a la hora límite cierra y avisa |
+| 3 Asignacion | `ops.sp_paso_asignacion` | Corre las bases que ninguna corrida ha cargado (punto 18). Solo con la actualización de hoy OK |
+| 4 Arribo | `ops.sp_paso_arribo` | Saldos, gescar, teléfonos, SCBTEL, recordatorios y fin de asignación |
+| 5 Correos | `ops.sp_paso_correos` | Avisa si hay correos que no salieron (punto 20) |
+
+- Cada paso sigue al siguiente aunque falle; si un paso termina con error, queda marcado como fallido en el historial del job, con el mensaje.
+- Para correr un solo paso: *Start Job at Step…* en el Agente, o su procedimiento. `ops.sp_diario_486` sigue funcionando y corre los cinco en orden.
+- Corre `sql/instalacion/02_crear_job_486.sql` para rehacer el job. Si el job existía, conserva si estaba encendido o apagado (ahora está apagado: enciéndelo cuando quieras que corra solo).
+
+### 18. Bases atrasadas y segunda base del mismo segmento
+
+- **Fecha de la base = la de su nombre.** `BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC` corre con fecha 09/12 aunque se procese el 10: las cuentas quedan con la fecha en que llegó. Puede estar en la carpeta de su día o en la de hoy.
+- **El paso de asignación busca bases pendientes** en la carpeta de hoy y en las de los últimos `ASIG_DIAS_ATRAS` días (5), y las corre de la más vieja a la más nueva. Una base que reemplaza a otra (la nueva trae las mismas cuentas, agregando y quitando) corre después de la vieja: así las cuentas de la vieja conservan su fecha y la nueva deja todo al día.
+- **Base atrasada con una actualización más nueva:** a las cuentas existentes no se les cambian `ASIG_CAMPOS_PROTEGIDOS_ATRASADA` (`SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG`); las nuevas entran con lo de la base. Queda el aviso `ASIG BASE ATRASADA` en la bitácora y llega el hallazgo "Base maestra atrasada".
+- **Segunda base del mismo segmento el mismo día:** corre como otra asignación. Antes se ignoraba.
+- **La misma base no se asigna dos veces:** se reconoce por el archivo (ruta y nombre). Si la corrida falló, el job no la reintenta sola: se corrige y se corre a mano, o se revierte y el job la vuelve a tomar.
+- **Varias bases del mismo segmento en una carpeta:** se toma la de fecha más reciente en el nombre. Antes se tomaba la última por orden alfabético, y con DD-MM-AAAA eso no es por fecha.
+- La asignación pide una actualización OK de su día **o de uno posterior** (antes, del mismo día).
+- El arribo revisa también las asignaciones de bases atrasadas que corrieron hoy.
+- A mano sigue igual: `EXEC ops.sp_asignacion_486 @fecha = '2026-12-09';` revisa la carpeta del 9. Para ver qué bases tiene pendientes el job: `EXEC ops.sp_bases_pendientes;`.
+
+### 19. Quién y cómo se ejecutó
+
+`ops.CORRIDA` y `ops.BITACORA` tienen `ORIGEN` (`JOB` o `MANUAL`) y `USUARIO` (el login real de quien lo corrió; en las corridas ya existía, ahora con `ORIGINAL_LOGIN`). Se llenan solos en todo lo que se registra: corridas, pasos, reversas, reenvíos, marcas de arribo, retiros y etiquetado. Los pasos del job marcan su sesión como `JOB`.
+
+```sql
+SELECT TOP (50) ID_CORRIDA, FECHA, PASO, ESTATUS, ORIGEN, USUARIO, MENSAJE FROM ops.BITACORA ORDER BY ID DESC;
+```
+
+### 20. Correos que no salieron
+
+Cada correo guarda ahora su cuerpo, perfil e importancia en `mail.ENVIO`. Si Database Mail no pudo mandarlo (error al enviarlo o quedó "failed"), el paso 5 del job manda un hallazgo una sola vez con la lista. Se reenvían a mano:
+
+```sql
+EXEC ops.sp_reenviar_correos @solo_ver = 1;                  -- cuáles no salieron hoy
+EXEC ops.sp_reenviar_correos;                                -- reenvía los de hoy
+EXEC ops.sp_reenviar_correos @desde = '2026-12-10 08:00';    -- desde una hora
+EXEC ops.sp_reenviar_correos @id_envio = 1234;               -- uno en específico (aunque haya salido)
+```
+
+El reenvío usa el mismo asunto, cuerpo, destinatarios y adjuntos; queda ligado al original (`REENVIO_DE` / `REENVIADO_EN`) y en la bitácora de la corrida (`CORREO REENVIO`). Los correos de antes de esta versión se reenvían con el cuerpo que guardó Database Mail.
+
+### 21. Un usuario por persona
+
+`sql/instalacion/04_accesos_remotos.sql` trae tres renglones para el equipo de asignaciones (`<<DOMINIO\asignaciones1>>`…): pon el usuario de Windows de cada persona (o un usuario de SQL con contraseña). Van como `ADMIN` porque correr a mano la asignación o la actualización completas escribe los archivos de salida (xp_cmdshell) y reenviar correos de otros necesita ver Database Mail completo; con `OPERADOR` pueden continuar el día, marcar arribos, revisar y consultar. No compartan usuario: la bitácora guarda quién corrió cada cosa.
 
 ### Verificación de estos cambios
 

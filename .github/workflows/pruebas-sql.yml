@@ -97,6 +97,27 @@ jobs:
                            WHERE i.object_id = OBJECT_ID('dat.DAT_486') AND i.is_primary_key = 1 AND c.name = 'RIESGO')
               THROW 50999, 'La llave primaria del DAT no es RIESGO', 1;" | tee -a resultado.txt
 
+      - name: Job por pasos (sql/instalacion/02)
+        if: always()
+        run: |
+          set -o pipefail
+          echo "== sql/instalacion/02_crear_job_486.sql" | tee -a resultado.txt
+          sed "s/N'BNABAJ_486'/N'Banbaj'/" sql/instalacion/02_crear_job_486.sql > /tmp/job02.sql
+          docker cp /tmp/job02.sql sql:/tmp/job02.sql
+          sq() { docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 "$@"; }
+          sq -i /tmp/job02.sql | tee -a resultado.txt
+          sq -Q "EXEC msdb.dbo.sp_update_job @job_name = N'Banbaj 486 diario', @enabled = 0;"
+          sq -i /tmp/job02.sql | tee -a resultado.txt          # segunda vez: conserva apagado
+          out=$(sq -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT((SELECT COUNT(*) FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'), '|',
+                 (SELECT enabled FROM msdb.dbo.sysjobs WHERE name = N'Banbaj 486 diario'));" | tr -d '\r' | tail -1)
+          if [ "$out" = "5|0" ]; then echo "OK  JOB: 5 pasos y conserva si estaba apagado" | tee -a resultado.txt
+          else echo "FALLA  JOB: esperado=[5|0] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+          # cada paso compila y corre (fuera de horario hábil o sin archivos solo responde)
+          sq -d Banbaj -Q "EXEC sp_set_session_context N'BANBAJ_ORIGEN', N'JOB'; DECLARE @r NVARCHAR(2000);
+            EXEC ops.sp_paso_actualizacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_cuadre @fecha = '2031-03-03', @resultado = @r OUTPUT;
+            EXEC ops.sp_paso_asignacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_arribo @fecha = '2031-03-03', @resultado = @r OUTPUT;
+            EXEC ops.sp_paso_correos @resultado = @r OUTPUT;" | tee -a resultado.txt
+
       - name: La semilla conserva la temporada encendida
         if: always()
         run: |
@@ -169,6 +190,8 @@ jobs:
           chk() { tot=$((tot+1)); if [ "$1" = "si" ]; then ok=$((ok+1)); echo "OK  $2" | tee -a resultado.txt; else echo "FALLA  $2" | tee -a resultado.txt; fi; }
           q ci_consulta "$CO" "SELECT COUNT(*) FROM ops.CORRIDA;" > /dev/null && r=si || r=no; chk $r "consulta lee ops.CORRIDA"
           q ci_consulta "$CO" "UPDATE cfg.PARAMETRO SET VALOR = VALOR WHERE 1 = 0;" > /dev/null && r=no || r=si; chk $r "consulta no puede escribir"
+          u=$(q ci_operador "$OP" "EXEC ops.sp_log 1, 'PRUEBA USUARIO', 'OK', NULL, N'ci'; SELECT TOP (1) CONCAT(ORIGEN, ':', USUARIO) FROM ops.BITACORA WHERE PASO = 'PRUEBA USUARIO' ORDER BY ID DESC;" | tr -d '\r' | tail -1)
+          [ "$u" = "MANUAL:ci_operador" ] && r=si || r=no; chk $r "la bitácora guarda quién lo corrió y que fue a mano ($u)"
           q ci_consulta "$CO" "SELECT COUNT(*) FROM cfg.CREDENCIAL;" > /dev/null && r=no || r=si; chk $r "consulta no ve cfg.CREDENCIAL"
           q ci_operador "$OP" "SELECT COUNT(*) FROM cfg.CREDENCIAL;" > /dev/null && r=no || r=si; chk $r "operador no ve cfg.CREDENCIAL"
           out=$(q ci_operador "$OP" "DECLARE @u NVARCHAR(128), @c NVARCHAR(256); EXEC cfg.sp_credencial_leer 'X', @u OUTPUT, @c OUTPUT;" || true); echo "$out" | grep -qi "denied\|denegado" && r=si || { r=no; echo "$out" | head -3 | tee -a resultado.txt; }; chk $r "operador no puede leer credenciales"

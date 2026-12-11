@@ -26,8 +26,15 @@ USE master;
 
 DECLARE @base SYSNAME = N'BNABAJ_486';
 DECLARE @accesos TABLE (LOGIN SYSNAME, NIVEL VARCHAR(10), CLAVE NVARCHAR(128) NULL);
+/* Equipo de asignaciones: un inicio de sesión por persona, para que la bitácora diga quién corrió cada cosa
+   (ops.CORRIDA.USUARIO y ops.BITACORA.USUARIO; lo del job queda con ORIGEN = JOB). No compartan un usuario.
+   Quien vaya a correr a mano la asignación o la actualización completas (escriben los archivos de salida) o a
+   reenviar correos de otros usuarios necesita ADMIN; con OPERADOR puede continuar el día (ops.sp_continuar_a_mano),
+   marcar arribos, revisar y consultar. */
 INSERT INTO @accesos (LOGIN, NIVEL, CLAVE) VALUES
-    (N'<<DOMINIO\usuario1>>', 'OPERADOR', NULL),        -- Windows: CLAVE en NULL
+    (N'<<DOMINIO\asignaciones1>>', 'ADMIN', NULL),     -- Windows: CLAVE en NULL
+    (N'<<DOMINIO\asignaciones2>>', 'ADMIN', NULL),
+    (N'<<DOMINIO\asignaciones3>>', 'ADMIN', NULL),
     (N'<<DOMINIO\usuario2>>', 'CONSULTA', NULL);
 --  (N'banbaj_consulta',     'CONSULTA', N'<<contraseña>>');   -- usuario SQL (modo mixto)
 

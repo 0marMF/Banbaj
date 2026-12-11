@@ -137,7 +137,7 @@ Todo lo que lee o escribe archivos (`BULK INSERT`, OLE, 7-Zip) lo hace la **cuen
 
 ### 2. Job diario (`02_crear_job_486.sql`)
 
-Crea el job **Banbaj 486 diario** en el Agente de SQL Server. Corre un solo paso, `EXEC ops.sp_diario_486;`, en la base BNABAJ_486, cada 30 minutos de lunes a viernes entre 07:00 y 22:00. El procedimiento revisa si ya llegaron los archivos y si ya corrió hoy, así que repetirlo no duplica nada. Si la base tiene otro nombre, cambiar `@base` al inicio del script.
+Crea el job **Banbaj 486 diario** en el Agente de SQL Server, con cinco pasos (actualización, cuadre de pagos, asignación, arribo y correos) en la base BNABAJ_486, cada 30 minutos de lunes a viernes entre 07:00 y 22:00. Cada paso revisa qué falta y no repite lo que ya corrió. Si el job ya existía, al volver a correr el script conserva si estaba encendido o apagado. Si la base tiene otro nombre, cambiar `@base` al inicio del script.
 
 ### 3. Rutas, Oracle y credenciales (`03_parametros_y_credenciales.sql`)
 
@@ -413,7 +413,7 @@ Cuando no se vaya a migrar (ya en producción), borra también los stores y tabl
 
 ### Lo que hace el job solo
 
-Cada 30 minutos el job llama `ops.sp_diario_486`. Esto es lo que hace:
+Cada 30 minutos el job corre cinco pasos. Cada paso sigue al siguiente aunque falle, y en el historial del job se ve cuál falló (`1 Actualizacion`, `2 Cuadre de pagos`, `3 Asignacion`, `4 Arribo`, `5 Correos`). Se puede correr un solo paso con *Start Job at Step…* o con su procedimiento (`ops.sp_paso_actualizacion`, `ops.sp_paso_cuadre`, `ops.sp_paso_asignacion`, `ops.sp_paso_arribo`, `ops.sp_paso_correos`); `ops.sp_diario_486` corre los cinco en orden. Lo que corre el job queda en la bitácora con `ORIGEN = JOB`; lo que corre una persona, con `ORIGEN = MANUAL` y su usuario. Esto es lo que hacen:
 
 1. **Fin de semana:** no hace nada.
 2. **Actualización (ACT):** si ya están los archivos de saldos del día, corre `ops.sp_actualizacion_486`. Genera:
@@ -421,14 +421,20 @@ Cada 30 minutos el job llama `ops.sp_diario_486`. Esto es lo que hace:
    - los scripts de CYBER ACT\_SALDOS, ACT\_VENCIDO, ACT\_PAGMIN y ACT\_PVS\_REE (este último marca PVS/REE en `RCVRY.uda1`), que el job **ejecuta solo en CYBER** al terminar (`ops.sp_act_cyber`)
    - escribe los archivos de la corrida en su carpeta (`ops.sp_exportar_auto`)
    - en cada vuelta posterior cuadra los pagos del SCBPAG contra CYBER (`ops.sp_cuadre_automatico`); si a las 17:00 (`CUADRE_PAGOS_HORA_LIMITE`) falta alguno, manda la lista en el correo de hallazgos
-3. **Asignación (ASIG):** solo después de una ACT en OK y si llegó la base. Corre `ops.sp_asignacion_486`:
+3. **Asignación (ASIG):** solo después de la ACT del día en OK. Toma las bases maestras que ninguna corrida ha cargado, de la carpeta de hoy y de los últimos `ASIG_DIAS_ATRAS` días (5), de la más vieja a la más nueva:
+   - Cada base corre **con la fecha de su nombre** (`BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC` → 09/12), aunque se procese otro día: las cuentas quedan con la fecha en que llegó la base. Puede estar en la carpeta de su día o en la de hoy.
+   - Si ya corrió una actualización más nueva, a las cuentas existentes no se les cambian los campos que mantiene la actualización (`ASIG_CAMPOS_PROTEGIDOS_ATRASADA`: saldo, vencido, pago mínimo, PVS y segmento); las nuevas sí entran con lo de la base. Llega un hallazgo "Base maestra atrasada".
+   - Una segunda base del mismo segmento el mismo día corre como otra asignación. La misma base (el mismo archivo) nunca se asigna dos veces.
+   - Si una asignación falla, las siguientes esperan: se corrige y se vuelve a correr a mano, o se revierte y el job la vuelve a tomar.
+   - Si hay varias bases del mismo segmento en una carpeta, se toma la de fecha más reciente en el nombre (no por orden alfabético).
+   Cada asignación (`ops.sp_asignacion_486`):
    - Manda el correo **INICIO\_ASIG\_486** a Operación.
    - Trae de CYBER las quejas (telbaj del grupo 1) y el plan de numeración vigente.
    - Homologa, valida, asigna folios y aplica exclusiones.
    - Genera SCBSDOS, SCBTEL, sub\_mst, sub\_mail, gescar y la copia del DAT para MIS.
    - Si hay validaciones, manda sus avisos: saldo ≤0 en Consumo, pagos negativos (al equipo de asignaciones) o números cortados por Excel en la base maestra.
    - Con más de 100 cuentas nuevas avisa con ALERTA\_NUEVAS\_486.
-4. Si llega la base de un segmento que ese día no se asignó (por ejemplo Consumo después de TDC), corre otra asignación solo con ese segmento. Si la ACT y las ASIG del día ya están hechas, contesta "DIA COMPLETO" y no repite nada. En ese momento revisa el **arribo automático a CYBER** (`ops.sp_arribo_automatico`, `ARRIBO_AUTOMATICO = 1`):
+4. **Arribo automático a CYBER** (`ops.sp_arribo_automatico`, `ARRIBO_AUTOMATICO = 1`) de las asignaciones de hoy, incluidas las de bases atrasadas que corrieron hoy:
    - **Saldos:** en cuanto detecta que el operador ya subió el SCBSDOS (las cuentas del SCBSDOS de esa asignación ya tienen `DMHOSTUP` del día), escribe y avisa los gescar de nuevas, reasignadas y sin teléfono (este último sale de nuestro archivo de teléfonos).
    - **Teléfonos:** enseguida enciende la bandera 416. Con `TEL_DEPURACION = DIFERENCIA` baja la foto de `PHONE`, la compara con nuestro archivo y sube solo los cambios; si quedaron completos en CYBER, ejecuta `JSP_TELEFONOS_DEPURA_486` (con `ACTUAL`: remesa completa y `JSP_TEL_REMESA_486_BANBAJ`). Apaga la bandera, escribe y avisa el SCBTEL. Si no cuadra (50776) o se inactivaría demasiado (50779), no se toca CYBER, no sale el SCBTEL, se apaga la bandera y llega un hallazgo.
    - **Correos:** con los teléfonos OK, inserta los correos nuevos en `ADDRESS`, enciende la bandera 416, carga la remesa, ejecuta `JSP_CORREOS_486_BANBAJ` y apaga la bandera.
@@ -437,7 +443,16 @@ Cada 30 minutos el job llama `ops.sp_diario_486`. Esto es lo que hace:
 
 Las devoluciones que detectan la asignación y la actualización **se aplican solas** salvo que en algún segmento superen el 50 % de sus cuentas en el DAT. Después se escriben los archivos y sale el ZIP con el correo de devolución. El retiro en CYBER también es automático (`RETIRO_CYBER_AUTOMATICO`). Ya no se genera `MX_G1MCT_DVBJIG_*` para `Cyber_00`: AEM toma las cuentas retiradas del día de su vista `aem.RETIROS_HOY`. Si superan el tope, o algún paso automático falla, llega el **correo de hallazgos** (`HALLAZGO_486`) solo al equipo de asignaciones con el detalle y qué hacer.
 
-Si algo falla, la corrida queda en ERROR, el DAT se regresa solo a como estaba (ver *Respaldo y retroceso*) y el job no vuelve a intentar ese proceso ese día.
+5. **Correos:** si Database Mail no pudo mandar algún correo (por ejemplo, reiniciaron el servidor de correo), manda un hallazgo una sola vez con la lista. Se reenvían a mano, con el mismo asunto, cuerpo, destinatarios y adjuntos:
+
+   ```sql
+   EXEC ops.sp_reenviar_correos @solo_ver = 1;                  -- cuáles no salieron hoy
+   EXEC ops.sp_reenviar_correos;                                -- reenvía los de hoy
+   EXEC ops.sp_reenviar_correos @desde = '2026-12-10 08:00';    -- desde una hora
+   EXEC ops.sp_reenviar_correos @id_envio = 1234;               -- uno en específico
+   ```
+
+Si algo falla, la corrida queda en ERROR, el DAT se regresa solo a como estaba (ver *Respaldo y retroceso*) y el job no vuelve a intentar esa misma base o actualización; se corrige y se corre a mano (o se revierte y el job la vuelve a tomar).
 
 ### Lo que hace el operador después de cada corrida
 

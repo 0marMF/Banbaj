@@ -622,7 +622,8 @@ BEGIN
         DECLARE @c INT, @r1 NVARCHAR(400), @todas NVARCHAR(4000) = N'', @k INT = 0;
         DECLARE ca CURSOR LOCAL FAST_FORWARD FOR
             SELECT ID_CORRIDA FROM ops.CORRIDA
-            WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK'
+            WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND ESTATUS = 'OK'
+              AND (FECHA_PROCESO = @fecha OR CAST(INICIO AS DATE) = @fecha)      -- también las bases atrasadas que corrieron hoy
             ORDER BY ID_CORRIDA;
         OPEN ca; FETCH NEXT FROM ca INTO @c;
         WHILE @@FETCH_STATUS = 0
@@ -722,13 +723,15 @@ BEGIN
             @n_sdos INT = 0, @n_hoy INT = 0, @ok_sdos BIT = 0, @f_corr DATE, @espera_de INT, @n_previas INT = 0, @previas NVARCHAR(400);
     IF @usa_hostup = 1
     BEGIN
-        SELECT @f_corr = FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id;
+        DECLARE @dia_corr DATE;
+        SELECT @f_corr = FECHA_PROCESO, @dia_corr = CAST(INICIO AS DATE) FROM ops.CORRIDA WHERE ID_CORRIDA = @id;
         SELECT CUENTA INTO #s FROM ops.fn_arribo_cuentas_sdos(@id);
         CREATE UNIQUE CLUSTERED INDEX IX ON #s (CUENTA);
         /* Cuentas que ya venían en otra asignación OK anterior del mismo día */
         SELECT p.ID_CORRIDA, f.CUENTA INTO #prev
         FROM ops.CORRIDA p CROSS APPLY ops.fn_arribo_cuentas_sdos(p.ID_CORRIDA) f
-        WHERE p.CLIENTE = @cliente AND p.PROCESO = 'ASIG' AND p.ESTATUS = 'OK' AND p.FECHA_PROCESO = @f_corr AND p.ID_CORRIDA < @id
+        WHERE p.CLIENTE = @cliente AND p.PROCESO = 'ASIG' AND p.ESTATUS = 'OK' AND p.ID_CORRIDA < @id
+          AND (p.FECHA_PROCESO = @f_corr OR CAST(p.INICIO AS DATE) = @dia_corr)      -- mismo día de base o corridas el mismo día (base atrasada)
           AND EXISTS (SELECT 1 FROM #s s WHERE s.CUENTA = f.CUENTA);
         SELECT @espera_de = MIN(pr.ID_CORRIDA) FROM #prev pr
         WHERE NOT EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = pr.ID_CORRIDA AND b.PASO = 'ARRIBO SALDOS' AND b.ESTATUS = 'OK');
