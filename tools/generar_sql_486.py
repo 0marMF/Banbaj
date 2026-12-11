@@ -679,6 +679,7 @@ PARAMETROS = [
     ("RESPALDO_LOG_MAX_HORAS", "3", "Horas máximas sin respaldo del log (modelo FULL) antes de avisar"),
     ("ESPACIO_MIN_LIBRE_GB", "50", "GB libres mínimos en la unidad de respaldos (D:, 400 GB): con menos llega un hallazgo y la revisión de la base marca FALLA"),
     ("VIGILAR_JOB", "1", "1 = ops.sp_vigilar_job avisa si el Agente está detenido, el job diario dejó de correr o faltan respaldos (lo llaman el paso 5 y el Programador de tareas de Windows)"),
+    ("ADMIN_BD_DIA_INDICES", "1", "Día de la semana en que el job \"Banbaj 486 administrador BD\" arregla índices y estadísticas (1 = domingo … 7 = sábado; 0 = nunca)"),
     ("DAT_LOG_MAX_FILAS", "5000", "Máximo de renglones de detalle (cuenta, campo, antes y después) que guarda el log del DAT por cada sentencia hecha a mano (ops.DAT_CAMBIO_DETALLE). 0 = solo el resumen"),
     ("ASIG_CAMPOS_PROTEGIDOS_ATRASADA", "SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG", "En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización"),
     ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),

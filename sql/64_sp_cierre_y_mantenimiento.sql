@@ -501,19 +501,7 @@ BEGIN
     DECLARE @f INT, @c INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486'), 0), @msg NVARCHAR(4000), @tabla NVARCHAR(MAX),
             @desde DATETIME2(0) = SYSDATETIME();
     EXEC ops.sp_retencion @confirmar = @confirmar;
-    IF @confirmar = 1
-        BEGIN TRY
-            EXEC ops.sp_mantener_indices;                 -- sql/66
-        END TRY
-        BEGIN CATCH
-        END CATCH;
-    EXEC ops.sp_probar_restauracion @fallas = @f OUTPUT;
-    BEGIN TRY
-        EXEC ops.sp_revision_dba @guardar = 1;            -- sql/66: lo que esté en FALLA o AVISO queda en ops.MANTENIMIENTO
-    END TRY
-    BEGIN CATCH
-    END CATCH;
-    SET @f += (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE FECHA >= @desde AND REVISION LIKE N'DBA %' AND RESULTADO = 'FALLA');
+    EXEC ops.sp_probar_restauracion @fallas = @f OUTPUT;     -- la revisión de la base y los índices van en su propio job (sql/66)
     SET @msg = CONCAT(N'Mantenimiento: ', CASE WHEN @f = 0 THEN N'restauración y respaldo de la base OK' ELSE CONCAT(@f, N' revisión(es) con FALLA') END);
     IF @c > 0
     BEGIN

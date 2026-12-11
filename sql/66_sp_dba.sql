@@ -8,8 +8,9 @@ GO
    Respaldos: completo diario (ops.sp_respaldar_bd, sql/64) que antes de respaldar revisa que quepa; respaldo del log
               cada hora (ops.sp_respaldar_log) para poder regresar a cualquier hora (con modelo de recuperación FULL,
               sql/instalacion/12_administracion_bd.sql). ops.sp_comandos_restaurar arma los RESTORE hasta una hora.
-   Salud:     ops.sp_revision_dba (archivos, crecimiento, log, VLF, espacio, respaldos, tablas, índices, opciones,
-              Agente y jobs) y ops.sp_mantener_indices (semanal).
+   Salud:     job propio "Banbaj 486 administrador BD" (ops.sp_administracion_bd, diario 05:00): ops.sp_revision_dba
+              (archivos, crecimiento, log, VLF, espacio, respaldos, tablas, índices, opciones, Agente y jobs) y, los
+              domingos, ops.sp_mantener_indices.
    Vigilancia: ops.sp_vigilar_job avisa si el Agente de SQL Server está detenido o el job diario dejó de correr.
               Lo llama el Programador de tareas de Windows (tools/vigilar_job_486.cmd), porque si el Agente se
               detiene ningún job corre; Database Mail sí funciona sin el Agente.
@@ -251,7 +252,7 @@ BEGIN
                 ELSE CONCAT(IIF(sj.enabled = 1, N'encendido', N'APAGADO'), N' · última vez ',
                             ISNULL(CONCAT(IIF(h.run_status = 1, N'OK', N'con error'), N' ', msdb.dbo.agent_datetime(h.run_date, h.run_time)), N'nunca')) END,
            CASE WHEN sj.job_id IS NULL THEN N'Correr sql/instalacion/02_crear_job_486.sql.' END
-    FROM (VALUES (N'Banbaj 486 diario'), (N'Banbaj 486 respaldo'), (N'Banbaj 486 respaldo log'), (N'Banbaj 486 mantenimiento'), (N'Banbaj 486 ladas')) j(NOMBRE)
+    FROM (VALUES (N'Banbaj 486 diario'), (N'Banbaj 486 respaldo'), (N'Banbaj 486 respaldo log'), (N'Banbaj 486 mantenimiento'), (N'Banbaj 486 administrador BD'), (N'Banbaj 486 ladas')) j(NOMBRE)
     LEFT JOIN msdb.dbo.sysjobs sj ON sj.name = j.NOMBRE
     OUTER APPLY (SELECT TOP (1) run_status, run_date, run_time FROM msdb.dbo.sysjobhistory WHERE job_id = sj.job_id AND step_id = 0 ORDER BY instance_id DESC) h;
 
@@ -370,5 +371,51 @@ BEGIN
         FETCH NEXT FROM v INTO @p, @k;
     END;
     CLOSE v; DEALLOCATE v;
+END;
+GO
+
+/* ---------- Job "Banbaj 486 administrador BD" ---------- */
+/* Todos los días a las 05:00: revisión de la base como administrador (ops.sp_revision_dba). Lo que quede en FALLA manda
+   un hallazgo con la tabla de revisiones; lo que no esté OK queda en ops.MANTENIMIENTO. El día ADMIN_BD_DIA_INDICES
+   (de fábrica 1 = domingo) además arregla índices y estadísticas (ops.sp_mantener_indices).
+   @indices: NULL = según el día, 1 = sí, 0 = no. */
+CREATE OR ALTER PROCEDURE ops.sp_administracion_bd
+    @indices   BIT = NULL,
+    @resultado NVARCHAR(400) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @c INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486'), 0), @f INT, @a INT, @msg NVARCHAR(4000), @tabla NVARCHAR(MAX),
+            @dia INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'ADMIN_BD_DIA_INDICES')), 1);
+    DECLARE @rev TABLE (O INT IDENTITY(1,1), AREA NVARCHAR(30), REVISION NVARCHAR(120), RESULTADO VARCHAR(6), VALOR NVARCHAR(1000), ACCION NVARCHAR(1000));
+    /* Domingo = 1 sin importar @@DATEFIRST */
+    IF @indices IS NULL SET @indices = CASE WHEN (DATEPART(WEEKDAY, GETDATE()) + @@DATEFIRST - 1) % 7 + 1 = @dia THEN 1 ELSE 0 END;
+    IF @indices = 1
+        BEGIN TRY
+            EXEC ops.sp_mantener_indices;
+        END TRY
+        BEGIN CATCH
+            SET @msg = LEFT(N'Índices: ' + ERROR_MESSAGE(), 1000);
+            INSERT INTO ops.MANTENIMIENTO (REVISION, RESULTADO, DETALLE) VALUES (N'Índices y estadísticas', 'FALLA', @msg);
+        END CATCH;
+    INSERT INTO @rev (AREA, REVISION, RESULTADO, VALOR, ACCION) EXEC ops.sp_revision_dba @guardar = 1;
+    SELECT @f = SUM(CASE WHEN RESULTADO = 'FALLA' THEN 1 ELSE 0 END), @a = SUM(CASE WHEN RESULTADO = 'AVISO' THEN 1 ELSE 0 END) FROM @rev;
+    SET @resultado = CONCAT(N'ADMINISTRADOR BD: ', ISNULL(@f, 0), N' en FALLA · ', ISNULL(@a, 0), N' con AVISO', CASE WHEN @indices = 1 THEN N' · índices revisados' ELSE N'' END);
+    IF @c > 0
+    BEGIN
+        DECLARE @est VARCHAR(10) = CASE WHEN @f > 0 THEN 'AVISO' ELSE 'OK' END;
+        EXEC ops.sp_log @c, 'ADMINISTRADOR BD', @est, @f, @resultado;
+    END;
+    IF @f > 0 AND @c > 0
+    BEGIN
+        SET @tabla = (SELECT AREA AS [Área], REVISION AS [Revisión], RESULTADO AS [Resultado], ISNULL(VALOR, N'') AS [Valor], ISNULL(ACCION, N'') AS [Qué hacer]
+                      FROM @rev WHERE RESULTADO IN ('FALLA', 'AVISO') ORDER BY CASE RESULTADO WHEN 'FALLA' THEN 0 ELSE 1 END, O FOR JSON PATH);
+        SET @msg = CONCAT(@resultado, N' (', CONVERT(CHAR(10), GETDATE(), 103), N')');
+        BEGIN TRY
+            EXEC mail.sp_hallazgo @c, N'Administrador de la base con fallas', @msg, N'Estado completo: EXEC ops.sp_revision_dba;', @tabla;
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+    END;
 END;
 GO

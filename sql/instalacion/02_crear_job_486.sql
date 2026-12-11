@@ -87,7 +87,7 @@ GO
 
 /* "Banbaj 486 mantenimiento": los domingos a las 06:00 depura lo viejo (ops.sp_retencion: salidas y scripts de más de
    RETENCION_SALIDAS_DIAS, bitácora de más de RETENCION_BITACORA_DIAS, cuerpo de correos de más de RETENCION_CORREOS_DIAS)
-   y prueba que el último respaldo del DAT se pueda restaurar y que la base tenga respaldo completo reciente
+   y prueba que el último respaldo del DAT se pueda restaurar y que el respaldo de la base se pueda restaurar
    (ops.sp_probar_restauracion). Si algo falla llega HALLAZGO_486. Historial: ops.MANTENIMIENTO. */
 DECLARE @base SYSNAME = N'BNABAJ_486', @job SYSNAME = N'Banbaj 486 mantenimiento', @id UNIQUEIDENTIFIER;
 
@@ -136,5 +136,22 @@ EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_name = N'sp_respaldar_log', @s
 EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Cada hora', @enabled = 1,
      @freq_type = 4, @freq_interval = 1, @freq_subday_type = 8, @freq_subday_interval = 1,
      @active_start_time = 1500, @active_end_time = 235959;               -- a los 15 minutos de cada hora
+EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
+GO
+
+/* "Banbaj 486 administrador BD": todos los días a las 05:00 revisa la base como administrador (respaldos, espacio en D:,
+   archivos y crecimiento, log, índices, opciones, Agente y jobs) y manda hallazgo si algo está en FALLA; los domingos
+   además arregla índices y estadísticas (ops.sp_administracion_bd). */
+DECLARE @base SYSNAME = N'BNABAJ_486', @job SYSNAME = N'Banbaj 486 administrador BD', @id UNIQUEIDENTIFIER;
+
+IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @job)
+    EXEC msdb.dbo.sp_delete_job @job_name = @job;
+
+EXEC msdb.dbo.sp_add_job @job_name = @job, @enabled = 1,
+     @description = N'Revisión diaria de la base como administrador e índices los domingos (ops.sp_administracion_bd)', @job_id = @id OUTPUT;
+EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_name = N'sp_administracion_bd', @subsystem = N'TSQL', @database_name = @base,
+     @command = N'EXEC sp_set_session_context N''BANBAJ_ORIGEN'', N''JOB''; EXEC ops.sp_administracion_bd;';
+EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Diario 05:00', @enabled = 1,
+     @freq_type = 4, @freq_interval = 1, @active_start_time = 50000;
 EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
 GO

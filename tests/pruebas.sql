@@ -2734,7 +2734,8 @@ EXEC ops.sp_respaldar_bd;
 EXEC ops.sp_respaldar_log @resultado = @r2 OUTPUT;
 INSERT INTO @cmd EXEC ops.sp_comandos_restaurar;
 INSERT INTO @rev EXEC ops.sp_revision_dba;
-EXEC ops.sp_mantener_indices;
+DECLARE @adm NVARCHAR(400);
+EXEC ops.sp_administracion_bd @indices = 1, @resultado = @adm OUTPUT;                  -- job "Banbaj 486 administrador BD"
 SET @h0 = (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Vigilancia de Banbaj%');
 EXEC ops.sp_vigilar_job @resultado = @v1 OUTPUT;
 EXEC ops.sp_vigilar_job @resultado = @v2 OUTPUT;                          -- misma hora: no repite el correo
@@ -2747,13 +2748,15 @@ SET @rd = CONCAT(CASE WHEN @r1 LIKE N'MODELO SIMPLE%' THEN 'SIMPLE' ELSE @r1 END
                  (SELECT RESULTADO FROM @rev WHERE REVISION = N'Último respaldo del log'), '|',
                  SIGN((SELECT COUNT(*) FROM @rev WHERE AREA = N'Archivos')), SIGN((SELECT COUNT(*) FROM @rev WHERE AREA = N'Tablas')), '|',
                  (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE ID > @m0 AND REVISION = N'Índices y estadísticas' AND RESULTADO = 'OK'), '|',
+                 CASE WHEN @adm LIKE N'ADMINISTRADOR BD: % en FALLA · % con AVISO · índices revisados'
+                           AND EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @c AND PASO = 'ADMINISTRADOR BD') THEN 'ADMIN' ELSE @adm END, '|',
                  CASE WHEN @v1 LIKE N'%Agente de SQL Server está%' THEN 'AGENTE' ELSE @v1 END, '|',
                  SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Vigilancia de Banbaj%') - @h0), '|',
                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c AND PASO = 'VIGILANCIA' AND MENSAJE LIKE N'VIGILANCIA %Agente%'));
 ALTER DATABASE CURRENT SET RECOVERY SIMPLE;
 UPDATE cfg.PARAMETRO SET VALOR = @ruta0 WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
 EXEC pru.sp_igual N'DBA: respaldo del log con FULL, comandos para restaurar a una hora, revisión de la base, índices y vigilancia del Agente (un aviso por hora)',
-     N'SIMPLE|LOG OK|1:1:1|OK:FULL|OK|11|1|AGENTE|1|1', @rd;
+     N'SIMPLE|LOG OK|1:1:1|OK:FULL|OK|11|1|ADMIN|AGENTE|1|1', @rd;
 GO
 
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
