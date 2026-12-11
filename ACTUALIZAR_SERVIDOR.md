@@ -42,6 +42,10 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 28 | Historial de cambios de parámetros y de cambios a mano en el DAT | `62` y la semilla |
 | 29 | Conciliación diaria DAT contra CYBER | **`64_sp_cierre_y_mantenimiento.sql` (nuevo)** |
 | 30 | Correo de cierre del día (paso 6 del job) | `64`, `60`, `sql/instalacion/02_crear_job_486.sql` y la semilla (plantilla `CIERRE_DIARIO_486`, `CIERRE_DIARIO_HORA`) |
+| 32 | Los archivos de salida pasan de `C:\BANBAJ\486\SALIDA\` a `D:\BANBAJ\486\SALIDA\` (C: tiene 20 GB libres) | La semilla (`RUTA_SALIDA`), `52`, `76`, `78`, `85` |
+| 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
+| 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, revisión de la base, índices | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
+| 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
 | 31 | Respaldo diario de la base en `D:\Respaldos_BD_BNBJ\`, retención de datos viejos y prueba de restauración (jobs diario y semanal) | `64`, `02_crear_job_486.sql`, `85`, `87` y la semilla (`RESPALDO_BD_RUTA` = `D:\Respaldos_BD_BNBJ\`, `RETENCION_*`, `RESPALDO_BD_*`) |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
@@ -492,6 +496,93 @@ Corre aunque el job esté bloqueado. A mano o para volver a mandarlo: `EXEC ops.
 
 Corre `sql/instalacion/02_crear_job_486.sql` para crear los jobs nuevos y el paso 6.
 
+### 32. Archivos de salida en D:
+
+C: tiene 250 GB y corren otros procesos (quedan unos 20 GB libres); todo lo que genera Banbaj pasa a D::
+
+| Antes | Ahora |
+| --- | --- |
+| `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` | `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`) |
+| Modo de prueba: `C:\BANBAJ\486\PRUEBA\` | `D:\BANBAJ\486\PRUEBA\` |
+
+- La semilla ya trae la ruta nueva. La cuenta del servicio de SQL Server necesita **Modificar** en `D:\BANBAJ\486\`; las carpetas se crean solas.
+- Las carpetas de corridas que ya están en `C:\BANBAJ\486\SALIDA\` no se mueven solas: muévelas a D: (o bórralas si ya se arribaron; traen datos de clientes).
+- Las carpetas de salida de más de `RETENCION_SALIDAS_DIAS` (90) las borra el mantenimiento del domingo (ya se subieron a CYBER).
+
+### 33. Log del DAT campo por campo
+
+El DAT se puede seguir editando a mano (los permisos se quedan), pero todo cambio queda anotado:
+
+| Quién cambió | Qué queda |
+| --- | --- |
+| **Una persona** (SSMS, la edición de la tabla, un script, SQL dinámico o un procedimiento corrido a mano) | En `ops.DAT_CAMBIO_DIRECTO`: usuario, programa, equipo, hora, lo que ejecutó y qué columnas. En `ops.DAT_CAMBIO_DETALLE`: por cada cuenta, cada campo que cambió con su valor anterior y el nuevo; en altas y bajas, el renglón completo. Hasta `DAT_LOG_MAX_FILAS` (5,000) renglones de detalle por sentencia |
+| **Una corrida** (actualización, asignación, retiro, etiquetado, retroceso) | Solo el resumen con el número de corrida (el detalle ya está en la bitácora y en el respaldo de la corrida) |
+| **El job** fuera de una corrida | Solo el resumen |
+
+```sql
+-- Quién cambió qué a mano
+SELECT c.FECHA, c.USUARIO, c.EQUIPO, c.OPERACION, d.RIESGO, d.CAMPO, d.ANTES, d.DESPUES, c.SENTENCIA
+FROM ops.DAT_CAMBIO_DIRECTO c JOIN ops.DAT_CAMBIO_DETALLE d ON d.ID_CAMBIO = c.ID
+WHERE c.ORIGEN = 'MANUAL' ORDER BY c.ID DESC;
+-- Historia de una cuenta
+SELECT c.FECHA, c.USUARIO, d.CAMPO, d.ANTES, d.DESPUES FROM ops.DAT_CAMBIO_DETALLE d JOIN ops.DAT_CAMBIO_DIRECTO c ON c.ID = d.ID_CAMBIO
+WHERE d.RIESGO = '1000000001' ORDER BY d.ID;
+```
+
+Los cambios a mano y su detalle no se borran; los resúmenes de corridas y del job se borran después de `RETENCION_BITACORA_DIAS`. El cierre del día los lista.
+
+### 34. Administración de la base
+
+**Espacio en D: (400 GB).** Lo comparten los respaldos, las salidas de cada corrida y la prueba de restauración. Cálculo aproximado con un respaldo de 2 GB:
+
+| Qué | Ocupa |
+| --- | --- |
+| Respaldos completos (14 días × ~2 GB) | ~28 GB |
+| Respaldos del log (14 días; depende de cuánto cambie el DAT al día) | ~5 a 15 GB |
+| Salidas de corridas (90 días; el SCBSDOS de 100 mil cuentas pesa ~150 MB) | ~30 a 50 GB |
+| Prueba de restauración del domingo (temporal: lo que ocupa la base) | lo que mida la base |
+
+Cabe con holgura, pero se vigila: `ESPACIO_MIN_LIBRE_GB` (50) avisa cuando queda poco. Antes de cada respaldo se revisa que quepa; si no, se borran los más viejos conservando siempre los 3 más recientes (`RESPALDO_BD_MIN_COPIAS`), y si aun así no cabe, no se respalda y llega el hallazgo. La prueba de restauración no corre si no hay espacio para la base temporal. `EXEC ops.sp_revision_dba;` da los números reales.
+
+**Ajustes de la base (una vez): `sql/instalacion/12_administracion_bd.sql`.** Córrelo primero como viene (solo muestra) y luego con `@confirmar = 1`, fuera de horario (después de las 22:00 o en fin de semana):
+
+| Bloque | Qué hace | Por qué |
+| --- | --- | --- |
+| A | Modelo de recuperación **FULL** y un respaldo completo en ese momento | Con SIMPLE solo se regresa al respaldo de la noche; con FULL y el log de cada hora, a cualquier hora |
+| B | Crecimiento de archivos en MB fijos (datos 512 MB, log 256 MB) | El crecimiento en % hace crecimientos cada vez más grandes y lentos |
+| C | `PAGE_VERIFY CHECKSUM`, `AUTO_CLOSE OFF`, `AUTO_SHRINK OFF` | Detectar páginas dañadas y evitar cierres y reducciones que fragmentan |
+| D | El Agente se reinicia solo si se detiene | Que los jobs no se queden sin correr |
+| E | Compresión de página en las tablas que más crecen (copias del DAT por corrida, salidas, bitácora, rechazos, bases recibidas, histórico, log del DAT) | La base y sus respaldos ocupan menos en D: |
+
+Con FULL es obligatorio que el job **Banbaj 486 respaldo log** esté encendido: sin respaldo del log, el log crece hasta llenar el disco (la vigilancia avisa).
+
+**Respaldo del log.** Job **Banbaj 486 respaldo log**, cada hora a los 15 minutos (`ops.sp_respaldar_log`), en `D:\Respaldos_BD_BNBJ\LOG\`, verificado, 14 días. Con SIMPLE no hace nada.
+
+**Restaurar a una hora.** `EXEC ops.sp_comandos_restaurar @hasta = '2026-12-11 13:40';` arma (no ejecuta) los `RESTORE` del último completo y los logs hasta esa hora, en otra base (`BNABAJ_486_RESTAURADA`) para revisar y copiar lo necesario sin tocar producción.
+
+**Revisión de la base.** `EXEC ops.sp_revision_dba;` revisa: modelo de recuperación y respaldos, espacio en D:, en la unidad de salidas y en las de los archivos de la base, tamaño y crecimiento de cada archivo, uso del log y sus VLF, tablas más grandes, índices fragmentados, opciones, último DBCC CHECKDB, el Agente y los jobs. Cada renglón dice OK, AVISO o FALLA y qué hacer. El mantenimiento del domingo la corre y deja lo que no está OK en `ops.MANTENIMIENTO` (con hallazgo si hay FALLA).
+
+**Índices y estadísticas.** El mantenimiento del domingo reorganiza (10–30 % de fragmentación) o reconstruye (más de 30 %) los índices de más de 1,000 páginas y actualiza estadísticas (`ops.sp_mantener_indices`).
+
+**Integridad.** El `DBCC CHECKDB` corre cada domingo sobre la copia restaurada (punto 31): revisa la base sin cargar la de producción.
+
+### 35. Aviso si el Agente se detiene o el job deja de correr
+
+Si el Agente de SQL Server se detiene, ningún job corre y nadie se entera. `ops.sp_vigilar_job` avisa (hallazgo "Vigilancia de Banbaj", una vez por hora y problema) si:
+
+- el Agente no está corriendo;
+- de lunes a viernes entre 07:45 y 22:00 el job diario está encendido y no ha corrido en 75 minutos (si está apagado, avisa una vez al día);
+- el respaldo completo tiene más de 26 horas o el del log más de `RESPALDO_LOG_MAX_HORAS` (3).
+
+Lo corre el paso 5 del job y, **fuera del Agente**, el Programador de tareas de Windows (Database Mail funciona sin el Agente). Instalación, una vez, en el servidor:
+
+1. Copiar `tools/vigilar_job_486.cmd` a `D:\BANBAJ\486\` (revisar el servidor y la base al inicio del archivo).
+2. Como administrador:
+   ```
+   schtasks /create /tn "Banbaj 486 vigilancia" /sc minute /mo 30 /tr "D:\BANBAJ\486\vigilar_job_486.cmd" /ru "DOMINIO\usuario" /rp *
+   ```
+   El usuario debe estar como `ADMIN` en `sql/instalacion/04_accesos_remotos.sql`. El resultado de la última vuelta queda en `D:\BANBAJ\486\vigilar_job_486.log`.
+
 ### Verificación de estos cambios
 
 ```sql
@@ -504,6 +595,9 @@ SELECT SISTEMA FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');   
 SELECT COL_LENGTH('stg.CYBER_DELQMST_ACT', 'HOSTUP') AS HOSTUP;               -- no NULL (punto 10)
 -- Puntos 11 y 12: correr sql/instalacion/10_validar_temporada_y_llave.sql (bloque B: llave primaria RIESGO y revisiones en 0)
 EXEC ops.sp_job_estado;                                                        -- punto 22: LIBRE
+EXEC ops.sp_revision_dba;                                                      -- punto 34: sin FALLA (después de 12_administracion_bd.sql y del primer respaldo)
+EXEC ops.sp_vigilar_job;                                                       -- punto 35: TODO CORRE
+SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE IN ('RUTA_SALIDA', 'RESPALDO_BD_RUTA');   -- las dos en D:
 EXEC ops.sp_retencion;                                                         -- punto 31: qué borraría (no borra)
 EXEC ops.sp_probar_restauracion;                                               -- punto 31: restauración del DAT, respaldo de la base y restauración en base temporal OK
 EXEC ops.sp_cierre_diario @forzar = 1;                                         -- punto 30: llega el correo de cierre (con la conciliación del punto 29)
