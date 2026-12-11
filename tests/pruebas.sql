@@ -1148,7 +1148,7 @@ GO
    --------------------------------------------------------------------- */
 DECLARE @p TABLE (ORDEN INT, TIPO VARCHAR(10), ARCHIVO VARCHAR(50), RUTA NVARCHAR(400), CHARSET VARCHAR(30), EOL VARCHAR(4), ENCABEZADO BIT, LINEAS INT, COMANDO NVARCHAR(4000));
 INSERT INTO @p EXEC ops.sp_exportar_salidas @id_corrida = 2, @zip = 'RETIROS', @solo_mostrar = 1;
-DECLARE @dir NVARCHAR(100) = N'C:\BANBAJ\486\SALIDA\20261102_corrida2\';
+DECLARE @dir NVARCHAR(100) = N'D:\BANBAJ\486\SALIDA\20261102_corrida2\';
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'EXPORTAR: archivos de la asignación con nombre, carpeta y líneas' AS p,
              N'8|7|4|1|2|7|0|1|1|1|1|windows-1252:CRLF' AS e,
@@ -2608,22 +2608,32 @@ EXEC pru.sp_igual N'CYBER VERIFICADO: compara lo mandado con lo que quedó en CY
      N'SIN APLICAR|CYBER VERIFICADO|RETIRO|AVISO:1,OK:4,AVISO:1|1|TRAMO 1', @rcv;
 GO
 
-/* Historial: parámetros (trigger) y cambios directos al DAT (solo sentencias escritas a mano, no los procedimientos) */
+/* Historial: parámetros (trigger) y log del DAT: lo hecho a mano campo por campo (también por SQL dinámico); lo de una corrida, resumen */
 DECLARE @pv NVARCHAR(100) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS'),
-        @rg VARCHAR(35) = (SELECT MIN(RIESGO) FROM dat.DAT_486), @n0 INT = (SELECT COUNT(*) FROM ops.DAT_CAMBIO_DIRECTO), @rh NVARCHAR(1000);
+        @rg VARCHAR(35) = (SELECT MIN(RIESGO) FROM dat.DAT_486), @n0 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.DAT_CAMBIO_DIRECTO), @rh NVARCHAR(2000),
+        @nom VARCHAR(20), @esp NVARCHAR(2000);
+SET @nom = (SELECT NOMBRE2 FROM dat.DAT_486 WHERE RIESGO = @rg);
 UPDATE cfg.PARAMETRO SET VALOR = N'7' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS';
 UPDATE cfg.PARAMETRO SET VALOR = @pv WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS';
-UPDATE dat.DAT_486 SET SDO_ACT = SDO_ACT WHERE RIESGO = @rg;
-EXEC sp_executesql N'UPDATE dat.DAT_486 SET SDO_ACT = SDO_ACT WHERE RIESGO = @r', N'@r VARCHAR(35)', @r = @rg;   -- como un procedimiento: no se anota
+UPDATE dat.DAT_486 SET NOMBRE2 = 'PRUEBA LOG' WHERE RIESGO = @rg;                                                  -- a mano
+EXEC sp_executesql N'UPDATE dat.DAT_486 SET NOMBRE2 = @v WHERE RIESGO = @r', N'@v VARCHAR(20), @r VARCHAR(35)', @v = @nom, @r = @rg;   -- SQL dinámico: también
+EXEC sp_set_session_context N'BANBAJ_CORRIDA', 999999;
+UPDATE dat.DAT_486 SET SDO_ACT = SDO_ACT WHERE RIESGO = @rg;                                                       -- dentro de una corrida: resumen
+EXEC sp_set_session_context N'BANBAJ_CORRIDA', NULL;
 SET @rh = CONCAT((SELECT STRING_AGG(CONCAT(ANTES, '>', DESPUES, ':', OPERACION), ',') WITHIN GROUP (ORDER BY ID)
                   FROM (SELECT TOP (2) * FROM cfg.PARAMETRO_HISTORIAL WHERE CLAVE = 'ASIG_DIAS_ATRAS' ORDER BY ID DESC) h), '|',
-                 (SELECT COUNT(*) FROM ops.DAT_CAMBIO_DIRECTO) - @n0, '|',
-                 (SELECT TOP (1) CONCAT(OPERACION, ':', FILAS, ':', COLUMNAS, ':', CASE WHEN RIESGOS = @rg THEN 'RIESGO' ELSE RIESGOS END, ':',
-                                        CASE WHEN USUARIO = ORIGINAL_LOGIN() THEN 'USR' ELSE USUARIO END, ':', CASE WHEN ANTES LIKE N'[[]{%' THEN 'JSON' ELSE 'SIN' END)
-                  FROM ops.DAT_CAMBIO_DIRECTO ORDER BY ID DESC));
-SET @pv = CONCAT(@pv, N'>7:CAMBIO,7>', @pv, N':CAMBIO|1|UPDATE:1:SDO_ACT:RIESGO:USR:JSON');
-EXEC pru.sp_igual N'HISTORIAL: cambios de parámetros con valor anterior y nuevo; cambios directos al DAT con quién, columnas y cómo estaban',
-     @pv, @rh;
+                 (SELECT STRING_AGG(CONCAT(c.ORIGEN, ':', c.OPERACION, ':', c.FILAS, ':', c.COLUMNAS, ':', ISNULL(CAST(c.DETALLE AS VARCHAR(10)), '-'), ':',
+                                           CASE WHEN c.USUARIO = ORIGINAL_LOGIN() THEN 'USR' ELSE c.USUARIO END, ':',
+                                           CASE WHEN c.ORIGEN = 'MANUAL' AND c.SENTENCIA LIKE N'%PRUEBA LOG%' THEN 'SENT' WHEN c.ORIGEN = 'CORRIDA' AND c.SENTENCIA IS NULL THEN CONCAT('C', c.ID_CORRIDA) ELSE '?' END), ',')
+                         WITHIN GROUP (ORDER BY c.ID)
+                  FROM ops.DAT_CAMBIO_DIRECTO c WHERE c.ID > @n0), '|',
+                 (SELECT STRING_AGG(CONCAT(CASE WHEN d.RIESGO = @rg THEN 'RIESGO' ELSE d.RIESGO END, ':', d.CAMPO, ':', ISNULL(d.ANTES, '(nulo)'), '>', ISNULL(d.DESPUES, '(nulo)')), ',')
+                         WITHIN GROUP (ORDER BY d.ID)
+                  FROM ops.DAT_CAMBIO_DETALLE d JOIN ops.DAT_CAMBIO_DIRECTO c ON c.ID = d.ID_CAMBIO WHERE c.ID > @n0));
+SET @esp = CONCAT(@pv, N'>7:CAMBIO,7>', @pv, N':CAMBIO|MANUAL:UPDATE:1:NOMBRE2:1:USR:SENT,MANUAL:UPDATE:1:NOMBRE2:1:USR:SENT,CORRIDA:UPDATE:1:SDO_ACT:-:USR:C999999|',
+                  N'RIESGO:NOMBRE2:', ISNULL(@nom, N'(nulo)'), N'>PRUEBA LOG,RIESGO:NOMBRE2:PRUEBA LOG>', ISNULL(@nom, N'(nulo)'));
+EXEC pru.sp_igual N'LOG DEL DAT: lo hecho a mano (también SQL dinámico) queda con quién, qué ejecutó y cada campo antes y después; en una corrida solo el resumen',
+     @esp, @rh;
 GO
 
 /* ---------------------------------------------------------------------
@@ -2689,7 +2699,7 @@ EXEC ops.sp_probar_restauracion @fallas = @f OUTPUT;
 SET @rm = CONCAT(@rm, '|', (SELECT STRING_AGG(CONCAT(REVISION, ':', RESULTADO), ',') WITHIN GROUP (ORDER BY ID)
                             FROM ops.MANTENIMIENTO WHERE ID > @m0 AND REVISION NOT LIKE N'Retención%'), '|', @f);
 EXEC ops.sp_mantenimiento @confirmar = 0;
-SET @rm = CONCAT(@rm, '|', (SELECT TOP (1) CONCAT(ESTATUS, ':', REGISTROS) FROM ops.BITACORA WHERE PASO = 'MANTENIMIENTO' ORDER BY ID DESC), '|',
+SET @rm = CONCAT(@rm, '|', (SELECT TOP (1) CONCAT(ESTATUS, ':', SIGN(REGISTROS)) FROM ops.BITACORA WHERE PASO = 'MANTENIMIENTO' ORDER BY ID DESC), '|',
                  SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Mantenimiento con fallas%')));
 EXEC pru.sp_igual N'MANTENIMIENTO: retención borra lo viejo sin tocar las corridas; el respaldo del DAT se restaura en una copia; sin respaldo de la base avisa',
      N'1|0|0|1|1|Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:FALLA|1|AVISO:1|1', @rm;
@@ -2709,6 +2719,40 @@ SET @rb = CONCAT(CASE WHEN @rr LIKE CONCAT(N'RESPALDO OK: /var/opt/mssql/data/re
 UPDATE cfg.PARAMETRO SET VALOR = @ruta0 WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
 EXEC pru.sp_igual N'RESPALDO BD: respaldo completo verificado en RESPALDO_BD_RUTA; se restaura en una base temporal con CHECKDB y se borra',
      N'RESPALDO OK|Respaldo de la base:OK,Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:OK,Restaurar el respaldo de la base:OK|0|0|CHECKDB', @rb;
+GO
+
+/* Administración de la base: modelo FULL, respaldo del log, comandos para restaurar a una hora, revisión, índices y vigilancia */
+DECLARE @ruta0 NVARCHAR(400) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA'), @r1 NVARCHAR(400), @r2 NVARCHAR(400),
+        @v1 NVARCHAR(1000), @v2 NVARCHAR(1000), @rd NVARCHAR(4000), @c INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA), @h0 INT, @m0 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.MANTENIMIENTO);
+DECLARE @cmd TABLE (ORDEN INT, COMANDO NVARCHAR(MAX));
+DECLARE @rev TABLE (AREA NVARCHAR(30), REVISION NVARCHAR(120), RESULTADO VARCHAR(6), VALOR NVARCHAR(1000), ACCION NVARCHAR(1000));
+UPDATE cfg.PARAMETRO SET VALOR = N'/var/opt/mssql/data/respaldos_ci/' WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC ops.sp_respaldar_log @resultado = @r1 OUTPUT;                       -- con SIMPLE no hace nada
+ALTER DATABASE CURRENT SET RECOVERY FULL;
+EXEC ops.sp_respaldar_bd;
+EXEC ops.sp_respaldar_log @resultado = @r2 OUTPUT;
+INSERT INTO @cmd EXEC ops.sp_comandos_restaurar;
+INSERT INTO @rev EXEC ops.sp_revision_dba;
+EXEC ops.sp_mantener_indices;
+SET @h0 = (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Vigilancia de Banbaj%');
+EXEC ops.sp_vigilar_job @resultado = @v1 OUTPUT;
+EXEC ops.sp_vigilar_job @resultado = @v2 OUTPUT;                          -- misma hora: no repite el correo
+SET @rd = CONCAT(CASE WHEN @r1 LIKE N'MODELO SIMPLE%' THEN 'SIMPLE' ELSE @r1 END, '|',
+                 CASE WHEN @r2 LIKE CONCAT(N'RESPALDO DE LOG OK: /var/opt/mssql/data/respaldos_ci/LOG/', DB_NAME(), N'_LOG_%.trn') THEN 'LOG OK' ELSE @r2 END, '|',
+                 (SELECT CONCAT(SUM(CASE WHEN COMANDO LIKE N'RESTORE DATABASE % FROM DISK = %NORECOVERY%' THEN 1 ELSE 0 END), ':',
+                                SUM(CASE WHEN COMANDO LIKE N'RESTORE LOG %' THEN 1 ELSE 0 END), ':',
+                                SUM(CASE WHEN COMANDO LIKE N'RESTORE DATABASE % WITH RECOVERY;' THEN 1 ELSE 0 END)) FROM @cmd), '|',
+                 (SELECT CONCAT(RESULTADO, ':', VALOR) FROM @rev WHERE REVISION = N'Modelo de recuperación'), '|',
+                 (SELECT RESULTADO FROM @rev WHERE REVISION = N'Último respaldo del log'), '|',
+                 SIGN((SELECT COUNT(*) FROM @rev WHERE AREA = N'Archivos')), SIGN((SELECT COUNT(*) FROM @rev WHERE AREA = N'Tablas')), '|',
+                 (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE ID > @m0 AND REVISION = N'Índices y estadísticas' AND RESULTADO = 'OK'), '|',
+                 CASE WHEN @v1 LIKE N'%Agente de SQL Server está%' THEN 'AGENTE' ELSE @v1 END, '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Vigilancia de Banbaj%') - @h0), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c AND PASO = 'VIGILANCIA' AND MENSAJE LIKE N'VIGILANCIA %Agente%'));
+ALTER DATABASE CURRENT SET RECOVERY SIMPLE;
+UPDATE cfg.PARAMETRO SET VALOR = @ruta0 WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC pru.sp_igual N'DBA: respaldo del log con FULL, comandos para restaurar a una hora, revisión de la base, índices y vigilancia del Agente (un aviso por hora)',
+     N'SIMPLE|LOG OK|1:1:1|OK:FULL|OK|11|1|AGENTE|1|1', @rd;
 GO
 
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */

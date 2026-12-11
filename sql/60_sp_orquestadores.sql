@@ -648,6 +648,12 @@ BEGIN
         END CATCH;
         SET @resultado = LEFT(CONCAT(N'CORREOS FALLIDOS: ', @n), 400);
     END;
+    /* De paso, que los respaldos y el job estén al día (sql/66; fuera del Agente lo vigila el Programador de tareas) */
+    BEGIN TRY
+        EXEC ops.sp_vigilar_job;
+    END TRY
+    BEGIN CATCH
+    END CATCH;
     SELECT N'5 CORREOS' AS PASO, @resultado AS RESULTADO;
 END;
 GO

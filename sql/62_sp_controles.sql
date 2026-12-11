@@ -271,35 +271,99 @@ CREATE TABLE ops.DAT_CAMBIO_DIRECTO (
     FECHA      DATETIME2(0)   NOT NULL CONSTRAINT DF_DAT_CAMBIO_DIRECTO_FE DEFAULT SYSDATETIME(),
     OPERACION  VARCHAR(10)    NOT NULL,          -- INSERT / UPDATE / DELETE
     FILAS      INT            NOT NULL,
-    COLUMNAS   NVARCHAR(2000) NULL,              -- columnas que cambiaron (UPDATE)
-    RIESGOS    NVARCHAR(2000) NULL,              -- hasta 50 riesgos afectados
-    ANTES      NVARCHAR(MAX)  NULL,              -- hasta 50 renglones antes del cambio (JSON)
+    COLUMNAS   NVARCHAR(2000) NULL,              -- columnas que se tocaron (UPDATE)
+    RIESGOS    NVARCHAR(2000) NULL,              -- hasta 50 riesgos afectados (cambios a mano)
+    ANTES      NVARCHAR(MAX)  NULL,              -- reservado (el detalle va en ops.DAT_CAMBIO_DETALLE)
     USUARIO    NVARCHAR(128)  NOT NULL CONSTRAINT DF_DAT_CAMBIO_DIRECTO_USR DEFAULT ORIGINAL_LOGIN(),
     APLICACION NVARCHAR(128)  NULL CONSTRAINT DF_DAT_CAMBIO_DIRECTO_APP DEFAULT APP_NAME(),
     EQUIPO     NVARCHAR(128)  NULL CONSTRAINT DF_DAT_CAMBIO_DIRECTO_HOST DEFAULT HOST_NAME()
 );
 GO
-/* Cambios al DAT hechos a mano (una sentencia escrita directo, no un procedimiento de Banbaj): quién, cuándo, qué
-   columnas y cómo estaban. Los procedimientos corren con @@NESTLEVEL mayor a 1 y no se anotan. */
+IF COL_LENGTH('ops.DAT_CAMBIO_DIRECTO', 'ORIGEN') IS NULL
+    ALTER TABLE ops.DAT_CAMBIO_DIRECTO ADD ORIGEN VARCHAR(10) NULL,       -- MANUAL / CORRIDA / JOB
+                                           ID_CORRIDA INT NULL,
+                                           SENTENCIA NVARCHAR(4000) NULL,   -- lo que se ejecutó (sys.dm_exec_input_buffer)
+                                           DETALLE INT NULL;                -- renglones anotados en ops.DAT_CAMBIO_DETALLE
+GO
+IF OBJECT_ID('ops.DAT_CAMBIO_DETALLE') IS NULL
+CREATE TABLE ops.DAT_CAMBIO_DETALLE (
+    ID         BIGINT IDENTITY(1,1) NOT NULL CONSTRAINT PK_DAT_CAMBIO_DETALLE PRIMARY KEY,
+    ID_CAMBIO  INT            NOT NULL,          -- ops.DAT_CAMBIO_DIRECTO
+    RIESGO     VARCHAR(35)    NULL,
+    CAMPO      SYSNAME        NOT NULL,          -- columna, o *ALTA / *BAJA con el renglón completo
+    ANTES      NVARCHAR(4000) NULL,
+    DESPUES    NVARCHAR(4000) NULL,
+    INDEX IX_DAT_CAMBIO_DETALLE (ID_CAMBIO),
+    INDEX IX_DAT_CAMBIO_DETALLE_RIESGO (RIESGO)
+);
+GO
+/* Log de cambios al DAT. Se puede editar el DAT a mano (los permisos se quedan), pero todo queda anotado:
+     MANUAL   lo que no es una corrida ni el job (una sentencia en SSMS, la edición de la tabla, un script o un
+              procedimiento corrido a mano): quién, desde qué programa y equipo, qué ejecutó, y por cada cuenta qué
+              campo cambió con su valor anterior y el nuevo (ops.DAT_CAMBIO_DETALLE, hasta DAT_LOG_MAX_FILAS renglones
+              por sentencia). Un alta o una baja guarda el renglón completo.
+     CORRIDA  dentro de una corrida (ops.sp_corrida_iniciar ... finalizar): solo el resumen; el detalle ya está en
+              la bitácora y en el respaldo del DAT de la corrida.
+     JOB      lo que corre el job fuera de una corrida (arribo, blanqueo…): solo el resumen.
+   Consulta:
+     SELECT c.FECHA, c.USUARIO, c.OPERACION, d.RIESGO, d.CAMPO, d.ANTES, d.DESPUES, c.SENTENCIA
+     FROM ops.DAT_CAMBIO_DIRECTO c JOIN ops.DAT_CAMBIO_DETALLE d ON d.ID_CAMBIO = c.ID ORDER BY c.ID DESC; */
 CREATE OR ALTER TRIGGER dat.tr_DAT_486_CAMBIO_DIRECTO ON dat.DAT_486 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
     SET NOCOUNT ON;
-    IF @@NESTLEVEL > 1 RETURN;
     DECLARE @op VARCHAR(10) = CASE WHEN EXISTS (SELECT 1 FROM inserted) AND EXISTS (SELECT 1 FROM deleted) THEN 'UPDATE'
                                    WHEN EXISTS (SELECT 1 FROM inserted) THEN 'INSERT' ELSE 'DELETE' END;
     DECLARE @n INT = (SELECT COUNT(*) FROM (SELECT RIESGO FROM inserted UNION SELECT RIESGO FROM deleted) x);
     IF @n = 0 RETURN;
-    DECLARE @cols NVARCHAR(2000) = NULL, @cu VARBINARY(128) = COLUMNS_UPDATED();
+    DECLARE @corr INT = TRY_CONVERT(INT, SESSION_CONTEXT(N'BANBAJ_CORRIDA')), @origen VARCHAR(10), @sent NVARCHAR(4000), @id INT,
+            @max INT = ISNULL(TRY_CONVERT(INT, (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'DAT_LOG_MAX_FILAS')), 5000),
+            @cols NVARCHAR(2000) = NULL, @cu VARBINARY(128) = COLUMNS_UPDATED(), @det INT = 0;
+    SET @origen = CASE WHEN @corr IS NOT NULL THEN 'CORRIDA'
+                       WHEN CAST(SESSION_CONTEXT(N'BANBAJ_ORIGEN') AS VARCHAR(10)) = 'JOB' OR APP_NAME() LIKE 'SQLAgent%' THEN 'JOB'
+                       ELSE 'MANUAL' END;
     IF @op = 'UPDATE'
         SELECT @cols = STRING_AGG(CAST(c.name AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY c.column_id)
         FROM sys.columns c
         WHERE c.object_id = OBJECT_ID('dat.DAT_486')
           AND SUBSTRING(@cu, (c.column_id - 1) / 8 + 1, 1) & POWER(2, (c.column_id - 1) % 8) > 0;
-    INSERT INTO ops.DAT_CAMBIO_DIRECTO (OPERACION, FILAS, COLUMNAS, RIESGOS, ANTES)
+    IF @origen = 'MANUAL'
+        SELECT @sent = LEFT(event_info, 4000) FROM sys.dm_exec_input_buffer(@@SPID, NULL);
+    INSERT INTO ops.DAT_CAMBIO_DIRECTO (OPERACION, FILAS, COLUMNAS, RIESGOS, ORIGEN, ID_CORRIDA, SENTENCIA)
     SELECT @op, @n, LEFT(@cols, 2000),
-           LEFT((SELECT STRING_AGG(CAST(RIESGO AS NVARCHAR(MAX)), N', ') FROM (SELECT TOP (50) RIESGO FROM (SELECT RIESGO FROM inserted UNION SELECT RIESGO FROM deleted) z ORDER BY RIESGO) y), 2000),
-           (SELECT TOP (50) * FROM deleted ORDER BY RIESGO FOR JSON PATH);
+           CASE WHEN @origen = 'MANUAL' THEN LEFT((SELECT STRING_AGG(CAST(RIESGO AS NVARCHAR(MAX)), N', ')
+                                                  FROM (SELECT TOP (50) RIESGO FROM (SELECT RIESGO FROM inserted UNION SELECT RIESGO FROM deleted) z ORDER BY RIESGO) y), 2000) END,
+           @origen, @corr, @sent;
+    SET @id = SCOPE_IDENTITY();
+    IF @origen <> 'MANUAL' OR @max <= 0 RETURN;
+
+    /* Campo por campo: valor anterior y nuevo de cada cuenta que se modificó */
+    INSERT INTO ops.DAT_CAMBIO_DETALLE (ID_CAMBIO, RIESGO, CAMPO, ANTES, DESPUES)
+    SELECT TOP (@max) @id, x.RIESGO, k.[key], LEFT(a.[value], 4000), LEFT(k.[value], 4000)
+    FROM (SELECT i.RIESGO, (SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES) AS JI,
+                           (SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER, INCLUDE_NULL_VALUES) AS JD
+          FROM inserted i JOIN deleted d ON d.RIESGO = i.RIESGO) x
+    CROSS APPLY OPENJSON(x.JI) k
+    CROSS APPLY OPENJSON(x.JD) a
+    WHERE a.[key] = k.[key]
+      AND (k.[value] <> a.[value] OR (k.[value] IS NULL AND a.[value] IS NOT NULL) OR (k.[value] IS NOT NULL AND a.[value] IS NULL));
+    SET @det = @@ROWCOUNT;
+    /* Altas y bajas (también un cambio de RIESGO): el renglón completo */
+    IF @det < @max
+    BEGIN
+        INSERT INTO ops.DAT_CAMBIO_DETALLE (ID_CAMBIO, RIESGO, CAMPO, ANTES, DESPUES)
+        SELECT TOP (@max - @det) @id, i.RIESGO, N'*ALTA', NULL, LEFT((SELECT i.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), 4000)
+        FROM inserted i WHERE NOT EXISTS (SELECT 1 FROM deleted d WHERE d.RIESGO = i.RIESGO);
+        SET @det += @@ROWCOUNT;
+    END;
+    IF @det < @max
+    BEGIN
+        INSERT INTO ops.DAT_CAMBIO_DETALLE (ID_CAMBIO, RIESGO, CAMPO, ANTES, DESPUES)
+        SELECT TOP (@max - @det) @id, d.RIESGO, N'*BAJA', LEFT((SELECT d.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER), 4000), NULL
+        FROM deleted d WHERE NOT EXISTS (SELECT 1 FROM inserted i WHERE i.RIESGO = d.RIESGO);
+        SET @det += @@ROWCOUNT;
+    END;
+    UPDATE ops.DAT_CAMBIO_DIRECTO SET DETALLE = @det WHERE ID = @id;
 END;
 GO
 

@@ -141,7 +141,7 @@ BEGIN
     IF @fecha IS NULL THROW 50851, 'La corrida no existe (o no hay corridas OK).', 1;
     IF @estatus <> 'OK' PRINT CONCAT('Aviso: la corrida ', @id_corrida, ' está en estatus ', @estatus, '.');
 
-    SET @carpeta = ISNULL(NULLIF(@carpeta, N''), ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\'));
+    SET @carpeta = ISNULL(NULLIF(@carpeta, N''), ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\'));
     IF RIGHT(@carpeta, 1) <> N'\' SET @carpeta += N'\';
     SET @destino = CASE WHEN @sin_subcarpeta = 1 THEN @carpeta ELSE CONCAT(@carpeta, CONVERT(CHAR(8), @fecha, 112), N'_corrida', @id_corrida, N'\') END;
     SET @carpeta_zip = ISNULL(NULLIF(@carpeta_zip, N''), @destino);

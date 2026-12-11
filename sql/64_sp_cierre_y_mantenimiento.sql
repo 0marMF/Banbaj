@@ -13,6 +13,18 @@ GO
        respaldo del DAT se pueda restaurar y que la base tenga respaldo.
    ===================================================================== */
 
+/* Espacio libre (GB) en la unidad de una ruta (D:\..., /var/...). NULL si no se puede saber. */
+CREATE OR ALTER FUNCTION ops.fn_espacio_libre_gb (@ruta NVARCHAR(400))
+RETURNS DECIMAL(18,1)
+AS
+BEGIN
+    RETURN (SELECT TOP (1) CAST(free_space_in_bytes / 1073741824.0 AS DECIMAL(18,1))
+            FROM sys.dm_os_enumerate_fixed_drives
+            WHERE @ruta LIKE REPLACE(fixed_drive_path, N'[', N'[[]') + N'%'
+            ORDER BY LEN(fixed_drive_path) DESC);
+END;
+GO
+
 /* ---------- 9. Conciliación DAT contra CYBER ---------- */
 IF OBJECT_ID('ops.CONCILIACION') IS NULL
 CREATE TABLE ops.CONCILIACION (
@@ -357,7 +369,13 @@ BEGIN
     INSERT INTO #rev VALUES (2, N'Respaldo completo de la base', CASE WHEN @ult IS NOT NULL AND DATEDIFF(DAY, @ult, GETDATE()) <= @dias THEN 'OK' ELSE 'FALLA' END, @det);
     /* Restauración de verdad: el último respaldo se restaura en una base temporal (con sus archivos en la carpeta de respaldos),
        se revisa con DBCC CHECKDB y que el DAT se pueda leer, y se borra. Pide espacio libre del tamaño de la base. */
-    IF @bak IS NOT NULL AND ISNULL(cfg.fn_param('486', 'RESPALDO_BD_PROBAR_RESTAURA'), '1') = '1'
+    DECLARE @base_gb DECIMAL(18,1) = (SELECT CAST(SUM(CAST(size AS BIGINT)) * 8 / 1048576.0 AS DECIMAL(18,1)) FROM sys.database_files);
+    IF @bak IS NOT NULL AND ISNULL(cfg.fn_param('486', 'RESPALDO_BD_PROBAR_RESTAURA'), '1') = '1' AND ops.fn_espacio_libre_gb(@bak) < @base_gb * 1.1
+    BEGIN
+        SET @det = CONCAT(N'No hay espacio para restaurar la prueba: la base ocupa ', @base_gb, N' GB y hay ', ops.fn_espacio_libre_gb(@bak), N' GB libres junto a ', @bak, N'.');
+        INSERT INTO #rev VALUES (3, N'Restaurar el respaldo de la base', 'FALLA', @det);
+    END
+    ELSE IF @bak IS NOT NULL AND ISNULL(cfg.fn_param('486', 'RESPALDO_BD_PROBAR_RESTAURA'), '1') = '1'
     BEGIN
         SET @carp = LEFT(@bak, LEN(@bak) - CHARINDEX(CASE WHEN @bak LIKE N'%\%' THEN N'\' ELSE N'/' END, REVERSE(@bak)) + 1);
         SELECT @mv = STRING_AGG(CAST(CONCAT(N'MOVE N''', REPLACE(name, N'''', N''''''), N''' TO N''', REPLACE(@carp, N'''', N''''''), @tmp, N'_', file_id,
@@ -397,6 +415,9 @@ GO
      ops.BITACORA, ops.RECHAZO              más de RETENCION_BITACORA_DIAS (365)
      ops.CONCILIACION                       más de RETENCION_SALIDAS_DIAS
      mail.ENVIO                             se vacía el cuerpo de los de más de RETENCION_CORREOS_DIAS (180); el renglón queda
+     ops.DAT_CAMBIO_DIRECTO                 los resúmenes de corridas y del job de más de RETENCION_BITACORA_DIAS
+                                            (los cambios a mano y su detalle no se borran)
+     carpetas <RUTA_SALIDA>\<AAAAMMDD>_corrida<ID>  de más de RETENCION_SALIDAS_DIAS (xp_cmdshell rmdir)
    Nunca toca corridas de los últimos 30 días ni las que tienen respaldo vigente (las que se pueden revertir).
    No se borran: ops.CORRIDA, el histórico de folios, los historiales de parámetros, layout y DAT, ni los bloqueos.
    @confirmar = 0 solo dice cuánto borraría. */
@@ -426,6 +447,19 @@ BEGIN
     INSERT INTO #res SELECT 4, N'ops.RECHAZO', COUNT(*) FROM ops.RECHAZO r JOIN #viejas v ON v.ID_CORRIDA = r.ID_CORRIDA AND v.GRUPO = 'B';
     INSERT INTO #res SELECT 5, N'ops.CONCILIACION', COUNT(*) FROM ops.CONCILIACION WHERE FECHA < DATEADD(DAY, -@d_sal, @hoy);
     INSERT INTO #res SELECT 6, N'mail.ENVIO (cuerpo)', COUNT(*) FROM mail.ENVIO WHERE FECHA < DATEADD(DAY, -@d_cor, @hoy) AND CUERPO IS NOT NULL;
+    INSERT INTO #res SELECT 7, N'ops.DAT_CAMBIO_DIRECTO (corridas y job)', COUNT(*) FROM ops.DAT_CAMBIO_DIRECTO WHERE FECHA < DATEADD(DAY, -@d_bit, @hoy) AND ORIGEN IN ('CORRIDA', 'JOB');
+    /* Carpetas de salida de cada corrida (<RUTA_SALIDA>\<AAAAMMDD>_corrida<ID>\) de más de RETENCION_SALIDAS_DIAS: ya se arribaron */
+    DECLARE @salida NVARCHAR(400) = ISNULL(cfg.fn_param('486', 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\'), @carp NVARCHAR(600), @cmd NVARCHAR(1000);
+    IF RIGHT(@salida, 1) NOT IN (N'\', N'/') SET @salida += N'\';
+    CREATE TABLE #dirs (subdirectory NVARCHAR(512), depth INT);
+    BEGIN TRY
+        INSERT INTO #dirs EXEC master.sys.xp_dirtree @salida, 1, 0;
+    END TRY
+    BEGIN CATCH
+    END CATCH;
+    DELETE FROM #dirs WHERE subdirectory NOT LIKE N'[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][_]corrida%'
+                         OR TRY_CONVERT(DATE, LEFT(subdirectory, 8), 112) IS NULL OR TRY_CONVERT(DATE, LEFT(subdirectory, 8), 112) >= DATEADD(DAY, -@d_sal, @hoy);
+    INSERT INTO #res SELECT 8, CONCAT(N'Carpetas de salida en ', @salida), COUNT(*) FROM #dirs;
     IF @confirmar = 1
     BEGIN
         SET @n = 1; WHILE @n > 0 BEGIN DELETE TOP (@lote) s FROM ops.SALIDA_LINEA s JOIN #viejas v ON v.ID_CORRIDA = s.ID_CORRIDA; SET @n = @@ROWCOUNT; END;
@@ -434,10 +468,25 @@ BEGIN
         SET @n = 1; WHILE @n > 0 BEGIN DELETE TOP (@lote) r FROM ops.RECHAZO r JOIN #viejas v ON v.ID_CORRIDA = r.ID_CORRIDA AND v.GRUPO = 'B'; SET @n = @@ROWCOUNT; END;
         SET @n = 1; WHILE @n > 0 BEGIN DELETE TOP (@lote) FROM ops.CONCILIACION WHERE FECHA < DATEADD(DAY, -@d_sal, @hoy); SET @n = @@ROWCOUNT; END;
         SET @n = 1; WHILE @n > 0 BEGIN UPDATE TOP (@lote) mail.ENVIO SET CUERPO = NULL WHERE FECHA < DATEADD(DAY, -@d_cor, @hoy) AND CUERPO IS NOT NULL; SET @n = @@ROWCOUNT; END;
+        SET @n = 1; WHILE @n > 0 BEGIN DELETE TOP (@lote) FROM ops.DAT_CAMBIO_DIRECTO WHERE FECHA < DATEADD(DAY, -@d_bit, @hoy) AND ORIGEN IN ('CORRIDA', 'JOB'); SET @n = @@ROWCOUNT; END;
+        DECLARE cd CURSOR LOCAL FAST_FORWARD FOR SELECT subdirectory FROM #dirs;
+        OPEN cd; FETCH NEXT FROM cd INTO @carp;
+        WHILE @@FETCH_STATUS = 0
+        BEGIN
+            SET @cmd = N'rmdir /s /q "' + @salida + @carp + N'"';
+            BEGIN TRY
+                EXEC master.sys.xp_cmdshell @cmd, NO_OUTPUT;
+            END TRY
+            BEGIN CATCH
+            END CATCH;
+            FETCH NEXT FROM cd INTO @carp;
+        END;
+        CLOSE cd; DEALLOCATE cd;
     END;
     INSERT INTO ops.MANTENIMIENTO (REVISION, RESULTADO, DETALLE)
     SELECT N'Retención: ' + QUE, CASE WHEN @confirmar = 1 THEN 'BORRADO' ELSE 'A BORRAR' END,
-           CONCAT(N, N' renglones', CASE WHEN O IN (1, 2, 5) THEN CONCAT(N' (más de ', @d_sal, N' días)') WHEN O IN (3, 4) THEN CONCAT(N' (más de ', @d_bit, N' días)') ELSE CONCAT(N' (más de ', @d_cor, N' días)') END)
+           CONCAT(N, CASE WHEN O = 8 THEN N' carpetas' ELSE N' renglones' END,
+                  CASE WHEN O IN (1, 2, 5, 8) THEN CONCAT(N' (más de ', @d_sal, N' días)') WHEN O IN (3, 4, 7) THEN CONCAT(N' (más de ', @d_bit, N' días)') ELSE CONCAT(N' (más de ', @d_cor, N' días)') END)
     FROM #res WHERE N > 0 OR @confirmar = 0;
     SELECT QUE AS TABLA, N AS RENGLONES, CASE WHEN @confirmar = 1 THEN 'BORRADO' ELSE 'A BORRAR (corre con @confirmar = 1)' END AS ACCION FROM #res ORDER BY O;
 END;
@@ -452,7 +501,19 @@ BEGIN
     DECLARE @f INT, @c INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486'), 0), @msg NVARCHAR(4000), @tabla NVARCHAR(MAX),
             @desde DATETIME2(0) = SYSDATETIME();
     EXEC ops.sp_retencion @confirmar = @confirmar;
+    IF @confirmar = 1
+        BEGIN TRY
+            EXEC ops.sp_mantener_indices;                 -- sql/66
+        END TRY
+        BEGIN CATCH
+        END CATCH;
     EXEC ops.sp_probar_restauracion @fallas = @f OUTPUT;
+    BEGIN TRY
+        EXEC ops.sp_revision_dba @guardar = 1;            -- sql/66: lo que esté en FALLA o AVISO queda en ops.MANTENIMIENTO
+    END TRY
+    BEGIN CATCH
+    END CATCH;
+    SET @f += (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE FECHA >= @desde AND REVISION LIKE N'DBA %' AND RESULTADO = 'FALLA');
     SET @msg = CONCAT(N'Mantenimiento: ', CASE WHEN @f = 0 THEN N'restauración y respaldo de la base OK' ELSE CONCAT(@f, N' revisión(es) con FALLA') END);
     IF @c > 0
     BEGIN
@@ -490,8 +551,35 @@ BEGIN
     IF RIGHT(@ruta, 1) <> @sep SET @ruta += @sep;
     SET @archivo = CONCAT(@ruta, DB_NAME(), N'_FULL_', FORMAT(@ini, 'yyyyMMdd_HHmm'), N'.bak');
     SET @comp = CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS INT) = 4 THEN N'' ELSE N', COMPRESSION' END;   -- Express no comprime
+    DECLARE @libre DECIMAL(18,1), @necesita DECIMAL(18,1), @min_gb DECIMAL(18,1) = ISNULL(TRY_CONVERT(DECIMAL(18,1), cfg.fn_param('486', 'ESPACIO_MIN_LIBRE_GB')), 50),
+            @copias INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'RESPALDO_BD_MIN_COPIAS')), 3), @corte2 DATETIME, @liberado NVARCHAR(200) = N'';
     BEGIN TRY
         EXEC master.dbo.xp_create_subdir @ruta;
+        /* ¿Cabe? Lo que pesó el último respaldo + 20% (o un tercio de la base si es el primero) */
+        SET @necesita = ISNULL((SELECT TOP (1) CAST(ISNULL(compressed_backup_size, backup_size) * 1.2 / 1073741824.0 AS DECIMAL(18,1))
+                                FROM msdb.dbo.backupset WHERE database_name = DB_NAME() AND type = 'D' ORDER BY backup_finish_date DESC),
+                               (SELECT CAST(SUM(CAST(FILEPROPERTY(name, 'SpaceUsed') AS BIGINT)) * 8 / 1048576.0 / 3 AS DECIMAL(18,1)) FROM sys.database_files WHERE type = 0));
+        SET @libre = ops.fn_espacio_libre_gb(@ruta);
+        IF @libre IS NOT NULL AND @libre < @necesita
+        BEGIN
+            /* Se borran los respaldos más viejos, conservando siempre los RESPALDO_BD_MIN_COPIAS más recientes */
+            SELECT @corte2 = MIN(backup_start_date) FROM (SELECT TOP (@copias) backup_start_date FROM msdb.dbo.backupset
+                                                          WHERE database_name = DB_NAME() AND type = 'D' ORDER BY backup_finish_date DESC) x;
+            IF @corte2 IS NOT NULL
+            BEGIN TRY
+                EXEC master.sys.xp_delete_file 0, @ruta, N'bak', @corte2, 0;
+                SET @liberado = CONCAT(N' · por espacio se borraron los respaldos anteriores al ', CONVERT(CHAR(16), @corte2, 120));
+            END TRY
+            BEGIN CATCH
+            END CATCH;
+            SET @libre = ops.fn_espacio_libre_gb(@ruta);
+            IF @libre < @necesita
+            BEGIN
+                SET @det = CONCAT(N'No cabe el respaldo: se necesitan unos ', @necesita, N' GB y hay ', @libre, N' GB libres en la unidad de ', @ruta,
+                                  N' (ya se conservan solo los ', @copias, N' más recientes). Liberar espacio en la unidad.');
+                THROW 50981, @det, 1;
+            END;
+        END;
         SET @sql = N'BACKUP DATABASE ' + QUOTENAME(DB_NAME()) + N' TO DISK = N''' + REPLACE(@archivo, N'''', N'''''')
                  + N''' WITH INIT, CHECKSUM' + @comp + N', NAME = N''Banbaj 486 respaldo completo'', STATS = 100;';
         EXEC (@sql);
@@ -506,10 +594,20 @@ BEGIN
         END TRY
         BEGIN CATCH
         END CATCH;
-        SET @det = CONCAT(N'Respaldo completo en ', @archivo, N' (', @mb, N' MB, ', DATEDIFF(SECOND, @ini, SYSDATETIME()), N' s), verificado; se guardan ', @guardar, N' días');
+        SET @libre = ops.fn_espacio_libre_gb(@ruta);
+        SET @det = CONCAT(N'Respaldo completo en ', @archivo, N' (', @mb, N' MB, ', DATEDIFF(SECOND, @ini, SYSDATETIME()), N' s), verificado; se guardan ', @guardar, N' días',
+                          ISNULL(CONCAT(N' · libres ', @libre, N' GB'), N''), @liberado);
         INSERT INTO ops.MANTENIMIENTO (REVISION, RESULTADO, DETALLE) VALUES (N'Respaldo de la base', 'OK', @det);
         IF @c > 0 EXEC ops.sp_log @c, 'RESPALDO BD', 'OK', NULL, @det;
         SET @resultado = LEFT(N'RESPALDO OK: ' + @archivo, 400);
+        IF @libre < @min_gb AND @c > 0
+        BEGIN TRY
+            SET @det = CONCAT(N'Quedan ', @libre, N' GB libres en la unidad de ', @ruta, N' (mínimo ', @min_gb, N' GB, ESPACIO_MIN_LIBRE_GB).');
+            EXEC mail.sp_hallazgo @c, N'Poco espacio para respaldos', @det,
+                 N'Bajar RESPALDO_BD_DIAS_GUARDAR o RETENCION_SALIDAS_DIAS, o liberar espacio en la unidad. Detalle: EXEC ops.sp_revision_dba;';
+        END TRY
+        BEGIN CATCH
+        END CATCH;
     END TRY
     BEGIN CATCH
         SET @det = LEFT(CONCAT(N'No se pudo respaldar la base en ', @ruta, N': ', ERROR_MESSAGE()), 1000);

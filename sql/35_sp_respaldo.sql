@@ -98,6 +98,9 @@ BEGIN
     SELECT @cols = STRING_AGG(CAST(QUOTENAME(name) AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY column_id)
     FROM sys.columns WHERE object_id = OBJECT_ID('dat.DAT_486');
 
+    /* El DAT se reescribe completo: en el log del DAT queda como cambio de esta corrida (resumen), no campo por campo */
+    DECLARE @marca SQL_VARIANT = SESSION_CONTEXT(N'BANBAJ_CORRIDA');
+    EXEC sp_set_session_context N'BANBAJ_CORRIDA', @id_corrida;
     BEGIN TRANSACTION;
 
     DELETE FROM dat.DAT_486;
@@ -143,6 +146,7 @@ BEGIN
     END;
 
     COMMIT TRANSACTION;
+    EXEC sp_set_session_context N'BANBAJ_CORRIDA', @marca;
     EXEC ops.sp_log @id_corrida, 'RETROCESO', 'OK', NULL, @msg;
 END;
 GO

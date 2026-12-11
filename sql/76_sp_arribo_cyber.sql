@@ -780,7 +780,7 @@ BEGIN
                 SET @rec_txt = CASE WHEN @usa_hostup = 1
                                     THEN CONCAT(@n_hoy, N' de ', @n_sdos, N' cuentas del SCBSDOS con los saldos del día en CYBER (faltan ', @n_sdos - @n_hoy, N')')
                                     ELSE CONCAT(N'Cuentas que todavía no están en CYBER: ', @p_c - @r_c, N' de ', @p_c, N' · domicilios pendientes: ', @p_d - @r_d, N' de ', @p_d) END;
-                SET @rec_car = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\');
+                SET @rec_car = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\');
                 IF RIGHT(@rec_car, 1) <> N'\' SET @rec_car += N'\';
                 SET @rec_car = CONCAT(@rec_car, (SELECT CONVERT(CHAR(8), FECHA_PROCESO, 112) FROM ops.CORRIDA WHERE ID_CORRIDA = @id), N'_corrida', @id, N'\');
                 SET @rec_json = (SELECT @rec_txt AS AVANCE, @rec_car AS CARPETA, @rec_n + 1 AS NUM, CONVERT(CHAR(5), @rec_desde, 108) AS DESDE,

@@ -50,9 +50,9 @@ ORDER BY b.ID DESC;
 -- Volver a escribir los archivos de una corrida
 -- EXEC ops.sp_exportar_auto <corrida>;
 -- ¿Existe un archivo o carpeta? (lo ve la cuenta del servicio de SQL Server, no tu usuario)
--- EXEC master.dbo.xp_fileexist N'C:\BANBAJ\486\SALIDA\';
+-- EXEC master.dbo.xp_fileexist N'D:\BANBAJ\486\SALIDA\';
 -- Contenido de una carpeta (nivel 1, con archivos)
--- EXEC master.dbo.xp_dirtree N'C:\BANBAJ\486\SALIDA\', 1, 1;
+-- EXEC master.dbo.xp_dirtree N'D:\BANBAJ\486\SALIDA\', 1, 1;
 
 
 /* ---------- 5. Archivos de entrada de hoy ---------- */

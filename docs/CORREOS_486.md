@@ -29,13 +29,13 @@ Uno para cualquier retiro: asignación, actualización o retiro por solicitud.
 
 | Copia | Plantilla | Para | Copia oculta | Adjunto |
 |---|---|---|---|---|
-| Operación | `DEVOLUCION_486` | soluciones.486, supervisor.mc, supervisor.mc3, supervisorbackoffice.mc, soluciones_banbajio | asignaciones.cdmx1, asignaciones3, asig.cdmx | ZIP con contraseña `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<fecha><hora>.zip` (carpeta de la corrida) |
+| Operación | `DEVOLUCION_486` | soluciones.486, supervisor.mc, supervisor.mc3, supervisorbackoffice.mc, soluciones_banbajio | asignaciones.cdmx1, asignaciones3, asig.cdmx | ZIP con contraseña `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<fecha><hora>.zip` (carpeta de la corrida) |
 | AEM | `DEVOLUCION_486_AEM` | — | aem.control1, supervisor.aem.cdmx, supervisor.aem.cdmx2, supervisor.aem.cdmx3, supervisor.aem.cdmx4, aem.operativa1, aem.operativa2, aem.entregables1 | Sin ZIP |
 
 - **Asunto:** `Devolucion del cliente BANCO BAJIO dd/mm/aaaa`
 - **Texto:** "Archivo de devolución actualizado (asignación / actualización / retiro por solicitud), favor de verificar." Incluye cuántas cuentas se devolvieron.
 - **Por qué son dos envíos:** el correo de SQL Server (Database Mail) manda el mismo adjunto a todos los destinatarios de un correo. Para que AEM no reciba el ZIP, sale una copia igual sin adjunto y con AEM solo en copia oculta.
-- **Cómo se manda:** solo, al cerrar el retiro (`ops.sp_retiro_cerrar`). A mano: `EXEC ops.sp_exportar_salidas @id, @zip = 'RETIROS', @enviar_zip = 1`. O suelto: `EXEC ops.sp_aviso_devolucion @id, N'C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_….zip'`.
+- **Cómo se manda:** solo, al cerrar el retiro (`ops.sp_retiro_cerrar`). A mano: `EXEC ops.sp_exportar_salidas @id, @zip = 'RETIROS', @enviar_zip = 1`. O suelto: `EXEC ops.sp_aviso_devolucion @id, N'D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_….zip'`.
 
 ## Al equipo de asignaciones (salen solos)
 

@@ -35,7 +35,7 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 
 | Sale | Para qué |
 |---|---|
-| Archivos planos (SCBSDOS, SCBTEL, SCBPAG, sub_mst, sub_mail, gescar, devolución) | Arribo manual a CYBER. Quedan en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` del servidor |
+| Archivos planos (SCBSDOS, SCBTEL, SCBPAG, sub_mst, sub_mail, gescar, devolución) | Arribo manual a CYBER. Quedan en `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` del servidor |
 | Scripts de Oracle (saldos, vencido, pago mínimo, PVS y REE, retiro, teléfonos, blanqueo) | Se corren en CYBER. Quedan en la subcarpeta `cyber\` de la corrida |
 | ZIP de retiros con contraseña | Correo de devolución a Operación |
 | Correos | Operación, AEM y equipo de asignaciones |
@@ -322,13 +322,13 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 | **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (= `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
-| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `D:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
+| **Salida.** Archivos planos de cada corrida | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `D:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
-| Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
+| Carpeta de las pruebas de entorno | `D:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Respaldo de la base antes de actualizar | `D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
 
@@ -349,26 +349,26 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('RUTA_SALIDA', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
-Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
+Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
 
 | Archivo TXT | Qué es | Lo genera | Ruta de ejemplo |
 |---|---|---|---|
-| `SCBSDOS.TXT` | Cuentas del DAT para CYBER | Asignación y etiquetado | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBSDOS.TXT` |
-| `SCBTEL.TXT` | Teléfonos | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBTEL.TXT` |
-| `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486NU.TXT` |
-| `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486REA.TXT` |
-| `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_SINTEL.TXT` |
-| `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486.TXT` |
-| `SCBPAG.TXT` | Arribo de pagos | Actualización | `C:\BANBAJ\486\SALIDA\20261103_corrida124\SCBPAG.TXT` |
+| `SCBSDOS.TXT` | Cuentas del DAT para CYBER | Asignación y etiquetado | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBSDOS.TXT` |
+| `SCBTEL.TXT` | Teléfonos | Asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBTEL.TXT` |
+| `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486NU.TXT` |
+| `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486REA.TXT` |
+| `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_SINTEL.TXT` |
+| `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486.TXT` |
+| `SCBPAG.TXT` | Arribo de pagos | Actualización | `D:\BANBAJ\486\SALIDA\20261103_corrida124\SCBPAG.TXT` |
 | `sub_mst.TXT`, `sub_mail.TXT` | Remesas de teléfonos y correos (separadas por `\|`) | Asignación | misma carpeta |
-| `DAT486_<aaaammdd>.txt` | El DAT completo ya actualizado (todas sus columnas, separadas por `\|`, con encabezado). No se sube a CYBER | Al terminar la actualización y cada asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\DAT486_20261103.txt` |
+| `DAT486_<aaaammdd>.txt` | El DAT completo ya actualizado (todas sus columnas, separadas por `\|`, con encabezado). No se sube a CYBER | Al terminar la actualización y cada asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\DAT486_20261103.txt` |
 
 Cada corrida tiene su propia carpeta, así que un SCBSDOS de la asignación y otro de un etiquetado del mismo día no se pisan. Los archivos se escriben cuando se corre `EXEC ops.sp_exportar_salidas <id corrida>;`, no antes: hasta entonces solo están en la base (`ops.SALIDA_LINEA`).
 
 Ejemplo de una asignación del 3 de noviembre, corrida 125:
 
 ```
-C:\BANBAJ\486\SALIDA\
+D:\BANBAJ\486\SALIDA\
 └── 20261103_corrida125\
     ├── SCBSDOS.TXT
     ├── SCBTEL.TXT
@@ -387,7 +387,7 @@ C:\BANBAJ\486\SALIDA\
         └── MAIL_INACTIVA_BANDERA.sql
 ```
 
-Si el equipo que arriba no entra al disco `C:` del servidor, hay dos opciones: compartir `C:\BANBAJ\486\SALIDA\` en la red, o cambiar `RUTA_SALIDA` a una carpeta de red (por ejemplo, una carpeta en `\\192.168.50.13\q\`). La cuenta del servicio de SQL Server necesita permiso de escritura ahí.
+Si el equipo que arriba no entra al disco `C:` del servidor, hay dos opciones: compartir `D:\BANBAJ\486\SALIDA\` en la red, o cambiar `RUTA_SALIDA` a una carpeta de red (por ejemplo, una carpeta en `\\192.168.50.13\q\`). La cuenta del servicio de SQL Server necesita permiso de escritura ahí.
 
 ```sql
 USE [BNABAJ_486];
@@ -498,7 +498,7 @@ Todos los que cambian datos tienen modo de revisión (`@confirmar = 0` o `@solo_
 
 | Parámetro | Valor | Qué controla |
 |---|---|---|
-| RUTA\_SALIDA | `C:\BANBAJ\486\SALIDA\` | Dónde se escribe todo: archivos, scripts y ZIP (carpeta de cada corrida) |
+| RUTA\_SALIDA | `D:\BANBAJ\486\SALIDA\` | Dónde se escribe todo: archivos, scripts y ZIP (carpeta de cada corrida) |
 | ASIG\_REQUIERE\_ACT | 1 | La asignación exige la actualización OK del día |
 | VALIDAR\_LAYOUT | 1 | Si falta cualquier campo del layout en un archivo, se detiene y se avisa |
 | VALIDAR\_DATOS | 1 | Revisa los datos con `cfg.VALIDACION_DATO`; si una regla supera su tolerancia, se detiene y se avisa |

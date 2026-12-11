@@ -25,7 +25,7 @@ USE [BNABAJ_486];
    Cómo se corre:
      1. Con @confirmar = 0 (como viene): solo muestra lo que borraría.
      2. Cambia @confirmar a 1 y vuelve a correrlo.
-     3. Borra la carpeta de prueba (C:\BANBAJ\486\PRUEBA\): trae datos de clientes.
+     3. Borra la carpeta de prueba (D:\BANBAJ\486\PRUEBA\): trae datos de clientes.
 
    Se detiene sin borrar nada si:
      - hay una corrida en proceso;
@@ -130,4 +130,4 @@ COMMIT TRANSACTION;
 
 SELECT TABLA, FILAS FROM @datos WHERE FILAS > 0 ORDER BY ORDEN;
 SELECT N'PRUEBAS LIMPIAS' AS RESULTADO, @n AS OBJETOS_BORRADOS, @filas AS FILAS_BORRADAS,
-       N'Borra también la carpeta de prueba (C:\BANBAJ\486\PRUEBA\): trae datos de clientes.' AS NOTA;
+       N'Borra también la carpeta de prueba (D:\BANBAJ\486\PRUEBA\): trae datos de clientes.' AS NOTA;

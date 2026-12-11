@@ -371,7 +371,7 @@ BEGIN
     SET @clave = LEFT(CONCAT(N'Archivos listos para arribar: ', @lista), 400);
     IF @solo_prueba = 0 AND EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'AVISO ARCHIVOS' AND MENSAJE = @clave) RETURN;
 
-    SET @carpeta = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\');
+    SET @carpeta = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\');
     IF RIGHT(@carpeta, 1) <> N'\' SET @carpeta += N'\';
     SET @carpeta = CONCAT(@carpeta, CONVERT(CHAR(8), @fecha, 112), N'_corrida', @id_corrida, N'\');
     SET @tabla = mail.fn_tabla_html((SELECT NOMBRE AS [Archivo], CAST(LINEAS AS NVARCHAR(12)) AS [Líneas], DESCRIPCION AS [Qué es]

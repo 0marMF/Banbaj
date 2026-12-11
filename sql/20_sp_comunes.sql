@@ -64,6 +64,7 @@ BEGIN
         INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, HORA_LLEGADA)
         VALUES (@cliente, @proceso, ISNULL(@fecha, CAST(GETDATE() AS DATE)), @hora_llegada);
         SET @id_corrida = SCOPE_IDENTITY();
+        EXEC sp_set_session_context N'BANBAJ_CORRIDA', @id_corrida;   -- los cambios al DAT de esta sesión son de la corrida (log del DAT, sql/62)
         EXEC sp_releaseapplock @Resource = @recurso, @LockOwner = 'Session';
     END TRY
     BEGIN CATCH
@@ -103,6 +104,9 @@ BEGIN
     UPDATE ops.CORRIDA SET ESTATUS = @estatus, FIN = SYSDATETIME(), MENSAJE = @mensaje
     WHERE ID_CORRIDA = @id_corrida;
     EXEC ops.sp_log @id_corrida, 'CORRIDA', @estatus, NULL, @mensaje;
+    /* Termina la marca de la sesión: los cambios al DAT que sigan ya no son de esta corrida (log del DAT, sql/62) */
+    IF TRY_CONVERT(INT, SESSION_CONTEXT(N'BANBAJ_CORRIDA')) = @id_corrida
+        EXEC sp_set_session_context N'BANBAJ_CORRIDA', NULL;
 END;
 GO
 

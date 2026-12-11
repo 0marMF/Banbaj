@@ -67,7 +67,7 @@ GO
 CREATE OR ALTER PROCEDURE ops.sp_prueba_modo
     @activar BIT,
     @correo  NVARCHAR(400) = NULL,
-    @carpeta NVARCHAR(400) = N'C:\BANBAJ\486\PRUEBA\',
+    @carpeta NVARCHAR(400) = N'D:\BANBAJ\486\PRUEBA\',
     @cliente VARCHAR(10)   = '486'
 AS
 BEGIN

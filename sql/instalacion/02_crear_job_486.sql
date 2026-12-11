@@ -121,3 +121,20 @@ EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Diario 23:00', @enable
      @freq_type = 4, @freq_interval = 1, @active_start_time = 230000;
 EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
 GO
+
+/* "Banbaj 486 respaldo log": cada hora, respaldo del log en <RESPALDO_BD_RUTA>\LOG\ (ops.sp_respaldar_log). Solo hace algo
+   con modelo de recuperación FULL (sql/instalacion/12_administracion_bd.sql); con SIMPLE responde y termina. */
+DECLARE @base SYSNAME = N'BNABAJ_486', @job SYSNAME = N'Banbaj 486 respaldo log', @id UNIQUEIDENTIFIER;
+
+IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @job)
+    EXEC msdb.dbo.sp_delete_job @job_name = @job;
+
+EXEC msdb.dbo.sp_add_job @job_name = @job, @enabled = 1,
+     @description = N'Respaldo del log cada hora en RESPALDO_BD_RUTA\LOG (ops.sp_respaldar_log)', @job_id = @id OUTPUT;
+EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_name = N'sp_respaldar_log', @subsystem = N'TSQL', @database_name = @base,
+     @command = N'EXEC sp_set_session_context N''BANBAJ_ORIGEN'', N''JOB''; DECLARE @r NVARCHAR(400); EXEC ops.sp_respaldar_log @resultado = @r OUTPUT; IF @r LIKE N''RESPALDO DE LOG CON ERROR%'' THROW 50902, @r, 1;';
+EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Cada hora', @enabled = 1,
+     @freq_type = 4, @freq_interval = 1, @freq_subday_type = 8, @freq_subday_interval = 1,
+     @active_start_time = 1500, @active_end_time = 235959;               -- a los 15 minutos de cada hora
+EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
+GO

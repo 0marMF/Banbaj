@@ -112,9 +112,9 @@ jobs:
                  (SELECT enabled FROM msdb.dbo.sysjobs WHERE name = N'Banbaj 486 diario'), '|',
                  (SELECT STRING_AGG(CONCAT(s.step_id, ':', s.on_fail_action, '>', s.on_fail_step_id), ',') WITHIN GROUP (ORDER BY s.step_id)
                   FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'), '|',
-                 (SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name IN (N'Banbaj 486 mantenimiento', N'Banbaj 486 respaldo')));" | tr -d '\r' | tail -1)
-          if [ "$out" = "6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|2" ]; then echo "OK  JOB: 6 pasos, conserva si estaba apagado, con error salta a correos y job de mantenimiento" | tee -a resultado.txt
-          else echo "FALLA  JOB: esperado=[6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|2] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+                 (SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name IN (N'Banbaj 486 mantenimiento', N'Banbaj 486 respaldo', N'Banbaj 486 respaldo log')));" | tr -d '\r' | tail -1)
+          if [ "$out" = "6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|3" ]; then echo "OK  JOB: 6 pasos, conserva si estaba apagado, con error salta a correos y job de mantenimiento" | tee -a resultado.txt
+          else echo "FALLA  JOB: esperado=[6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|3] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
           # cada paso compila y corre (fuera de horario hábil o sin archivos solo responde)
           sq -d Banbaj -Q "EXEC sp_set_session_context N'BANBAJ_ORIGEN', N'JOB'; DECLARE @r NVARCHAR(2000);
             EXEC ops.sp_paso_actualizacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_cuadre @fecha = '2031-03-03', @resultado = @r OUTPUT;

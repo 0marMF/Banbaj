@@ -6,5 +6,5 @@ USE [BNABAJ_486];
    - Se apagan los jobs "Banbaj 486 diario" y "Banbaj 486 ladas".
    Cambia @correo y, si quieres, @carpeta. */
 DECLARE @correo  NVARCHAR(400) = N'tu.correo@sertec.com.mx',
-        @carpeta NVARCHAR(400) = N'C:\BANBAJ\486\PRUEBA\';
+        @carpeta NVARCHAR(400) = N'D:\BANBAJ\486\PRUEBA\';
 EXEC ops.sp_prueba_modo @activar = 1, @correo = @correo, @carpeta = @carpeta;
