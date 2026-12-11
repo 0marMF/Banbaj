@@ -185,9 +185,9 @@ BEGIN
     INSERT INTO #r (AREA, REVISION, RESULTADO, VALOR, ACCION)
     SELECT N'Archivos', CONCAT(f.type_desc, N' ', f.name),
            CASE WHEN f.is_percent_growth = 1 OR (f.growth * 8 / 1024 < 64 AND f.growth > 0) OR f.growth = 0 THEN 'AVISO' ELSE 'OK' END,
-           CONCAT(CAST(f.size * 8 / 1024.0 AS DECIMAL(18,0)), N' MB · usado ', CAST(FILEPROPERTY(f.name, 'SpaceUsed') * 8 / 1024.0 AS DECIMAL(18,0)), N' MB · crece ',
+           CONCAT(CAST(CAST(f.size AS BIGINT) * 8 / 1024.0 AS DECIMAL(18,0)), N' MB · usado ', CAST(FILEPROPERTY(f.name, 'SpaceUsed') * 8 / 1024.0 AS DECIMAL(18,0)), N' MB · crece ',
                   CASE WHEN f.is_percent_growth = 1 THEN CONCAT(f.growth, N'%') WHEN f.growth = 0 THEN N'no crece' ELSE CONCAT(f.growth * 8 / 1024, N' MB') END,
-                  CASE WHEN f.max_size > 0 THEN CONCAT(N' · máximo ', CAST(f.max_size * 8 / 1024.0 AS DECIMAL(18,0)), N' MB') ELSE N'' END, N' · ', f.physical_name),
+                  CASE WHEN f.max_size > 0 THEN CONCAT(N' · máximo ', CAST(CAST(f.max_size AS BIGINT) * 8 / 1024.0 AS DECIMAL(18,0)), N' MB') ELSE N'' END, N' · ', f.physical_name),
            CASE WHEN f.is_percent_growth = 1 THEN N'Crecer en % hace crecimientos cada vez más grandes y lentos: cambiar a MB fijos (sql/instalacion/12_administracion_bd.sql).'
                 WHEN f.growth = 0 THEN N'El archivo no puede crecer: cuando se llene la base se detiene.'
                 WHEN f.growth * 8 / 1024 < 64 THEN N'Crecimientos muy chicos fragmentan el archivo: usar 512 MB (datos) o 256 MB (log).' END
