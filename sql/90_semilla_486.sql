@@ -29,7 +29,7 @@ DELETE FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = N'486';
 DROP TABLE IF EXISTS #param_antes;
 SELECT CLAVE, VALOR INTO #param_antes FROM cfg.PARAMETRO WHERE CLIENTE = N'486';
 DROP TABLE IF EXISTS #param_operacion;
-SELECT CLAVE, VALOR INTO #param_operacion FROM cfg.PARAMETRO WHERE CLIENTE = N'486' AND CLAVE IN (N'SALDOS_TEMPORADA', N'SALDOS_TEMPORADA_MESES', N'SALDOS_TEMPORADA_ARCHIVOS', N'SALDOS_TEMPORADA_HORA_CAMBIO');
+SELECT CLAVE, VALOR INTO #param_operacion FROM cfg.PARAMETRO WHERE CLIENTE = N'486' AND CLAVE IN (N'SALDOS_TEMPORADA', N'SALDOS_TEMPORADA_MESES', N'SALDOS_TEMPORADA_ARCHIVOS', N'SALDOS_TEMPORADA_HORA_CAMBIO', N'RESPALDO_BD_RUTA');
 DELETE FROM cfg.PARAMETRO WHERE CLIENTE = N'486' AND CLAVE NOT IN (N'LLAVE_RIESGO_MIGRADA', N'MIGRACION_LIMPIA', N'PRUEBAS_LIMPIAS');
 DELETE FROM cfg.CP_ESTADO;
 -- Correos que ya no se usan
@@ -83,6 +83,9 @@ INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'RETENCION_BITACORA_DIAS', N'365', N'Días que se guardan la bitácora y los rechazos de cada corrida. Mínimo 30');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'RETENCION_CORREOS_DIAS', N'180', N'Días que se guarda el cuerpo de los correos enviados (mail.ENVIO); después queda el renglón sin cuerpo. Mínimo 30');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'RESPALDO_BD_MAX_DIAS', N'7', N'Días máximos sin respaldo completo de la base (msdb) antes de que la prueba de restauración marque FALLA');
+INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'RESPALDO_BD_RUTA', N'D:\Respaldos_BD_BNBJ\', N'Carpeta donde el job "Banbaj 486 respaldo" deja el respaldo completo diario de la base (ops.sp_respaldar_bd). La cuenta del servicio de SQL Server necesita Modificar ahí');
+INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'RESPALDO_BD_DIAS_GUARDAR', N'14', N'Días que se guardan los .bak en RESPALDO_BD_RUTA (los más viejos se borran al respaldar). Mínimo 3');
+INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'RESPALDO_BD_PROBAR_RESTAURA', N'1', N'1 = el mantenimiento semanal restaura el último respaldo en una base temporal, la revisa con DBCC CHECKDB y la borra (pide espacio libre del tamaño de la base en RESPALDO_BD_RUTA)');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ASIG_CAMPOS_PROTEGIDOS_ATRASADA', N'SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG', N'En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ARRIBO_RECORDATORIO_MIN', N'60', N'Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio');
 INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N'ARRIBO_RECORDATORIO_MAX', N'8', N'Máximo de recordatorios para subir los saldos por asignación');

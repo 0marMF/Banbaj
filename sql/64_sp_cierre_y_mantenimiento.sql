@@ -394,7 +394,8 @@ CREATE TABLE ops.MANTENIMIENTO (
 GO
 /* Prueba de restauración del último respaldo del DAT (sin tocar el DAT): se arma una copia en una tabla temporal con la
    estructura actual del DAT y se revisa que traiga los renglones del control, que no le falten columnas, que RIESGO no
-   venga vacío ni repetido y que CUENTA2 no se repita. Además revisa que la base tenga un respaldo completo reciente. */
+   venga vacío ni repetido y que CUENTA2 no se repita. Además revisa que la base tenga un respaldo completo reciente y lo
+   restaura de verdad en una base temporal (RESPALDO_BD_PROBAR_RESTAURA), con DBCC CHECKDB, y la borra. */
 CREATE OR ALTER PROCEDURE ops.sp_probar_restauracion
     @fallas INT = NULL OUTPUT
 AS
@@ -434,11 +435,44 @@ BEGIN
             INSERT INTO #rev VALUES (1, N'Restaurar el último respaldo del DAT', 'FALLA', @det);
         END CATCH;
     END;
-    /* Respaldo completo de la base (msdb) */
-    SELECT @ult = MAX(backup_finish_date) FROM msdb.dbo.backupset WHERE database_name = DB_NAME() AND type = 'D';
-    SET @det = CASE WHEN @ult IS NULL THEN N'La base no tiene ningún respaldo completo registrado (msdb.dbo.backupset). Pedir a sistemas que la incluyan en sus respaldos.'
-                    ELSE CONCAT(N'Último respaldo completo: ', CONVERT(CHAR(16), @ult, 120), N' (hace ', DATEDIFF(DAY, @ult, GETDATE()), N' días; máximo ', @dias, N')') END;
+    /* Respaldo completo de la base: que exista uno reciente (ops.sp_respaldar_bd, job "Banbaj 486 respaldo") */
+    DECLARE @bak NVARCHAR(400), @tmp SYSNAME = DB_NAME() + N'_PRUEBA_RESTAURA', @carp NVARCHAR(400), @mv NVARCHAR(MAX), @ndat INT;
+    SELECT TOP (1) @ult = s.backup_finish_date, @bak = f.physical_device_name
+    FROM msdb.dbo.backupset s JOIN msdb.dbo.backupmediafamily f ON f.media_set_id = s.media_set_id
+    WHERE s.database_name = DB_NAME() AND s.type = 'D' ORDER BY s.backup_finish_date DESC;
+    SET @det = CASE WHEN @ult IS NULL THEN N'La base no tiene ningún respaldo completo. Revisar el job "Banbaj 486 respaldo" (ops.sp_respaldar_bd) y la carpeta RESPALDO_BD_RUTA.'
+                    ELSE CONCAT(N'Último respaldo completo: ', CONVERT(CHAR(16), @ult, 120), N' (hace ', DATEDIFF(DAY, @ult, GETDATE()), N' días; máximo ', @dias, N') en ', @bak) END;
     INSERT INTO #rev VALUES (2, N'Respaldo completo de la base', CASE WHEN @ult IS NOT NULL AND DATEDIFF(DAY, @ult, GETDATE()) <= @dias THEN 'OK' ELSE 'FALLA' END, @det);
+    /* Restauración de verdad: el último respaldo se restaura en una base temporal (con sus archivos en la carpeta de respaldos),
+       se revisa con DBCC CHECKDB y que el DAT se pueda leer, y se borra. Pide espacio libre del tamaño de la base. */
+    IF @bak IS NOT NULL AND ISNULL(cfg.fn_param('486', 'RESPALDO_BD_PROBAR_RESTAURA'), '1') = '1'
+    BEGIN
+        SET @carp = LEFT(@bak, LEN(@bak) - CHARINDEX(CASE WHEN @bak LIKE N'%\%' THEN N'\' ELSE N'/' END, REVERSE(@bak)) + 1);
+        SELECT @mv = STRING_AGG(CAST(CONCAT(N'MOVE N''', REPLACE(name, N'''', N''''''), N''' TO N''', REPLACE(@carp, N'''', N''''''), @tmp, N'_', file_id,
+                                            CASE type WHEN 1 THEN N'.ldf' ELSE N'.mdf' END, N'''') AS NVARCHAR(MAX)), N', ')
+        FROM sys.database_files;
+        BEGIN TRY
+            SET @sql = N'IF DB_ID(N''' + @tmp + N''') IS NOT NULL DROP DATABASE ' + QUOTENAME(@tmp) + N'; '
+                     + N'RESTORE DATABASE ' + QUOTENAME(@tmp) + N' FROM DISK = N''' + REPLACE(@bak, N'''', N'''''') + N''' WITH ' + @mv + N', RECOVERY, CHECKSUM, STATS = 100;';
+            EXEC (@sql);
+            SET @sql = N'DBCC CHECKDB (' + QUOTENAME(@tmp) + N') WITH NO_INFOMSGS, PHYSICAL_ONLY;';
+            EXEC (@sql);
+            SET @sql = N'SELECT @n = COUNT(*) FROM ' + QUOTENAME(@tmp) + N'.dat.DAT_486;';
+            EXEC sp_executesql @sql, N'@n INT OUTPUT', @n = @ndat OUTPUT;
+            SET @det = CONCAT(N'Se restauró ', @bak, N' en ', @tmp, N', DBCC CHECKDB sin errores, DAT con ', @ndat, N' cuentas; la base temporal se borró.');
+            INSERT INTO #rev VALUES (3, N'Restaurar el respaldo de la base', 'OK', @det);
+        END TRY
+        BEGIN CATCH
+            SET @det = LEFT(CONCAT(N'No se pudo restaurar ', @bak, N' en una base temporal: ', ERROR_MESSAGE()), 1000);
+            INSERT INTO #rev VALUES (3, N'Restaurar el respaldo de la base', 'FALLA', @det);
+        END CATCH;
+        BEGIN TRY
+            SET @sql = N'IF DB_ID(N''' + @tmp + N''') IS NOT NULL DROP DATABASE ' + QUOTENAME(@tmp) + N';';
+            EXEC (@sql);
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+    END;
 
     INSERT INTO ops.MANTENIMIENTO (REVISION, RESULTADO, DETALLE) SELECT REVISION, RESULTADO, DETALLE FROM #rev ORDER BY O;
     SET @fallas = (SELECT COUNT(*) FROM #rev WHERE RESULTADO = 'FALLA');
@@ -524,5 +558,61 @@ BEGIN
         BEGIN CATCH
         END CATCH;
     END;
+END;
+GO
+
+/* ---------- Respaldo de la base en RESPALDO_BD_RUTA (job diario "Banbaj 486 respaldo") ---------- */
+/* Respaldo completo con CHECKSUM (y compresión si la edición la tiene), se verifica con RESTORE VERIFYONLY y se borran los
+   .bak de más de RESPALDO_BD_DIAS_GUARDAR días de esa carpeta. Si falla, hallazgo. */
+CREATE OR ALTER PROCEDURE ops.sp_respaldar_bd
+    @resultado NVARCHAR(400) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @ruta NVARCHAR(400) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param('486', 'RESPALDO_BD_RUTA'))), N''), N'D:\Respaldos_BD_BNBJ\'),
+            @guardar INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'RESPALDO_BD_DIAS_GUARDAR')), 14),
+            @sep NCHAR(1), @archivo NVARCHAR(500), @sql NVARCHAR(MAX), @comp NVARCHAR(30), @ini DATETIME2(0) = SYSDATETIME(),
+            @c INT = ISNULL((SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486'), 0), @mb DECIMAL(18,1), @det NVARCHAR(1000), @corte DATETIME;
+    IF @guardar < 3 SET @guardar = 3;
+    SET @sep = CASE WHEN @ruta LIKE N'%/%' THEN N'/' ELSE N'\' END;
+    IF RIGHT(@ruta, 1) <> @sep SET @ruta += @sep;
+    SET @archivo = CONCAT(@ruta, DB_NAME(), N'_FULL_', FORMAT(@ini, 'yyyyMMdd_HHmm'), N'.bak');
+    SET @comp = CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS INT) = 4 THEN N'' ELSE N', COMPRESSION' END;   -- Express no comprime
+    BEGIN TRY
+        EXEC master.dbo.xp_create_subdir @ruta;
+        SET @sql = N'BACKUP DATABASE ' + QUOTENAME(DB_NAME()) + N' TO DISK = N''' + REPLACE(@archivo, N'''', N'''''')
+                 + N''' WITH INIT, CHECKSUM' + @comp + N', NAME = N''Banbaj 486 respaldo completo'', STATS = 100;';
+        EXEC (@sql);
+        SET @sql = N'RESTORE VERIFYONLY FROM DISK = N''' + REPLACE(@archivo, N'''', N'''''') + N''' WITH CHECKSUM;';
+        EXEC (@sql);
+        SELECT TOP (1) @mb = CAST(ISNULL(compressed_backup_size, backup_size) / 1048576.0 AS DECIMAL(18,1))
+        FROM msdb.dbo.backupset WHERE database_name = DB_NAME() AND type = 'D' ORDER BY backup_finish_date DESC;
+        /* Los respaldos viejos de esa carpeta */
+        SET @corte = DATEADD(DAY, -@guardar, GETDATE());
+        BEGIN TRY
+            EXEC master.sys.xp_delete_file 0, @ruta, N'bak', @corte, 0;
+        END TRY
+        BEGIN CATCH
+        END CATCH;
+        SET @det = CONCAT(N'Respaldo completo en ', @archivo, N' (', @mb, N' MB, ', DATEDIFF(SECOND, @ini, SYSDATETIME()), N' s), verificado; se guardan ', @guardar, N' días');
+        INSERT INTO ops.MANTENIMIENTO (REVISION, RESULTADO, DETALLE) VALUES (N'Respaldo de la base', 'OK', @det);
+        IF @c > 0 EXEC ops.sp_log @c, 'RESPALDO BD', 'OK', NULL, @det;
+        SET @resultado = LEFT(N'RESPALDO OK: ' + @archivo, 400);
+    END TRY
+    BEGIN CATCH
+        SET @det = LEFT(CONCAT(N'No se pudo respaldar la base en ', @ruta, N': ', ERROR_MESSAGE()), 1000);
+        INSERT INTO ops.MANTENIMIENTO (REVISION, RESULTADO, DETALLE) VALUES (N'Respaldo de la base', 'FALLA', @det);
+        IF @c > 0
+        BEGIN
+            EXEC ops.sp_log @c, 'RESPALDO BD', 'ERROR', NULL, @det;
+            BEGIN TRY
+                EXEC mail.sp_hallazgo @c, N'Respaldo de la base con error', @det,
+                     N'Revisar que exista la unidad y carpeta RESPALDO_BD_RUTA, que la cuenta del servicio de SQL Server pueda escribir ahí y que haya espacio. Luego: EXEC ops.sp_respaldar_bd;';
+            END TRY
+            BEGIN CATCH
+            END CATCH;
+        END;
+        SET @resultado = LEFT(N'RESPALDO CON ERROR: ' + @det, 400);
+    END CATCH;
 END;
 GO

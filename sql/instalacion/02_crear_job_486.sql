@@ -103,3 +103,21 @@ EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Domingos 06:00', @enab
      @active_start_time = 60000;
 EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
 GO
+
+/* "Banbaj 486 respaldo": todos los días a las 23:00 (después del job diario), respaldo completo de la base en
+   RESPALDO_BD_RUTA (D:\Respaldos_BD_BNBJ\), verificado; se guardan RESPALDO_BD_DIAS_GUARDAR días (ops.sp_respaldar_bd).
+   La prueba de que se puede restaurar la hace el job de mantenimiento cada domingo. */
+DECLARE @base SYSNAME = N'BNABAJ_486', @job SYSNAME = N'Banbaj 486 respaldo', @id UNIQUEIDENTIFIER;
+
+IF EXISTS (SELECT 1 FROM msdb.dbo.sysjobs WHERE name = @job)
+    EXEC msdb.dbo.sp_delete_job @job_name = @job;
+
+EXEC msdb.dbo.sp_add_job @job_name = @job, @enabled = 1,
+     @description = N'Respaldo completo diario de la base en RESPALDO_BD_RUTA (ops.sp_respaldar_bd)', @job_id = @id OUTPUT;
+EXEC msdb.dbo.sp_add_jobstep @job_id = @id, @step_name = N'sp_respaldar_bd', @subsystem = N'TSQL', @database_name = @base,
+     @command = N'EXEC sp_set_session_context N''BANBAJ_ORIGEN'', N''JOB''; DECLARE @r NVARCHAR(400); EXEC ops.sp_respaldar_bd @resultado = @r OUTPUT; IF @r LIKE N''RESPALDO CON ERROR%'' THROW 50901, @r, 1;',
+     @retry_attempts = 1, @retry_interval = 30;
+EXEC msdb.dbo.sp_add_jobschedule @job_id = @id, @name = N'Diario 23:00', @enabled = 1,
+     @freq_type = 4, @freq_interval = 1, @active_start_time = 230000;
+EXEC msdb.dbo.sp_add_jobserver @job_id = @id, @server_name = N'(local)';
+GO

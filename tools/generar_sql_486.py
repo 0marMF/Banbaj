@@ -675,6 +675,9 @@ PARAMETROS = [
     ("RETENCION_BITACORA_DIAS", "365", "Días que se guardan la bitácora y los rechazos de cada corrida. Mínimo 30"),
     ("RETENCION_CORREOS_DIAS", "180", "Días que se guarda el cuerpo de los correos enviados (mail.ENVIO); después queda el renglón sin cuerpo. Mínimo 30"),
     ("RESPALDO_BD_MAX_DIAS", "7", "Días máximos sin respaldo completo de la base (msdb) antes de que la prueba de restauración marque FALLA"),
+    ("RESPALDO_BD_RUTA", "D:\\Respaldos_BD_BNBJ\\", "Carpeta donde el job \"Banbaj 486 respaldo\" deja el respaldo completo diario de la base (ops.sp_respaldar_bd). La cuenta del servicio de SQL Server necesita Modificar ahí"),
+    ("RESPALDO_BD_DIAS_GUARDAR", "14", "Días que se guardan los .bak en RESPALDO_BD_RUTA (los más viejos se borran al respaldar). Mínimo 3"),
+    ("RESPALDO_BD_PROBAR_RESTAURA", "1", "1 = el mantenimiento semanal restaura el último respaldo en una base temporal, la revisa con DBCC CHECKDB y la borra (pide espacio libre del tamaño de la base en RESPALDO_BD_RUTA)"),
     ("ASIG_CAMPOS_PROTEGIDOS_ATRASADA", "SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG", "En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización"),
     ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),
     ("ARRIBO_RECORDATORIO_MAX", "8", "Máximo de recordatorios para subir los saldos por asignación"),
@@ -1028,7 +1031,7 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
 # y si ya se limpió la migración o las pruebas de entorno (sql/80 y sql/85 ya no vuelven a crear nada)
 PARAMETROS_ESTADO = ["LLAVE_RIESGO_MIGRADA", "MIGRACION_LIMPIA", "PRUEBAS_LIMPIAS"]
 # Interruptores que operación prende y apaga a mano: la semilla actualiza su descripción pero conserva el valor que ya tenían
-PARAMETROS_OPERACION = ["SALDOS_TEMPORADA", "SALDOS_TEMPORADA_MESES", "SALDOS_TEMPORADA_ARCHIVOS", "SALDOS_TEMPORADA_HORA_CAMBIO"]
+PARAMETROS_OPERACION = ["SALDOS_TEMPORADA", "SALDOS_TEMPORADA_MESES", "SALDOS_TEMPORADA_ARCHIVOS", "SALDOS_TEMPORADA_HORA_CAMBIO", "RESPALDO_BD_RUTA"]
 # Retirados: se borran de bases que ya los tengan
 PLANTILLAS_RETIRADAS = ["ASIG_EXPRESS_486", "PAGOS_NO_ACTUALIZADOS_486", "RETIROS_ACT_486", "AVISO_DEVOLUCION_486", "NOTIFICACION_RETIRO_486",
                         "CONFIRMACION_ACT_486", "ERROR_PROCESO_486", "DEVOLUCION_MASIVA_486",

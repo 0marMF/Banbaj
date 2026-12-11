@@ -2724,6 +2724,22 @@ EXEC pru.sp_igual N'MANTENIMIENTO: retención borra lo viejo sin tocar las corri
      N'1|0|0|1|1|Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:FALLA|1|AVISO:1|1', @rm;
 GO
 
+/* Respaldo de la base en RESPALDO_BD_RUTA y restauración de verdad en una base temporal */
+DECLARE @rr NVARCHAR(400), @ff INT, @m1 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.MANTENIMIENTO), @rb NVARCHAR(2000),
+        @ruta0 NVARCHAR(400) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA');
+UPDATE cfg.PARAMETRO SET VALOR = N'/var/opt/mssql/data/respaldos_ci/' WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC ops.sp_respaldar_bd @resultado = @rr OUTPUT;
+EXEC ops.sp_probar_restauracion @fallas = @ff OUTPUT;
+SET @rb = CONCAT(CASE WHEN @rr LIKE CONCAT(N'RESPALDO OK: /var/opt/mssql/data/respaldos_ci/', DB_NAME(), N'_FULL_%.bak') THEN 'RESPALDO OK' ELSE @rr END, '|',
+                 (SELECT STRING_AGG(CONCAT(REVISION, ':', RESULTADO), ',') WITHIN GROUP (ORDER BY ID) FROM ops.MANTENIMIENTO WHERE ID > @m1), '|', @ff, '|',
+                 ISNULL(DB_ID(DB_NAME() + N'_PRUEBA_RESTAURA'), 0), '|',
+                 CASE WHEN (SELECT TOP (1) DETALLE FROM ops.MANTENIMIENTO WHERE ID > @m1 AND REVISION = N'Restaurar el respaldo de la base') LIKE N'%DBCC CHECKDB sin errores, DAT con % cuentas%' THEN 'CHECKDB' ELSE
+                      (SELECT TOP (1) DETALLE FROM ops.MANTENIMIENTO WHERE ID > @m1 AND REVISION = N'Restaurar el respaldo de la base') END);
+UPDATE cfg.PARAMETRO SET VALOR = @ruta0 WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC pru.sp_igual N'RESPALDO BD: respaldo completo verificado en RESPALDO_BD_RUTA; se restaura en una base temporal con CHECKDB y se borra',
+     N'RESPALDO OK|Respaldo de la base:OK,Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:OK,Restaurar el respaldo de la base:OK|0|0|CHECKDB', @rb;
+GO
+
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
 DECLARE @dg NVARCHAR(4000) = N'OK';
 BEGIN TRY EXEC ops.sp_diagnostico @escribir = 0, @cyber = 0; END TRY BEGIN CATCH SET @dg = CONCAT(ERROR_NUMBER(), N' ', ERROR_MESSAGE()); END CATCH;
