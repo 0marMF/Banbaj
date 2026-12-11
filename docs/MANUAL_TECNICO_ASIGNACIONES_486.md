@@ -318,6 +318,17 @@ EXEC ops.sp_asignacion_486 @fecha = 'AAAA-MM-DD';       -- solo si la actualizac
 
 El job no repite solo un proceso que quedó `CANCELADA` o `ERROR`: hay que correrlo a mano después de corregir.
 
+Además, el job queda **bloqueado** (llega el hallazgo "Job bloqueado") y no sigue con nada hasta que alguien lo libere. Después de corregir y correr a mano:
+
+```sql
+EXEC ops.sp_job_estado;                                              -- motivo del bloqueo
+EXEC ops.sp_liberar_job @motivo = N'qué se revisó y corrigió';       -- queda tu usuario
+```
+
+Si una base se detuvo por traer muy pocas cuentas contra la anterior (error 50027) y es correcta, acéptala en la misma ventana antes de correrla: `EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';`. Si se detuvo porque el archivo se está copiando (50026), espera unos minutos.
+
+Si llega "Actualización en CYBER sin aplicar", corre el script que indica (el `.sql` de la carpeta `cyber\` de la corrida o `EXEC ops.sp_cyber_ejecutar <corrida>, '<SCRIPT>';`) y vuelve a verificar con `EXEC ops.sp_cyber_verificar <corrida>;`.
+
 ## Pasos que quedaron en ERROR
 
 El correo de hallazgo trae el comando. Los más comunes:

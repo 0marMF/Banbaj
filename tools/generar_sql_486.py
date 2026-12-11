@@ -1066,7 +1066,7 @@ def sql_semilla(scb, dat):
     L.append("/* Se repone el valor que operación ya tenía en los interruptores de temporada (volver a correr la semilla no la apaga) */")
     L.append(f"UPDATE p SET VALOR = o.VALOR FROM cfg.PARAMETRO p JOIN #param_operacion o ON o.CLAVE = p.CLAVE WHERE p.CLIENTE = {cli};")
     L.append("/* Lo que la semilla cambió queda en el historial de parámetros (operación SEMILLA) */")
-    L.append("IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL")
+    L.append("IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL AND EXISTS (SELECT 1 FROM #param_antes)   -- la primera instalación no se anota")
     L.append(f"    INSERT INTO cfg.PARAMETRO_HISTORIAL (CLIENTE, CLAVE, ANTES, DESPUES, OPERACION) "
              f"SELECT {cli}, COALESCE(p.CLAVE, a.CLAVE), a.VALOR, p.VALOR, 'SEMILLA' "
              f"FROM (SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = {cli}) p FULL JOIN #param_antes a ON a.CLAVE = p.CLAVE "

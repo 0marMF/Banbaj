@@ -413,7 +413,7 @@ Cuando no se vaya a migrar (ya en producción), borra también los stores y tabl
 
 ### Lo que hace el job solo
 
-Cada 30 minutos el job corre cinco pasos. Cada paso sigue al siguiente aunque falle, y en el historial del job se ve cuál falló (`1 Actualizacion`, `2 Cuadre de pagos`, `3 Asignacion`, `4 Arribo`, `5 Correos`). Se puede correr un solo paso con *Start Job at Step…* o con su procedimiento (`ops.sp_paso_actualizacion`, `ops.sp_paso_cuadre`, `ops.sp_paso_asignacion`, `ops.sp_paso_arribo`, `ops.sp_paso_correos`); `ops.sp_diario_486` corre los cinco en orden. Lo que corre el job queda en la bitácora con `ORIGEN = JOB`; lo que corre una persona, con `ORIGEN = MANUAL` y su usuario. Esto es lo que hacen:
+Cada 30 minutos el job corre cinco pasos. Si la actualización, la asignación o el arribo fallan (o los gescar no salen bien), el job se **bloquea**: salta al paso 5 (correos) y en las vueltas siguientes los pasos 1 a 4 no hacen nada hasta que alguien revise y lo libere con `EXEC ops.sp_liberar_job @motivo = N'...';` (`EXEC ops.sp_job_estado;` muestra el estado y el motivo). En el historial del job se ve cuál falló (`1 Actualizacion`, `2 Cuadre de pagos`, `3 Asignacion`, `4 Arribo`, `5 Correos`). Se puede correr un solo paso con *Start Job at Step…* o con su procedimiento (`ops.sp_paso_actualizacion`, `ops.sp_paso_cuadre`, `ops.sp_paso_asignacion`, `ops.sp_paso_arribo`, `ops.sp_paso_correos`); `ops.sp_diario_486` corre los cinco en orden. Lo que corre el job queda en la bitácora con `ORIGEN = JOB`; lo que corre una persona, con `ORIGEN = MANUAL` y su usuario. Esto es lo que hacen:
 
 1. **Fin de semana:** no hace nada.
 2. **Actualización (ACT):** si ya están los archivos de saldos del día, corre `ops.sp_actualizacion_486`. Genera:

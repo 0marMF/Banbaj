@@ -2540,8 +2540,9 @@ BEGIN TRY EXEC ops.sp_revertir_corrida @c3, @confirmar = 1; END TRY BEGIN CATCH 
 EXEC ops.sp_archivo_contar_lineas @arch, @nl OUTPUT;
 EXEC ops.sp_archivo_contar_lineas N'/datos/no_existe.txt', @nl0 OUTPUT;
 SET @rv = CONCAT(@rv, '|', @nl, '|', ISNULL(CAST(@nl0 AS VARCHAR(10)), 'NULL'));
+SET @rc = CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' ELSE 'COPIANDOSE' END, '|50027|ERROR:ERROR|OK:DAT|3|NULL');   -- EXEC no acepta expresiones
 EXEC pru.sp_igual N'CONTROLES: archivo copiándose se detiene; base con muy pocas cuentas se detiene; aceptada cuadra sus conteos; recuento en disco',
-     CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' ELSE 'COPIANDOSE' END, '|50027|ERROR:ERROR|OK:DAT|3|NULL'), @rv;
+     @rc, @rv;
 GO
 
 /* Cuadre de conteos: una cuenta del layout que no quedó en el DAT ni en devolución ni de baja detiene la corrida */
@@ -2551,10 +2552,11 @@ INSERT INTO stg.LAYOUT_486 (CUENTA, RIESGO, SEGMENTO2, ID_CORRIDA, ORIGEN) VALUE
 BEGIN TRY EXEC ops.sp_cuadre_corrida @cq; END TRY BEGIN CATCH SET @eq = ERROR_NUMBER(); SET @mq = ERROR_MESSAGE(); END CATCH;
 DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @cq;
 EXEC ops.sp_corrida_finalizar @cq, 'CANCELADA', N'Prueba de cuadre';
+SET @mq = CONCAT(@eq, '|', CASE WHEN @mq LIKE N'%1 cuenta(s) de la base no quedaron%' THEN 1 ELSE 0 END, '|',
+                 CASE WHEN @mq LIKE N'%El SCBSDOS trae 0 líneas%' THEN 1 ELSE 0 END, '|',
+                 CASE WHEN @mq LIKE N'%en el layout hay 1 + 0 excluidas%' THEN 1 ELSE 0 END, CASE WHEN @eq <> 50960 THEN N' ' + @mq END);
 EXEC pru.sp_igual N'CUADRE CORRIDA: cuenta perdida, SCBSDOS distinto del DAT y layout distinto de lo leído detienen la corrida',
-     N'50960|1|1|1', CONCAT(@eq, '|', CASE WHEN @mq LIKE N'%1 cuenta(s) de la base no quedaron%' THEN 1 ELSE 0 END, '|',
-                           CASE WHEN @mq LIKE N'%El SCBSDOS trae 0 líneas%' THEN 1 ELSE 0 END, '|',
-                           CASE WHEN @mq LIKE N'%en el layout hay 1 + 0 excluidas%' THEN 1 ELSE 0 END);
+     N'50960|1|1|1', @mq;
 GO
 
 /* Verificación en CYBER (con lo que ya está en stg.CYBER_VERIFICA, sin servidor vinculado) */
@@ -2605,8 +2607,9 @@ SET @rh = CONCAT((SELECT STRING_AGG(CONCAT(ANTES, '>', DESPUES, ':', OPERACION),
                  (SELECT TOP (1) CONCAT(OPERACION, ':', FILAS, ':', COLUMNAS, ':', CASE WHEN RIESGOS = @rg THEN 'RIESGO' ELSE RIESGOS END, ':',
                                         CASE WHEN USUARIO = ORIGINAL_LOGIN() THEN 'USR' ELSE USUARIO END, ':', CASE WHEN ANTES LIKE N'[[]{%' THEN 'JSON' ELSE 'SIN' END)
                   FROM ops.DAT_CAMBIO_DIRECTO ORDER BY ID DESC));
+SET @pv = CONCAT(@pv, N'>7:CAMBIO,7>', @pv, N':CAMBIO|1|UPDATE:1:SDO_ACT:RIESGO:USR:JSON');
 EXEC pru.sp_igual N'HISTORIAL: cambios de parámetros con valor anterior y nuevo; cambios directos al DAT con quién, columnas y cómo estaban',
-     CONCAT(@pv, N'>7:CAMBIO,7>', @pv, N':CAMBIO|1|UPDATE:1:SDO_ACT:RIESGO:USR:JSON'), @rh;
+     @pv, @rh;
 GO
 
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */

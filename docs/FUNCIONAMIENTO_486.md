@@ -69,7 +69,7 @@ La idea central es que casi todo es configurable sin tocar código: qué archivo
 
 ![Flujo diario](flujo/img/02_flujo_diario.png)
 
-El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; cada uno sigue al siguiente aunque falle y ninguno repite lo que ya quedó hecho:
+El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; ninguno repite lo que ya quedó hecho. Si la actualización, la asignación o el arribo fallan, el job **se bloquea** (ver *Controles*):
 
 1. **Actualización:** si todavía no corre la del día y ya están sus archivos, la corre.
 2. **Cuadre de pagos:** revisa que los pagos del SCBPAG se vean en CYBER; a la hora límite cierra y avisa lo que no subió.
@@ -78,6 +78,16 @@ El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; cada uno sigu
 5. **Correos:** si Database Mail no pudo mandar algún correo, avisa una vez; se reenvían a mano con `ops.sp_reenviar_correos`.
 
 `ops.sp_diario_486` corre los cinco en orden (para correr el día a mano).
+
+## Controles
+
+- **Bloqueo del job.** Bloquean: la actualización o la asignación con error (incluidas las validaciones que la detienen), los gescar que no se generan, no se escriben completos o no se avisan, no poder escribir los archivos y el cierre del retiro. Solo avisan: cuadre de pagos, teléfonos, correos, blanqueo y lo que se ejecuta en CYBER. Bloqueado, los pasos 1 a 4 no hacen nada; el 5 (correos) sigue. Llega el hallazgo "Job bloqueado". Se revisa, se corrige y se libera: `EXEC ops.sp_liberar_job @motivo = N'...';` (queda quién, cuándo y por qué en `ops.JOB_BLOQUEO`). Estado: `EXEC ops.sp_job_estado;`.
+- **Archivo a medio copiar.** No se lee un archivo modificado hace menos de `ARCHIVO_MIN_ESTABLE` minutos (10): el job espera a la siguiente vuelta; a mano se detiene (50026).
+- **Volumen contra la base anterior.** Una base con menos del `ASIG_MIN_PCT_BASE_ANTERIOR` % (50) de las cuentas de la anterior del mismo segmento detiene la asignación (50027). Si es correcta: `EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';` y se corre a mano.
+- **Cuadre de conteos** (`CUADRE CORRIDA`): lo que entró de las bases = layout + excluidas; cada cuenta quedó en el DAT, en devolución o de baja; el SCBSDOS trae todo el DAT. Si no cuadra, la asignación falla (50960) y se revierte.
+- **Recuento en disco** (`ARCHIVO VERIFICADO`): cada archivo escrito se vuelve a contar y debe traer los renglones generados; si no, se detiene antes del ZIP y del aviso.
+- **Verificación en CYBER** (`CYBER VERIFICADO`, `ops.sp_cyber_verificar`): después de ejecutar los scripts de la actualización y el retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo mandado. Si algo no quedó, llega el hallazgo "Actualización en CYBER sin aplicar" con el script a correr a mano.
+- **Historial.** Cambios de parámetros en `cfg.PARAMETRO_HISTORIAL` (antes, después, quién); cambios escritos a mano sobre el DAT en `ops.DAT_CAMBIO_DIRECTO` (quién, columnas, cómo estaba).
 
 Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RET, ETI), fecha, estatus, mensaje, cómo se ejecutó (`ORIGEN`: `JOB` o `MANUAL`) y quién (`USUARIO`). Cada paso deja un renglón en `ops.BITACORA`, también con `ORIGEN` y `USUARIO`.
 
@@ -125,7 +135,7 @@ En cada vuelta con el día completo, `ops.sp_arribo_automatico` revisa:
 
 Lo pendiente sale de una foto que se toma al terminar la asignación, antes de que existan los TXT (`ops.sp_arribo_base`, tabla `ops.ARRIBO_PENDIENTE`); por eso funciona aunque no haya cuentas nuevas. Si nuestro archivo de teléfonos saliera vacío no se ejecuta el procedimiento de CYBER, para no inactivar todo el 486. Detalle en el diagrama 05.
 
-Si una corrida falla, se revierte sola (ver *Respaldo y retroceso*) y el job no la vuelve a intentar ese día. Para reintentar se corre a mano.
+Si una corrida falla, se revierte sola (ver *Respaldo y retroceso*), el job se bloquea y no la vuelve a intentar. Para reintentar se corre a mano y después se libera el job.
 
 # Validación de la entrada
 

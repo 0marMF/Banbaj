@@ -133,7 +133,7 @@ INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES (N'486', N
 /* Se repone el valor que operación ya tenía en los interruptores de temporada (volver a correr la semilla no la apaga) */
 UPDATE p SET VALOR = o.VALOR FROM cfg.PARAMETRO p JOIN #param_operacion o ON o.CLAVE = p.CLAVE WHERE p.CLIENTE = N'486';
 /* Lo que la semilla cambió queda en el historial de parámetros (operación SEMILLA) */
-IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL
+IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL AND EXISTS (SELECT 1 FROM #param_antes)   -- la primera instalación no se anota
     INSERT INTO cfg.PARAMETRO_HISTORIAL (CLIENTE, CLAVE, ANTES, DESPUES, OPERACION) SELECT N'486', COALESCE(p.CLAVE, a.CLAVE), a.VALOR, p.VALOR, 'SEMILLA' FROM (SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = N'486') p FULL JOIN #param_antes a ON a.CLAVE = p.CLAVE WHERE ISNULL(p.VALOR, N'<<NULL>>') <> ISNULL(a.VALOR, N'<<NULL>>') OR p.CLAVE IS NULL OR a.CLAVE IS NULL;
 
 /* CP -> estado */
