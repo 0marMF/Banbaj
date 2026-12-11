@@ -34,6 +34,8 @@ Este manual explica el proceso en ese orden. No hace falta saber programar: todo
 | Al subir el SCBTEL | El job hace el blanqueo de status (días 1 a 10) y manda la confirmación | Job |
 | Hasta las 17:00 | El job cuadra los pagos del SCBPAG contra CYBER; si falta alguno, avisa | Job |
 | Día 1 de cada mes, 06:00 | Copia de CYBER las ladas válidas (PHNVAL) para filtrar los teléfonos | Job "Banbaj 486 ladas" |
+| 21:30 | Correo de cierre del día: qué corrió, pendientes, bloqueos, lo hecho a mano, controles y conciliación con CYBER | Job (paso 6) |
+| Domingos, 06:00 | Depura lo viejo y prueba que el respaldo del DAT se pueda restaurar | Job "Banbaj 486 mantenimiento" |
 | Si llega `HALLAZGO_486` o `VALIDACION_ENTRADA_486` | Revisar y resolver con lo que dice el correo | **Asignaciones** |
 
 # Paso a paso

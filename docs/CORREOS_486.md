@@ -43,10 +43,11 @@ Uno para cualquier retiro: asignación, actualización o retiro por solicitud.
 |---|---|---|
 | Archivos listos para arribar | `ARCHIVOS_LISTOS_486` | En cuanto se escriben los planos que se suben a CYBER: carpeta, archivos con sus líneas y qué sigue. Otro aviso cuando aparece `SCBACTH_SINTEL.TXT` |
 | Recordatorio: subir los saldos | `RECORDATORIO_SALDOS_486` | Mientras el SCBSDOS de una asignación no se vea arriba en CYBER (validación por `DMHOSTUP`), cada `ARRIBO_RECORDATORIO_MIN` minutos (60) desde el aviso de archivos listos, hasta `ARRIBO_RECORDATORIO_MAX` veces (8). Dice cuántas cuentas ya tienen los saldos del día y la carpeta. Lo manda el arribo (el job o `ops.sp_continuar_a_mano`) |
-
-**Si un correo no sale** (por ejemplo, reiniciaron el servidor de correo): el paso 5 del job manda un hallazgo con la lista una sola vez, y se reenvían a mano con `EXEC ops.sp_reenviar_correos;` (los de hoy), `@desde = '…'` o `@id_envio = …`; `@solo_ver = 1` solo los enlista. Se reenvían con el mismo asunto, cuerpo, destinatarios y adjuntos.
+| Cierre del día | `CIERRE_DIARIO_486` | A partir de las 21:30 (`CIERRE_DIARIO_HORA`), una vez al día: corridas con conteos, pendientes, bloqueos del job, lo que se corrió a mano y por quién, errores y avisos, y controles (conciliación DAT contra CYBER, cuadre de conteos, recuento de archivos, verificación en CYBER, cambios de parámetros y al DAT). Para volver a mandarlo: `EXEC ops.sp_cierre_diario @forzar = 1;` |
 | Hallazgos | `HALLAZGO_486` | Lo que el proceso no resolvió solo: retiro sobre el tope de 50 %, pagos que no subieron a las 17:00, cualquier paso automático con error. Trae una tabla con el detalle y el comando para resolverlo |
 | Validación de la entrada | `VALIDACION_ENTRADA_486` | La actualización o la asignación se detuvo antes de tocar el DAT: falta un encabezado (cambió el layout), un valor no está en el catálogo o una regla de datos superó su tolerancia. Trae los encabezados que faltan, los encabezados nuevos del archivo, las anomalías con ejemplos enmascarados, qué hacer y el comando para volver a correr |
+
+**Si un correo no sale** (por ejemplo, reiniciaron el servidor de correo): el paso 5 del job manda un hallazgo con la lista una sola vez, y se reenvían a mano con `EXEC ops.sp_reenviar_correos;` (los de hoy), `@desde = '…'` o `@id_envio = …`; `@solo_ver = 1` solo los enlista. Se reenvían con el mismo asunto, cuerpo, destinatarios y adjuntos.
 
 Diagrama de todos los correos: `docs/flujo/07_correos.md`.
 

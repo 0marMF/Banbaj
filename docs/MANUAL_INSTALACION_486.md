@@ -137,7 +137,7 @@ Todo lo que lee o escribe archivos (`BULK INSERT`, OLE, 7-Zip) lo hace la **cuen
 
 ### 2. Job diario (`02_crear_job_486.sql`)
 
-Crea el job **Banbaj 486 diario** en el Agente de SQL Server, con cinco pasos (actualización, cuadre de pagos, asignación, arribo y correos) en la base BNABAJ_486, cada 30 minutos de lunes a viernes entre 07:00 y 22:00. Cada paso revisa qué falta y no repite lo que ya corrió. Si el job ya existía, al volver a correr el script conserva si estaba encendido o apagado. Si la base tiene otro nombre, cambiar `@base` al inicio del script.
+Crea el job **Banbaj 486 diario** en el Agente de SQL Server, con seis pasos (actualización, cuadre de pagos, asignación, arribo, correos y cierre del día) en la base BNABAJ_486, cada 30 minutos de lunes a viernes entre 07:00 y 22:00. Cada paso revisa qué falta y no repite lo que ya corrió. Si el job ya existía, al volver a correr el script conserva si estaba encendido o apagado. Si la base tiene otro nombre, cambiar `@base` al inicio del script (en los tres jobs). También crea **Banbaj 486 ladas** (día 1 de cada mes) y **Banbaj 486 mantenimiento** (domingos 06:00: retención y prueba de restauración).
 
 ### 3. Rutas, Oracle y credenciales (`03_parametros_y_credenciales.sql`)
 
@@ -413,7 +413,7 @@ Cuando no se vaya a migrar (ya en producción), borra también los stores y tabl
 
 ### Lo que hace el job solo
 
-Cada 30 minutos el job corre cinco pasos. Si la actualización, la asignación o el arribo fallan (o los gescar no salen bien), el job se **bloquea**: salta al paso 5 (correos) y en las vueltas siguientes los pasos 1 a 4 no hacen nada hasta que alguien revise y lo libere con `EXEC ops.sp_liberar_job @motivo = N'...';` (`EXEC ops.sp_job_estado;` muestra el estado y el motivo). En el historial del job se ve cuál falló (`1 Actualizacion`, `2 Cuadre de pagos`, `3 Asignacion`, `4 Arribo`, `5 Correos`). Se puede correr un solo paso con *Start Job at Step…* o con su procedimiento (`ops.sp_paso_actualizacion`, `ops.sp_paso_cuadre`, `ops.sp_paso_asignacion`, `ops.sp_paso_arribo`, `ops.sp_paso_correos`); `ops.sp_diario_486` corre los cinco en orden. Lo que corre el job queda en la bitácora con `ORIGEN = JOB`; lo que corre una persona, con `ORIGEN = MANUAL` y su usuario. Esto es lo que hacen:
+Cada 30 minutos el job corre seis pasos. Si la actualización, la asignación o el arribo fallan (o los gescar no salen bien), el job se **bloquea**: salta al paso 5 (correos) y en las vueltas siguientes los pasos 1 a 4 no hacen nada hasta que alguien revise y lo libere con `EXEC ops.sp_liberar_job @motivo = N'...';` (`EXEC ops.sp_job_estado;` muestra el estado y el motivo). En el historial del job se ve cuál falló (`1 Actualizacion`, `2 Cuadre de pagos`, `3 Asignacion`, `4 Arribo`, `5 Correos`, `6 Cierre`). Se puede correr un solo paso con *Start Job at Step…* o con su procedimiento (`ops.sp_paso_actualizacion`, `ops.sp_paso_cuadre`, `ops.sp_paso_asignacion`, `ops.sp_paso_arribo`, `ops.sp_paso_correos`, `ops.sp_paso_cierre`); `ops.sp_diario_486` corre los seis en orden. El paso 6, desde `CIERRE_DIARIO_HORA` (21:30), manda una vez al día el correo de cierre con la conciliación DAT contra CYBER. Lo que corre el job queda en la bitácora con `ORIGEN = JOB`; lo que corre una persona, con `ORIGEN = MANUAL` y su usuario. Esto es lo que hacen:
 
 1. **Fin de semana:** no hace nada.
 2. **Actualización (ACT):** si ya están los archivos de saldos del día, corre `ops.sp_actualizacion_486`. Genera:

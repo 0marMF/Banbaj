@@ -45,7 +45,8 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 | Pieza | Qué es |
 |---|---|
 | Base de datos `BNABAJ_486` | Todas las tablas, catálogos y procedimientos |
-| Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, cinco pasos (`ops.sp_paso_actualizacion`, `_cuadre`, `_asignacion`, `_arribo`, `_correos`) |
+| Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, seis pasos (`ops.sp_paso_actualizacion`, `_cuadre`, `_asignacion`, `_arribo`, `_correos`, `_cierre`) |
+| Job **Banbaj 486 mantenimiento** | Domingos 06:00: retención de datos viejos y prueba de restauración (`ops.sp_mantenimiento`) |
 | Servidor vinculado `[CYBER]` | Oracle de CYBER (proveedor OraOLEDB). Usuario y contraseña cifrados en la base |
 | Servidor vinculado `[192.168.50.53]` | SQL Server de CYBER donde están `telbaj`, `telbaj1` y `TENOVA1` |
 | `PNM_TABLA` en `[192.168.50.51]` | Plan de numeración (servidor vinculado `PNM_LINKED_SERVER`) |
@@ -69,15 +70,16 @@ La idea central es que casi todo es configurable sin tocar código: qué archivo
 
 ![Flujo diario](flujo/img/02_flujo_diario.png)
 
-El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; ninguno repite lo que ya quedó hecho. Si la actualización, la asignación o el arribo fallan, el job **se bloquea** (ver *Controles*):
+El job corre cada 30 minutos, de lunes a viernes, **seis pasos**; ninguno repite lo que ya quedó hecho. Si la actualización, la asignación o el arribo fallan, el job **se bloquea** (ver *Controles*):
 
 1. **Actualización:** si todavía no corre la del día y ya están sus archivos, la corre.
 2. **Cuadre de pagos:** revisa que los pagos del SCBPAG se vean en CYBER; a la hora límite cierra y avisa lo que no subió.
 3. **Asignación:** solo con la actualización del día OK. Corre las bases maestras que ninguna corrida ha cargado, de la carpeta de hoy y de los últimos días (`ASIG_DIAS_ATRAS`), de la más vieja a la más nueva, **cada una con la fecha de su nombre** (la fecha en que llegó). Una base atrasada no les cambia a las cuentas existentes los campos de una actualización más nueva y manda hallazgo. Una segunda base del mismo segmento el mismo día corre como otra asignación; la misma base nunca se asigna dos veces. Cada asignación tiene sus archivos, su retiro y su arribo a CYBER.
 4. **Arribo:** saldos arriba, gescar, teléfonos, SCBTEL, recordatorios y fin de asignación de las asignaciones de hoy.
 5. **Correos:** si Database Mail no pudo mandar algún correo, avisa una vez; se reenvían a mano con `ops.sp_reenviar_correos`.
+6. **Cierre:** desde las 21:30 manda una vez el correo de cierre del día, con la conciliación DAT contra CYBER (ver *Controles*).
 
-`ops.sp_diario_486` corre los cinco en orden (para correr el día a mano).
+`ops.sp_diario_486` corre los seis en orden (para correr el día a mano).
 
 ## Controles
 
@@ -87,6 +89,10 @@ El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; ninguno repit
 - **Cuadre de conteos** (`CUADRE CORRIDA`): lo que entró de las bases = layout + excluidas; cada cuenta quedó en el DAT, en devolución o de baja; el SCBSDOS trae todo el DAT. Si no cuadra, la asignación falla (50960) y se revierte.
 - **Recuento en disco** (`ARCHIVO VERIFICADO`): cada archivo escrito se vuelve a contar y debe traer los renglones generados; si no, se detiene antes del ZIP y del aviso.
 - **Verificación en CYBER** (`CYBER VERIFICADO`, `ops.sp_cyber_verificar`): después de ejecutar los scripts de la actualización y el retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo mandado. Si algo no quedó, llega el hallazgo "Actualización en CYBER sin aplicar" con el script a correr a mano.
+- **Saldos fuera de rango** (`ACT RANGO SALDOS`): si el saldo total de un segmento cambia más del `ACT_SALDO_VAR_MAX_PCT` % (30) o más del `ACT_SALTOS_MAX_PCT` % (5) de sus cuentas multiplica su saldo x10, la actualización se detiene antes de tocar el DAT (50028). Si es correcto: `EXEC sp_set_session_context N'BANBAJ_ACEPTA_SALDOS', N'1';` y se corre a mano.
+- **Conciliación DAT contra CYBER** (`ops.sp_conciliar_cyber`, con el cierre): cuentas activas en CYBER que no están en el DAT y al revés; las de asignaciones con saldos por subir no cuentan. Con diferencias llega un hallazgo; detalle en `ops.CONCILIACION`.
+- **Cierre del día** (`CIERRE_DIARIO_486`): corridas, conteos, pendientes, bloqueos, lo hecho a mano y por quién, errores y controles.
+- **Retención y restauración** (job semanal): borra salidas de más de 90 días, bitácora de más de un año y cuerpos de correo de más de 180 días; prueba que el último respaldo del DAT se pueda restaurar y que la base tenga respaldo completo reciente (`ops.MANTENIMIENTO`).
 - **Historial.** Cambios de parámetros en `cfg.PARAMETRO_HISTORIAL` (antes, después, quién); cambios escritos a mano sobre el DAT en `ops.DAT_CAMBIO_DIRECTO` (quién, columnas, cómo estaba).
 
 Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RET, ETI), fecha, estatus, mensaje, cómo se ejecutó (`ORIGEN`: `JOB` o `MANUAL`) y quién (`USUARIO`). Cada paso deja un renglón en `ops.BITACORA`, también con `ORIGEN` y `USUARIO`.
