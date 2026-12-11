@@ -44,7 +44,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 30 | Correo de cierre del día (paso 6 del job) | `64`, `60`, `sql/instalacion/02_crear_job_486.sql` y la semilla (plantilla `CIERRE_DIARIO_486`, `CIERRE_DIARIO_HORA`) |
 | 32 | Los archivos de salida pasan de `C:\BANBAJ\486\SALIDA\` a `D:\BANBAJ\486\SALIDA\` (C: tiene 20 GB libres) | La semilla (`RUTA_SALIDA`), `52`, `76`, `78`, `85` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
-| 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, revisión de la base, índices | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
+| 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
 | 31 | Respaldo diario de la base en `D:\Respaldos_BD_BNBJ\`, retención de datos viejos y prueba de restauración (jobs diario y semanal) | `64`, `02_crear_job_486.sql`, `85`, `87` y la semilla (`RESPALDO_BD_RUTA` = `D:\Respaldos_BD_BNBJ\`, `RETENCION_*`, `RESPALDO_BD_*`) |
 
@@ -560,9 +560,11 @@ Con FULL es obligatorio que el job **Banbaj 486 respaldo log** esté encendido: 
 
 **Restaurar a una hora.** `EXEC ops.sp_comandos_restaurar @hasta = '2026-12-11 13:40';` arma (no ejecuta) los `RESTORE` del último completo y los logs hasta esa hora, en otra base (`BNABAJ_486_RESTAURADA`) para revisar y copiar lo necesario sin tocar producción.
 
-**Revisión de la base.** `EXEC ops.sp_revision_dba;` revisa: modelo de recuperación y respaldos, espacio en D:, en la unidad de salidas y en las de los archivos de la base, tamaño y crecimiento de cada archivo, uso del log y sus VLF, tablas más grandes, índices fragmentados, opciones, último DBCC CHECKDB, el Agente y los jobs. Cada renglón dice OK, AVISO o FALLA y qué hacer. El mantenimiento del domingo la corre y deja lo que no está OK en `ops.MANTENIMIENTO` (con hallazgo si hay FALLA).
+**Job "Banbaj 486 administrador BD"** (nuevo, todos los días a las 05:00, `ops.sp_administracion_bd`):
 
-**Índices y estadísticas.** El mantenimiento del domingo reorganiza (10–30 % de fragmentación) o reconstruye (más de 30 %) los índices de más de 1,000 páginas y actualiza estadísticas (`ops.sp_mantener_indices`).
+- **Revisión de la base** (`ops.sp_revision_dba`): modelo de recuperación y respaldos, espacio en D:, en la unidad de salidas y en las de los archivos de la base, tamaño y crecimiento de cada archivo, uso del log y sus VLF, tablas más grandes, índices fragmentados, opciones, último DBCC CHECKDB, el Agente y los jobs. Cada renglón dice OK, AVISO o FALLA y qué hacer. Lo que no está OK queda en `ops.MANTENIMIENTO`; si hay FALLA llega el hallazgo **"Administrador de la base con fallas"** con la tabla.
+- **Índices y estadísticas** los domingos (`ADMIN_BD_DIA_INDICES` = 1): reorganiza (10–30 % de fragmentación) o reconstruye (más de 30 %) los índices de más de 1,000 páginas y actualiza estadísticas (`ops.sp_mantener_indices`).
+- A mano: `EXEC ops.sp_revision_dba;` (solo ver) o `EXEC ops.sp_administracion_bd @indices = 1;`.
 
 **Integridad.** El `DBCC CHECKDB` corre cada domingo sobre la copia restaurada (punto 31): revisa la base sin cargar la de producción.
 

@@ -48,6 +48,7 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 | Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, seis pasos (`ops.sp_paso_actualizacion`, `_cuadre`, `_asignacion`, `_arribo`, `_correos`, `_cierre`) |
 | Job **Banbaj 486 respaldo** | Diario 23:00: respaldo completo de la base en `D:\Respaldos_BD_BNBJ\` (`ops.sp_respaldar_bd`) |
 | Job **Banbaj 486 respaldo log** | Cada hora: respaldo del log en `D:\Respaldos_BD_BNBJ\LOG\` (con modelo FULL) |
+| Job **Banbaj 486 administrador BD** | Diario 05:00: revisión de la base como administrador; domingos, índices y estadísticas (`ops.sp_administracion_bd`) |
 | Job **Banbaj 486 mantenimiento** | Domingos 06:00: retención de datos viejos y prueba de restauración (`ops.sp_mantenimiento`) |
 | Servidor vinculado `[CYBER]` | Oracle de CYBER (proveedor OraOLEDB). Usuario y contraseña cifrados en la base |
 | Servidor vinculado `[192.168.50.53]` | SQL Server de CYBER donde están `telbaj`, `telbaj1` y `TENOVA1` |
@@ -96,7 +97,7 @@ El job corre cada 30 minutos, de lunes a viernes, **seis pasos**; ninguno repite
 - **Respaldo de la base** (job diario 23:00): respaldo completo verificado en `D:\Respaldos_BD_BNBJ\`, se guardan 14 días.
 - **Retención y restauración** (job semanal): borra salidas de más de 90 días, bitácora de más de un año y cuerpos de correo de más de 180 días; prueba que el último respaldo del DAT se pueda restaurar y restaura de verdad el último respaldo de la base en una base temporal con `DBCC CHECKDB` (`ops.MANTENIMIENTO`).
 - **Log del DAT** (`ops.DAT_CAMBIO_DIRECTO` y `ops.DAT_CAMBIO_DETALLE`): lo que una persona cambia a mano queda con quién, desde dónde, qué ejecutó y cada campo antes y después; lo de corridas y del job, solo el resumen.
-- **Administración de la base** (`sql/66`): respaldo del log cada hora (con modelo FULL), comandos para restaurar a una hora (`ops.sp_comandos_restaurar`), revisión como DBA (`ops.sp_revision_dba`), índices y estadísticas cada domingo, y vigilancia del Agente y de los jobs (`ops.sp_vigilar_job`, también desde el Programador de tareas de Windows).
+- **Administración de la base** (`sql/66`): respaldo del log cada hora (con modelo FULL), comandos para restaurar a una hora (`ops.sp_comandos_restaurar`), job propio **Banbaj 486 administrador BD** (diario 05:00: revisión como DBA con `ops.sp_revision_dba` y hallazgo si algo falla; índices y estadísticas los domingos), y vigilancia del Agente y de los jobs (`ops.sp_vigilar_job`, también desde el Programador de tareas de Windows).
 - **Historial.** Cambios de parámetros en `cfg.PARAMETRO_HISTORIAL` (antes, después, quién); cambios escritos a mano sobre el DAT en `ops.DAT_CAMBIO_DIRECTO` (quién, columnas, cómo estaba).
 
 Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RET, ETI), fecha, estatus, mensaje, cómo se ejecutó (`ORIGEN`: `JOB` o `MANUAL`) y quién (`USUARIO`). Cada paso deja un renglón en `ops.BITACORA`, también con `ORIGEN` y `USUARIO`.

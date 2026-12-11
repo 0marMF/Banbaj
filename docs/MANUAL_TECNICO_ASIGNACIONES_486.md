@@ -37,6 +37,7 @@ Este manual explica el proceso en ese orden. No hace falta saber programar: todo
 | 21:30 | Correo de cierre del día: qué corrió, pendientes, bloqueos, lo hecho a mano, controles y conciliación con CYBER | Job (paso 6) |
 | 23:00 | Respaldo completo de la base en `D:\Respaldos_BD_BNBJ\` | Job "Banbaj 486 respaldo" |
 | Cada hora | Respaldo del log (para poder regresar a cualquier hora) | Job "Banbaj 486 respaldo log" |
+| 05:00 | Revisión de la base como administrador (domingos también índices) | Job "Banbaj 486 administrador BD" |
 | Domingos, 06:00 | Depura lo viejo y prueba que los respaldos se puedan restaurar | Job "Banbaj 486 mantenimiento" |
 | Si llega `HALLAZGO_486` o `VALIDACION_ENTRADA_486` | Revisar y resolver con lo que dice el correo | **Asignaciones** |
 
