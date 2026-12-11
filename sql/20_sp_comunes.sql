@@ -160,7 +160,7 @@ BEGIN
 
     DECLARE @dir TABLE (subdirectory NVARCHAR(512), depth INT, [file] INT);
     DECLARE @archivo NVARCHAR(512), @forzado NVARCHAR(1000) = CAST(SESSION_CONTEXT(CONCAT(N'BANBAJ_ARCH_', @id_archivo)) AS NVARCHAR(1000)),
-            @ya NVARCHAR(1000), @es_base BIT = CASE WHEN EXISTS (SELECT 1 FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo AND PROCESO = 'ASIG' AND SEGMENTO2 IS NOT NULL) THEN 1 ELSE 0 END;
+            @ya NVARCHAR(1000), @es_base BIT = CASE WHEN @es_prueba = 0 AND EXISTS (SELECT 1 FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo AND PROCESO = 'ASIG' AND SEGMENTO2 IS NOT NULL) THEN 1 ELSE 0 END;   -- la prueba de lectura lee aunque ya se haya cargado
     IF @forzado IS NOT NULL
     BEGIN
         /* Archivo elegido por el paso de asignación del job (base atrasada o segunda base del día): ruta completa */
