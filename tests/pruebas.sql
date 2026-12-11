@@ -2121,11 +2121,15 @@ EXEC ops.sp_corrida_finalizar @av, 'CANCELADA', N'Prueba de avisos de la llave';
 DELETE FROM dat.DAT_486 WHERE RIESGO IN (@t1, @c1);
 EXEC pru.sp_igual N'LLAVE: avisa (enmascarado) el riesgo con otro RFC y el cambio de segmento, sin detener', N'AVISO:2|SI|1', @rs;
 
-/* Una asignación por segmento: lo ya asignado ese día no se vuelve a tomar; en otro día las dos bases cuentan */
+/* Bases por archivo: la base que ya cargó una corrida no se vuelve a tomar; en otro día las dos bases cuentan */
 DECLARE @p1 INT, @p2 INT, @seg INT, @ok1 INT;
 SET @f = '2031-01-11';
+CREATE TABLE #bases (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512), FECHA_BASE DATE, FECHA_CARPETA DATE);
+EXEC ops.sp_bases_pendientes @fecha = @f, @dias = 0, @mostrar = 0;
 EXEC ops.sp_corrida_iniciar '486', 'ASIG', @f, NULL, @ok1 OUTPUT;
-INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS) VALUES (@ok1, @tdc_id, 'MAESTRA_TDC', N'prueba', 'CARGADO'), (@ok1, @con_id, 'MAESTRA_CONSUMO', N'prueba', 'CARGADO');
+INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS)
+SELECT @ok1, ID_ARCHIVO, CODIGO, CARPETA + ARCHIVO, 'CARGADO' FROM #bases;
+DROP TABLE #bases;
 EXEC ops.sp_corrida_finalizar @ok1, 'OK', N'Prueba de asignación por segmento (ya asignada)';
 EXEC ops.sp_archivos_presentes '486', 'ASIG', @f, @p1 OUTPUT, @solo_pendientes = 1;
 EXEC ops.sp_archivos_presentes '486', 'ASIG', '2031-01-10', @p2 OUTPUT, @solo_pendientes = 1;
@@ -2140,7 +2144,7 @@ END CATCH;
 EXEC ops.sp_corrida_finalizar @seg, 'CANCELADA', N'Prueba de asignación por segmento';
 SET @rs = CONCAT(CASE WHEN @f IS NULL THEN 'SIN FECHA' ELSE '' END, @p1, '|', @p2, '|', @msg, '|',
                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @seg AND PASO = 'CARGA SEGMENTOS' AND ESTATUS = 'AVISO'));
-EXEC pru.sp_igual N'SEGMENTOS: el segmento ya asignado ese día no se vuelve a tomar; en un día nuevo las dos bases están pendientes',
+EXEC pru.sp_igual N'BASES: la base que ya cargó una corrida no se vuelve a tomar; en un día nuevo las dos bases están pendientes',
      N'0|2|50024:No llegó ninguna base nueva|1', @rs;
 
 /* Modo de prueba: correos redirigidos y CYBER solo lectura; al apagar todo regresa */
@@ -2382,6 +2386,46 @@ DELETE FROM dat.BASE_MAESTRA_CUENTA WHERE CLIENTE = '486' AND ID_CORRIDA = 0
 INSERT INTO dat.BASE_MAESTRA_CUENTA (CLIENTE, CODIGO, LLAVE, ID_CORRIDA, DATOS) SELECT '486', CODIGO, LLAVE, ID_CORRIDA, DATOS FROM @bmc;
 EXEC pru.sp_igual N'TEMPORADA: la actualización de enero recalcula SALDO1 = ENERO y SALDO2 = FEBRERO con la base guardada (TDC y Consumo) y los sube en ACT_PVS_REE',
      N'2600.00:2700.00:0.00|810.00:0.00:0.00|2|1', @rs;
+GO
+
+/* Fecha del nombre de la base (DD-MM-AAAA como manda el banco): ordena por fecha, no por nombre */
+DECLARE @fn NVARCHAR(200) = CONCAT(cfg.fn_fecha_nombre(N'BASE MAESTRA_CONSUMO 13-11-2026 - SERTEC.csv'), '|', cfg.fn_fecha_nombre(N'BASE MAESTRA_TARJETA 01-12-2026 - SERTEC.csv'), '|',
+            cfg.fn_fecha_nombre(N'base 2026-12-09.csv'), '|', cfg.fn_fecha_nombre(N'base_20261210.csv'), '|', cfg.fn_fecha_nombre(N'BASE MAESTRA_TARJETA.csv'), '|',
+            CASE WHEN cfg.fn_fecha_nombre(N'BASE MAESTRA_TARJETA 01-12-2026 - SERTEC.csv') > cfg.fn_fecha_nombre(N'BASE MAESTRA_TARJETA 30-11-2026 - SERTEC.csv') THEN 1 ELSE 0 END);
+EXEC pru.sp_igual N'BASES: fecha del nombre de la base (DD-MM-AAAA, AAAA-MM-DD, AAAAMMDD) y orden por fecha', N'2026-11-13|2026-12-01|2026-12-09|2026-12-10||1', @fn;
+GO
+
+/* Cómo se ejecutó y quién: MANUAL con el login de la sesión; los pasos del job marcan la sesión como JOB */
+DECLARE @c_o INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA), @o1 NVARCHAR(200), @o2 NVARCHAR(200);
+EXEC ops.sp_log @c_o, 'PRUEBA ORIGEN', 'OK', NULL, N'a mano';
+SELECT TOP (1) @o1 = CONCAT(ORIGEN, ':', CASE WHEN USUARIO = ORIGINAL_LOGIN() THEN 'USUARIO' ELSE USUARIO END) FROM ops.BITACORA WHERE PASO = 'PRUEBA ORIGEN' ORDER BY ID DESC;
+EXEC sp_set_session_context N'BANBAJ_ORIGEN', N'JOB';
+EXEC ops.sp_log @c_o, 'PRUEBA ORIGEN', 'OK', NULL, N'job';
+EXEC sp_set_session_context N'BANBAJ_ORIGEN', NULL;
+SELECT TOP (1) @o2 = ORIGEN FROM ops.BITACORA WHERE PASO = 'PRUEBA ORIGEN' ORDER BY ID DESC;
+DELETE FROM ops.BITACORA WHERE PASO = 'PRUEBA ORIGEN';
+SET @o1 = CONCAT(@o1, '|', @o2, '|', (SELECT COUNT(*) FROM ops.CORRIDA WHERE ORIGEN = 'MANUAL' AND USUARIO = ORIGINAL_LOGIN()));
+DECLARE @o_esp NVARCHAR(200) = CONCAT(N'MANUAL:USUARIO|JOB|', (SELECT COUNT(*) FROM ops.CORRIDA));
+EXEC pru.sp_igual N'BITACORA: guarda si fue a mano o por el job y quién lo corrió', @o_esp, @o1;
+GO
+
+/* Correos sin enviar: el paso 5 avisa una vez; el reenvío a mano usa el mismo asunto y cuerpo y queda ligado al original */
+DECLARE @c_m INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA), @e1 BIGINT, @nf INT, @nf2 INT, @lf NVARCHAR(2000), @rm NVARCHAR(400);
+INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, PARA, ASUNTO, ESTATUS, ERROR, CUERPO, PERFIL, IMPORTANCIA)
+VALUES (@c_m, 'ARCHIVOS_LISTOS_486', N'equipo@ejemplo.com', N'Prueba de reenvío', 'ERROR', N'servidor de correo reiniciado', N'<p>hola</p>', N'perfil_que_no_existe', 'Normal');
+SET @e1 = SCOPE_IDENTITY();
+EXEC ops.sp_correos_fallidos @marcar = 1, @n = @nf OUTPUT, @lista = @lf OUTPUT;
+EXEC ops.sp_correos_fallidos @marcar = 1, @n = @nf2 OUTPUT;                     -- ya avisado: no se repite
+DECLARE @rr TABLE (REENVIADOS INT, CON_ERROR INT, RESULTADO NVARCHAR(200));
+INSERT INTO @rr EXEC ops.sp_reenviar_correos @id_envio = @e1;                   -- en CI no hay perfil de correo: el reenvío da error y queda ligado
+SET @rm = CONCAT(CASE WHEN @nf >= 1 AND @lf LIKE CONCAT(N'%#', @e1, N' ARCHIVOS_LISTOS_486%') THEN 'AVISA' ELSE CONCAT(@nf, ':', @lf) END, '|', @nf2, '|',
+                 (SELECT CONCAT(REENVIADOS + CON_ERROR, ':', CASE WHEN REENVIADOS = 1 THEN 'ENVIADO' ELSE 'ERROR' END) FROM @rr), '|',
+                 (SELECT COUNT(*) FROM mail.ENVIO WHERE REENVIO_DE = @e1 AND ASUNTO = N'Prueba de reenvío' AND CUERPO = N'<p>hola</p>'), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c_m AND PASO = 'CORREO REENVIO'));
+DELETE FROM mail.ENVIO WHERE ID = @e1 OR REENVIO_DE = @e1;
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @c_m AND PASO = 'CORREO REENVIO';
+EXEC pru.sp_igual N'CORREOS: el paso 5 avisa una vez de los correos sin enviar y ops.sp_reenviar_correos los vuelve a mandar ligados al original',
+     N'AVISA|0|1:ERROR|1|1', @rm;
 GO
 
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
