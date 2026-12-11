@@ -45,7 +45,7 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 | Pieza | Qué es |
 |---|---|
 | Base de datos `BNABAJ_486` | Todas las tablas, catálogos y procedimientos |
-| Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, llama `ops.sp_diario_486` |
+| Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, cinco pasos (`ops.sp_paso_actualizacion`, `_cuadre`, `_asignacion`, `_arribo`, `_correos`) |
 | Servidor vinculado `[CYBER]` | Oracle de CYBER (proveedor OraOLEDB). Usuario y contraseña cifrados en la base |
 | Servidor vinculado `[192.168.50.53]` | SQL Server de CYBER donde están `telbaj`, `telbaj1` y `TENOVA1` |
 | `PNM_TABLA` en `[192.168.50.51]` | Plan de numeración (servidor vinculado `PNM_LINKED_SERVER`) |
@@ -69,16 +69,17 @@ La idea central es que casi todo es configurable sin tocar código: qué archivo
 
 ![Flujo diario](flujo/img/02_flujo_diario.png)
 
-El job llama `ops.sp_diario_486` cada 30 minutos. El procedimiento decide qué hacer:
+El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; cada uno sigue al siguiente aunque falle y ninguno repite lo que ya quedó hecho:
 
-1. Si es sábado o domingo, no hace nada.
-2. Si todavía no corre la **actualización** del día y ya están sus archivos, la corre.
-3. Si la actualización no terminó bien, se detiene. La asignación nunca corre sin la actualización OK del mismo día.
-4. Si todavía no corre la **asignación** y ya llegaron bases maestras, la corre con lo que haya llegado.
-5. Si ya corrió una asignación y llega la base de otro segmento (por ejemplo Consumo después de TDC), corre **otra asignación solo con ese segmento**. Cada una tiene sus archivos, su retiro y su arribo a CYBER.
-6. Si ya corrió todo, contesta "DIA COMPLETO" y no repite nada.
+1. **Actualización:** si todavía no corre la del día y ya están sus archivos, la corre.
+2. **Cuadre de pagos:** revisa que los pagos del SCBPAG se vean en CYBER; a la hora límite cierra y avisa lo que no subió.
+3. **Asignación:** solo con la actualización del día OK. Corre las bases maestras que ninguna corrida ha cargado, de la carpeta de hoy y de los últimos días (`ASIG_DIAS_ATRAS`), de la más vieja a la más nueva, **cada una con la fecha de su nombre** (la fecha en que llegó). Una base atrasada no les cambia a las cuentas existentes los campos de una actualización más nueva y manda hallazgo. Una segunda base del mismo segmento el mismo día corre como otra asignación; la misma base nunca se asigna dos veces. Cada asignación tiene sus archivos, su retiro y su arribo a CYBER.
+4. **Arribo:** saldos arriba, gescar, teléfonos, SCBTEL, recordatorios y fin de asignación de las asignaciones de hoy.
+5. **Correos:** si Database Mail no pudo mandar algún correo, avisa una vez; se reenvían a mano con `ops.sp_reenviar_correos`.
 
-Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RET, ETI), fecha, estatus y mensaje. Cada paso deja un renglón en `ops.BITACORA`.
+`ops.sp_diario_486` corre los cinco en orden (para correr el día a mano).
+
+Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RET, ETI), fecha, estatus, mensaje, cómo se ejecutó (`ORIGEN`: `JOB` o `MANUAL`) y quién (`USUARIO`). Cada paso deja un renglón en `ops.BITACORA`, también con `ORIGEN` y `USUARIO`.
 
 ## Qué hace solo y qué se hace a mano
 
