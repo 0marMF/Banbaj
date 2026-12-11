@@ -143,6 +143,15 @@ BEGIN
         EXEC ops.sp_cyber_ejecutar @id_corrida, 'RETIRO', @sentencias = @n OUTPUT;
         EXEC ops.sp_log @id_corrida, 'RETIRO CYBER', 'OK', @n, N'dmstatus de retiro en RCVRY.delqmst';
         SET @ok_c = 1;
+        /* Las cuentas retiradas deben quedar con el dmstatus de retiro; si no, avisa para correr el script a mano */
+        IF ISNULL(cfg.fn_param(@cliente, 'CYBER_VERIFICAR'), '1') = '1'
+        BEGIN TRY
+            EXEC ops.sp_cyber_verificar @id_corrida, @scripts = 'RETIRO';
+        END TRY
+        BEGIN CATCH
+            SET @msg = CONCAT(N'No se pudo verificar el retiro en CYBER: ', ERROR_MESSAGE(), N'. Revisar a mano: EXEC ops.sp_cyber_verificar ', @id_corrida, N', @scripts = ''RETIRO'';');
+            EXEC ops.sp_log @id_corrida, 'CYBER VERIFICADO', 'AVISO', NULL, @msg;
+        END CATCH;
     END TRY
     BEGIN CATCH
         SET @msg = ERROR_MESSAGE();

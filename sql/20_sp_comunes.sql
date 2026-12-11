@@ -64,6 +64,7 @@ BEGIN
         INSERT INTO ops.CORRIDA (CLIENTE, PROCESO, FECHA_PROCESO, HORA_LLEGADA)
         VALUES (@cliente, @proceso, ISNULL(@fecha, CAST(GETDATE() AS DATE)), @hora_llegada);
         SET @id_corrida = SCOPE_IDENTITY();
+        EXEC sp_set_session_context N'BANBAJ_CORRIDA', @id_corrida;   -- los cambios al DAT de esta sesión son de la corrida (log del DAT, sql/62)
         EXEC sp_releaseapplock @Resource = @recurso, @LockOwner = 'Session';
     END TRY
     BEGIN CATCH
@@ -103,6 +104,9 @@ BEGIN
     UPDATE ops.CORRIDA SET ESTATUS = @estatus, FIN = SYSDATETIME(), MENSAJE = @mensaje
     WHERE ID_CORRIDA = @id_corrida;
     EXEC ops.sp_log @id_corrida, 'CORRIDA', @estatus, NULL, @mensaje;
+    /* Termina la marca de la sesión: los cambios al DAT que sigan ya no son de esta corrida (log del DAT, sql/62) */
+    IF TRY_CONVERT(INT, SESSION_CONTEXT(N'BANBAJ_CORRIDA')) = @id_corrida
+        EXEC sp_set_session_context N'BANBAJ_CORRIDA', NULL;
 END;
 GO
 
@@ -211,6 +215,23 @@ BEGIN
 
     DECLARE @path NVARCHAR(1000) = @ruta + @archivo;
     EXEC ops.sp_log @id_corrida, @paso, 'INICIO', NULL, @path;
+
+    /* 1b. Archivo a medio copiar: si se modificó hace menos de ARCHIVO_MIN_ESTABLE minutos no se lee (puede venir incompleto).
+       Si el servidor no deja ver la fecha del archivo, se sigue. */
+    DECLARE @estable INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ARCHIVO_MIN_ESTABLE')), 10), @min_mod INT;
+    IF @estable > 0 AND @es_prueba = 0
+    BEGIN
+        EXEC ops.sp_archivo_minutos @ruta, @archivo, @min_mod OUTPUT;
+        IF @min_mod IS NOT NULL AND @min_mod < @estable
+        BEGIN
+            SET @err = CONCAT(N'El archivo ', @archivo, N' se modificó hace ', @min_mod, N' minuto(s): puede estar copiándose todavía. ',
+                              N'Se lee cuando tenga ', @estable, N' minutos sin cambios (ARCHIVO_MIN_ESTABLE); vuelve a correr en unos minutos.');
+            INSERT INTO ops.ARCHIVO_CARGADO (ID_CORRIDA, ID_ARCHIVO, CODIGO, RUTA, ESTATUS)
+            VALUES (@id_corrida, @id_archivo, @codigo, @path, 'ERROR');
+            EXEC ops.sp_log @id_corrida, @paso, 'ERROR', NULL, @err;
+            THROW 50026, @err, 1;
+        END;
+    END;
 
     /* 2. Cuántas columnas trae: se cuentan en el renglón de encabezados (respeta las comillas).
           Así el layout no depende de NUM_COLUMNAS: si el banco agrega o quita columnas, se lee igual
@@ -464,6 +485,29 @@ BEGIN
     SET @err = CONCAT(N'Leídos: ', @leidos, N' · rechazados: ', @leidos - @insertados);
     EXEC ops.sp_log @id_corrida, @paso, 'OK', @insertados, @err;
     SET @recibido = 1;
+
+    /* Volumen contra la base anterior del mismo segmento: si trae menos del ASIG_MIN_PCT_BASE_ANTERIOR % de sus cuentas,
+       se detiene (archivo incompleto o equivocado). Si es correcta: EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1'; */
+    DECLARE @pct INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ASIG_MIN_PCT_BASE_ANTERIOR')), 50), @ant INT, @ant_ruta NVARCHAR(500), @ant_corr INT;
+    IF @es_base = 1 AND @pct > 0 AND ISNULL(CAST(SESSION_CONTEXT(N'BANBAJ_ACEPTA_VOLUMEN') AS VARCHAR(5)), '0') <> '1'
+    BEGIN
+        SELECT TOP (1) @ant = ac.LEIDOS, @ant_ruta = ac.RUTA, @ant_corr = ac.ID_CORRIDA
+        FROM ops.ARCHIVO_CARGADO ac
+        JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA AND c.PROCESO = 'ASIG' AND c.ESTATUS = 'OK' AND c.CLIENTE = @cliente
+        JOIN cfg.ARCHIVO a ON a.ID_ARCHIVO = ac.ID_ARCHIVO
+        WHERE ac.ESTATUS = 'CARGADO' AND ac.ID_CORRIDA <> @id_corrida AND ac.LEIDOS > 0
+          AND a.SEGMENTO2 = (SELECT SEGMENTO2 FROM cfg.ARCHIVO WHERE ID_ARCHIVO = @id_archivo)
+        ORDER BY ac.ID_CORRIDA DESC;
+        IF @ant IS NOT NULL AND @leidos * 100 < @ant * @pct
+        BEGIN
+            SET @err = CONCAT(N'La base ', @archivo, N' trae ', @leidos, N' cuentas y la anterior del mismo segmento (corrida ', @ant_corr, N') traía ', @ant,
+                              N' (', CAST(@leidos * 100.0 / @ant AS DECIMAL(5,1)), N'%; mínimo ', @pct, N'%, ASIG_MIN_PCT_BASE_ANTERIOR). ',
+                              N'Puede venir incompleta o ser otro archivo. Si es correcta: EXEC sp_set_session_context N''BANBAJ_ACEPTA_VOLUMEN'', N''1''; y volver a correr la asignación.');
+            UPDATE ops.ARCHIVO_CARGADO SET ESTATUS = 'ERROR' WHERE ID_CORRIDA = @id_corrida AND ID_ARCHIVO = @id_archivo;
+            EXEC ops.sp_log @id_corrida, @paso, 'ERROR', @leidos, @err;
+            THROW 50027, @err, 1;
+        END;
+    END;
 END;
 GO
 

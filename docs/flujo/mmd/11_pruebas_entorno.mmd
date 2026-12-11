@@ -2,7 +2,7 @@ flowchart LR
     P0(["Archivos del banco en la carpeta del día<br/>Q:\CYBER\C_486\año\mes\día\"]) --> P1
     subgraph A["Antes de tocar el DAT"]
         direction TB
-        P1["01 · ops.sp_prueba_modo @activar = 1<br/>correos solo a ti · CYBER solo lectura<br/>salidas a C:\BANBAJ\486\PRUEBA\ · jobs apagados<br/>ops.PRUEBA_PARAM guarda lo de antes"]
+        P1["01 · ops.sp_prueba_modo @activar = 1<br/>correos solo a ti · CYBER solo lectura<br/>salidas a D:\BANBAJ\486\PRUEBA\ · jobs apagados<br/>ops.PRUEBA_PARAM guarda lo de antes"]
         P1 --> P2["02 · ops.sp_prueba_cyber<br/>servidor vinculado, tablas, bajadas"]
         P2 --> P3["03 · ops.sp_prueba_correo<br/>Database Mail y plantillas"]
         P3 --> P4["04 · ops.sp_prueba_archivos<br/>carpeta del día y patrones"]
@@ -21,5 +21,5 @@ flowchart LR
     end
     P5 --> P6
     P7 --> P8["08 · ops.sp_prueba_modo @activar = 0<br/>repone parámetros y jobs"]
-    P8 --> P9["Borrar C:\BANBAJ\486\PRUEBA\"]
+    P8 --> P9["Borrar D:\BANBAJ\486\PRUEBA\"]
     P9 --> P10(["Ya en producción:<br/>sql/instalacion/06_limpiar_pruebas.sql"])

@@ -34,6 +34,11 @@ Este manual explica el proceso en ese orden. No hace falta saber programar: todo
 | Al subir el SCBTEL | El job hace el blanqueo de status (días 1 a 10) y manda la confirmación | Job |
 | Hasta las 17:00 | El job cuadra los pagos del SCBPAG contra CYBER; si falta alguno, avisa | Job |
 | Día 1 de cada mes, 06:00 | Copia de CYBER las ladas válidas (PHNVAL) para filtrar los teléfonos | Job "Banbaj 486 ladas" |
+| 21:30 | Correo de cierre del día: qué corrió, pendientes, bloqueos, lo hecho a mano, controles y conciliación con CYBER | Job (paso 6) |
+| 23:00 | Respaldo completo de la base en `D:\Respaldos_BD_BNBJ\` | Job "Banbaj 486 respaldo" |
+| Cada hora | Respaldo del log (para poder regresar a cualquier hora) | Job "Banbaj 486 respaldo log" |
+| 05:00 | Revisión de la base como administrador (domingos también índices) | Job "Banbaj 486 administrador BD" |
+| Domingos, 06:00 | Depura lo viejo y prueba que los respaldos se puedan restaurar | Job "Banbaj 486 mantenimiento" |
 | Si llega `HALLAZGO_486` o `VALIDACION_ENTRADA_486` | Revisar y resolver con lo que dice el correo | **Asignaciones** |
 
 # Paso a paso
@@ -318,6 +323,17 @@ EXEC ops.sp_asignacion_486 @fecha = 'AAAA-MM-DD';       -- solo si la actualizac
 
 El job no repite solo un proceso que quedó `CANCELADA` o `ERROR`: hay que correrlo a mano después de corregir.
 
+Además, el job queda **bloqueado** (llega el hallazgo "Job bloqueado") y no sigue con nada hasta que alguien lo libere. Después de corregir y correr a mano:
+
+```sql
+EXEC ops.sp_job_estado;                                              -- motivo del bloqueo
+EXEC ops.sp_liberar_job @motivo = N'qué se revisó y corrigió';       -- queda tu usuario
+```
+
+Si una base se detuvo por traer muy pocas cuentas contra la anterior (error 50027) y es correcta, acéptala en la misma ventana antes de correrla: `EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';`. Si se detuvo porque el archivo se está copiando (50026), espera unos minutos.
+
+Si llega "Actualización en CYBER sin aplicar", corre el script que indica (el `.sql` de la carpeta `cyber\` de la corrida o `EXEC ops.sp_cyber_ejecutar <corrida>, '<SCRIPT>';`) y vuelve a verificar con `EXEC ops.sp_cyber_verificar <corrida>;`.
+
 ## Pasos que quedaron en ERROR
 
 El correo de hallazgo trae el comando. Los más comunes:
@@ -361,13 +377,13 @@ Ya en producción, sistemas puede borrar lo de las pruebas y lo de la migración
 | **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (= `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
-| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `D:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
+| **Salida.** Archivos planos de cada corrida | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `D:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
-| Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
+| Carpeta de las pruebas de entorno | `D:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Respaldo de la base antes de actualizar | `D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
 

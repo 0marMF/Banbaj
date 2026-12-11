@@ -106,6 +106,22 @@ BEGIN
     CLOSE c; DEALLOCATE c;
 
     SET @resultado = CASE WHEN @err = 0 THEN N'ACTUALIZACION EN CYBER OK' ELSE N'ACTUALIZACION EN CYBER CON ERRORES' END;
+    /* Se baja de CYBER cómo quedaron las cuentas y se compara con lo que se mandó; si algo no quedó, avisa para correrlo a mano */
+    IF ISNULL(cfg.fn_param(@cliente, 'CYBER_VERIFICAR'), '1') = '1' AND EXISTS (SELECT 1 FROM #p WHERE ESTADO = 'PENDIENTE')
+    BEGIN
+        DECLARE @ver NVARCHAR(400), @hechos NVARCHAR(400) =
+            (SELECT STRING_AGG(p.SCRIPT, ',') FROM #p p
+             WHERE EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = @id_corrida AND b.PASO = 'ACT CYBER ' + p.SCRIPT AND b.ESTATUS = 'OK'));
+        IF @hechos IS NOT NULL
+        BEGIN TRY
+            EXEC ops.sp_cyber_verificar @id_corrida, @scripts = @hechos, @resultado = @ver OUTPUT;
+            IF @ver LIKE N'CYBER SIN APLICAR%' SET @resultado = N'ACTUALIZACION EN CYBER SIN APLICAR EN ALGUNAS CUENTAS (ver hallazgo)';
+        END TRY
+        BEGIN CATCH
+            SET @msg = CONCAT(N'No se pudo verificar en CYBER: ', ERROR_MESSAGE(), N'. Revisar a mano: EXEC ops.sp_cyber_verificar ', @id_corrida, N';');
+            EXEC ops.sp_log @id_corrida, 'CYBER VERIFICADO', 'AVISO', NULL, @msg;
+        END CATCH;
+    END;
     /* Si se corrió después del refresco de la corrida (a mano), AEM y MIS ven los saldos nuevos de CYBER */
     EXEC ops.sp_vistas_usuario_tras_cambio @id_corrida, 'VISTAS USUARIO ACT CYBER';
     IF @err > 0
@@ -355,7 +371,7 @@ BEGIN
     SET @clave = LEFT(CONCAT(N'Archivos listos para arribar: ', @lista), 400);
     IF @solo_prueba = 0 AND EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'AVISO ARCHIVOS' AND MENSAJE = @clave) RETURN;
 
-    SET @carpeta = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\');
+    SET @carpeta = ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\');
     IF RIGHT(@carpeta, 1) <> N'\' SET @carpeta += N'\';
     SET @carpeta = CONCAT(@carpeta, CONVERT(CHAR(8), @fecha, 112), N'_corrida', @id_corrida, N'\');
     SET @tabla = mail.fn_tabla_html((SELECT NOMBRE AS [Archivo], CAST(LINEAS AS NVARCHAR(12)) AS [Líneas], DESCRIPCION AS [Qué es]

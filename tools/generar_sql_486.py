@@ -662,6 +662,25 @@ PARAMETROS = [
     ("CYBER_REMESA_MAIL_COLUMNAS", "CUENTA,CORREO", "Columnas de RCVRY.JSP_TAB_MAIL_REMESA_486 en el orden de sub_mail.TXT (confirmar con LOAD_MAIL_REMESA.CTL)"),
     ("CYBER_HOSTUP_EXPR", "to_char(DMHOSTUP, 'YYYYMMDD')", "Validación de saldos del equipo (val.txt): expresión de Oracle con la fecha de DMHOSTUP en AAAAMMDD; el arribo la baja por cuenta y revisa las cuentas del SCBSDOS de cada asignación. Si DMHOSTUP no es DATE, ajustarla (ej. DMHOSTUP si ya viene como texto AAAAMMDD). Vacío = se detecta el SCBSDOS por cuentas y domicilios pendientes"),
     ("ASIG_DIAS_ATRAS", "5", "Días hacia atrás en que el paso de asignación del job busca bases maestras que ninguna corrida ha cargado (base atrasada). Corren con la fecha de su nombre"),
+    ("ARCHIVO_MIN_ESTABLE", "10", "Minutos sin cambios que debe tener un archivo de entrada para leerlo (evita tomar una base que todavía se está copiando). El job lo deja para la siguiente vuelta; a mano se detiene. 0 = no se revisa"),
+    ("ASIG_MIN_PCT_BASE_ANTERIOR", "50", "Porcentaje mínimo de cuentas que debe traer una base maestra contra la base anterior del mismo segmento; si trae menos, la asignación se detiene (archivo incompleto o equivocado). 0 = no se revisa"),
+    ("CYBER_VERIFICAR", "1", "1 = después de ejecutar en CYBER los scripts de la actualización y del retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo que se mandó; si algo no quedó, avisa para correr el script a mano"),
+    ("CIERRE_DIARIO", "1", "1 = el paso 6 del job manda el correo de cierre del día (CIERRE_DIARIO_486) con la conciliación DAT contra CYBER"),
+    ("CIERRE_DIARIO_HORA", "21:30", "A partir de esta hora el job manda el cierre del día (una vez por día; el job corre hasta las 22:00)"),
+    ("RETENCION_SALIDAS_DIAS", "90", "Días que se guardan las líneas de salida (ops.SALIDA_LINEA), los scripts de CYBER y la conciliación; los archivos ya quedaron en disco. Mínimo 30"),
+    ("RETENCION_BITACORA_DIAS", "365", "Días que se guardan la bitácora y los rechazos de cada corrida. Mínimo 30"),
+    ("RETENCION_CORREOS_DIAS", "180", "Días que se guarda el cuerpo de los correos enviados (mail.ENVIO); después queda el renglón sin cuerpo. Mínimo 30"),
+    ("RESPALDO_BD_MAX_DIAS", "7", "Días máximos sin respaldo completo de la base (msdb) antes de que la prueba de restauración marque FALLA"),
+    ("RESPALDO_BD_RUTA", "D:\\Respaldos_BD_BNBJ\\", "Carpeta donde el job \"Banbaj 486 respaldo\" deja el respaldo completo diario de la base (ops.sp_respaldar_bd). La cuenta del servicio de SQL Server necesita Modificar ahí"),
+    ("RESPALDO_BD_DIAS_GUARDAR", "14", "Días que se guardan los .bak en RESPALDO_BD_RUTA (los más viejos se borran al respaldar). Mínimo 3"),
+    ("RESPALDO_BD_PROBAR_RESTAURA", "1", "1 = el mantenimiento semanal restaura el último respaldo en una base temporal, la revisa con DBCC CHECKDB y la borra (pide espacio libre del tamaño de la base en RESPALDO_BD_RUTA)"),
+    ("RESPALDO_BD_MIN_COPIAS", "3", "Si no cabe el respaldo nuevo, se borran los más viejos pero siempre se conservan estos respaldos completos más recientes"),
+    ("RESPALDO_LOG", "1", "1 = respaldo del log cada hora (job \"Banbaj 486 respaldo log\") en <RESPALDO_BD_RUTA>\\LOG\\; solo aplica con modelo de recuperación FULL (sql/instalacion/12_administracion_bd.sql)"),
+    ("RESPALDO_LOG_MAX_HORAS", "3", "Horas máximas sin respaldo del log (modelo FULL) antes de avisar"),
+    ("ESPACIO_MIN_LIBRE_GB", "50", "GB libres mínimos en la unidad de respaldos (D:, 400 GB): con menos llega un hallazgo y la revisión de la base marca FALLA"),
+    ("VIGILAR_JOB", "1", "1 = ops.sp_vigilar_job avisa si el Agente está detenido, el job diario dejó de correr o faltan respaldos (lo llaman el paso 5 y el Programador de tareas de Windows)"),
+    ("ADMIN_BD_DIA_INDICES", "1", "Día de la semana en que el job \"Banbaj 486 administrador BD\" arregla índices y estadísticas (1 = domingo … 7 = sábado; 0 = nunca)"),
+    ("DAT_LOG_MAX_FILAS", "5000", "Máximo de renglones de detalle (cuenta, campo, antes y después) que guarda el log del DAT por cada sentencia hecha a mano (ops.DAT_CAMBIO_DETALLE). 0 = solo el resumen"),
     ("ASIG_CAMPOS_PROTEGIDOS_ATRASADA", "SDO_ACT,SDO_VDO,PAG_MIN,PVS,SEG", "En una base atrasada (de una fecha anterior a una actualización que ya corrió), campos que no se cambian a las cuentas existentes: los mantiene la actualización"),
     ("ARRIBO_RECORDATORIO_MIN", "60", "Minutos entre recordatorios para subir los saldos (RECORDATORIO_SALDOS_486) mientras el SCBSDOS de una asignación no se ve arriba en CYBER, contados desde el aviso de archivos listos. 0 = sin recordatorio"),
     ("ARRIBO_RECORDATORIO_MAX", "8", "Máximo de recordatorios para subir los saldos por asignación"),
@@ -707,7 +726,7 @@ PARAMETROS = [
      "ETIQUETAS486.xlsx: nombre en el DAT de Operación = columna de nuestro DAT (ETIQUETA6 sale de la base maestra: REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO)"),
     ("CORREO_PRUEBA_PARA", "", "Pruebas de entorno: si tiene una dirección, todos los correos van solo ahí con [PRUEBA] en el asunto. Lo pone y lo quita ops.sp_prueba_modo; vacío en producción"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
-    ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
+    ("RUTA_SALIDA", "D:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
     ("RETROCESO_AUTOMATICO", "1", "1 = si una corrida falla, el DAT, histórico, folios y base maestra regresan solos a como estaban (ops.sp_retroceso_automatico); 0 = se dejan para revisar a mano"),
     ("RUTA_7ZIP", "C:\\Program Files\\7-Zip\\7z.exe", "7-Zip instalado en el servidor de SQL Server (ZIP con contraseña de retiros)"),
     ("CYBER_LINKED_SERVER", "CYBER", "Servidor vinculado a Oracle (cfg.sp_cyber_conectar / ops.sp_bajar_cyber)"),
@@ -988,6 +1007,12 @@ PLANTILLAS = [
      "Banbaj detuvo la corrida antes de tocar el DAT: la información que llegó no pasó la validación.",
      "<p>{{RESUMEN}}</p>{{HTML_LAYOUT}}{{HTML_NUEVOS}}{{HTML_DATOS}}<p><b>Qué hacer:</b></p><ol>{{HTML_PASOS}}</ol>"
      "<p>{{PROCESO}} · corrida {{ID_CORRIDA}} del {{FECHA_PROCESO}}</p>", "High"),
+    # Cierre del día: resumen al equipo de asignaciones (ops.sp_cierre_diario, paso 6 del job)
+    ("CIERRE_DIARIO_486", "ASIGNACIONES_486", "Banbaj 486: cierre del día {{DIA}}",
+     "Resumen del día del cliente 486.",
+     "<p><b>{{RESUMEN}}</b></p><h3>Qué llegó y qué corrió</h3>{{HTML_CORRIDAS}}{{HTML_SIN_CORRIDAS}}<h3>Pendientes</h3>{{HTML_PENDIENTES}}"
+     "<h3>Bloqueos del job</h3>{{HTML_BLOQUEOS}}<h3>Lo que se corrió a mano</h3>{{HTML_MANUAL}}<h3>Errores y avisos</h3>{{HTML_ERRORES}}"
+     "<h3>Controles</h3>{{HTML_CONTROLES}}", "Normal"),
     ("MAESTRA_NUMEROS_EXCEL_486", "ASIGNACIONES_486", "Asignación 486 detenida: base maestra con números cortados por Excel {{FECHA}}",
      "La base maestra se guardó como CSV con cuentas en notación científica (ej. 1.23457E+15). Formatea esas columnas como Texto en Excel, vuelve a guardar el CSV y corre de nuevo.",
      "<p>Registros: {{REGISTROS}}</p>", "High"),
@@ -1003,12 +1028,13 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
            'ARCHIVOS_LISTOS_486': 'Archivos listos para arribar',
            'RECORDATORIO_SALDOS_486': 'Recordatorio: subir los saldos',
            'VALIDACION_ENTRADA_486': 'Validación de la entrada',
-           'MAESTRA_NUMEROS_EXCEL_486': 'Base maestra con números cortados'}
+           'MAESTRA_NUMEROS_EXCEL_486': 'Base maestra con números cortados',
+           'CIERRE_DIARIO_486': 'Cierre del día'}
 # Parámetros que escribe el proceso, no la semilla: cuándo se pasó a la llave por riesgo (no se revierte antes de esa corrida)
 # y si ya se limpió la migración o las pruebas de entorno (sql/80 y sql/85 ya no vuelven a crear nada)
 PARAMETROS_ESTADO = ["LLAVE_RIESGO_MIGRADA", "MIGRACION_LIMPIA", "PRUEBAS_LIMPIAS"]
 # Interruptores que operación prende y apaga a mano: la semilla actualiza su descripción pero conserva el valor que ya tenían
-PARAMETROS_OPERACION = ["SALDOS_TEMPORADA", "SALDOS_TEMPORADA_MESES", "SALDOS_TEMPORADA_ARCHIVOS", "SALDOS_TEMPORADA_HORA_CAMBIO"]
+PARAMETROS_OPERACION = ["SALDOS_TEMPORADA", "SALDOS_TEMPORADA_MESES", "SALDOS_TEMPORADA_ARCHIVOS", "SALDOS_TEMPORADA_HORA_CAMBIO", "RESPALDO_BD_RUTA"]
 # Retirados: se borran de bases que ya los tengan
 PLANTILLAS_RETIRADAS = ["ASIG_EXPRESS_486", "PAGOS_NO_ACTUALIZADOS_486", "RETIROS_ACT_486", "AVISO_DEVOLUCION_486", "NOTIFICACION_RETIRO_486",
                         "CONFIRMACION_ACT_486", "ERROR_PROCESO_486", "DEVOLUCION_MASIVA_486",
@@ -1043,6 +1069,9 @@ def sql_semilla(scb, dat):
           f"DELETE FROM cfg.SALIDA_ARCHIVO WHERE CLIENTE = {cli};",
           # Marcas de estado que deja el propio proceso (no son configuración): la semilla no las borra
           "/* Interruptores de operación (temporada): se guarda su valor y se repone después de recargar los parámetros */",
+          "/* Historial de parámetros: lo que había antes de la semilla, para anotar solo lo que cambió (cfg.PARAMETRO_HISTORIAL) */",
+          "DROP TABLE IF EXISTS #param_antes;",
+          f"SELECT CLAVE, VALOR INTO #param_antes FROM cfg.PARAMETRO WHERE CLIENTE = {cli};",
           "DROP TABLE IF EXISTS #param_operacion;",
           f"SELECT CLAVE, VALOR INTO #param_operacion FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE IN (" + ", ".join(q(x) for x in PARAMETROS_OPERACION) + ");",
           f"DELETE FROM cfg.PARAMETRO WHERE CLIENTE = {cli} AND CLAVE NOT IN (" + ", ".join(q(x) for x in PARAMETROS_ESTADO) + ");",
@@ -1059,6 +1088,12 @@ def sql_semilla(scb, dat):
         L.append(f"INSERT INTO cfg.PARAMETRO (CLIENTE, CLAVE, VALOR, DESCRIPCION) VALUES ({cli}, {q(k)}, {q(v)}, {q(d)});")
     L.append("/* Se repone el valor que operación ya tenía en los interruptores de temporada (volver a correr la semilla no la apaga) */")
     L.append(f"UPDATE p SET VALOR = o.VALOR FROM cfg.PARAMETRO p JOIN #param_operacion o ON o.CLAVE = p.CLAVE WHERE p.CLIENTE = {cli};")
+    L.append("/* Lo que la semilla cambió queda en el historial de parámetros (operación SEMILLA) */")
+    L.append("IF OBJECT_ID('cfg.PARAMETRO_HISTORIAL') IS NOT NULL AND EXISTS (SELECT 1 FROM #param_antes)   -- la primera instalación no se anota")
+    L.append(f"    INSERT INTO cfg.PARAMETRO_HISTORIAL (CLIENTE, CLAVE, ANTES, DESPUES, OPERACION) "
+             f"SELECT {cli}, COALESCE(p.CLAVE, a.CLAVE), a.VALOR, p.VALOR, 'SEMILLA' "
+             f"FROM (SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = {cli}) p FULL JOIN #param_antes a ON a.CLAVE = p.CLAVE "
+             f"WHERE ISNULL(p.VALOR, N'<<NULL>>') <> ISNULL(a.VALOR, N'<<NULL>>') OR p.CLAVE IS NULL OR a.CLAVE IS NULL;")
     L.append("")
 
     L.append("/* CP -> estado */")

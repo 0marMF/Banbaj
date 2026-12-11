@@ -35,7 +35,7 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 
 | Sale | Para qué |
 |---|---|
-| Archivos planos (SCBSDOS, SCBTEL, SCBPAG, sub_mst, sub_mail, gescar, devolución) | Arribo manual a CYBER. Quedan en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` del servidor |
+| Archivos planos (SCBSDOS, SCBTEL, SCBPAG, sub_mst, sub_mail, gescar, devolución) | Arribo manual a CYBER. Quedan en `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` del servidor |
 | Scripts de Oracle (saldos, vencido, pago mínimo, PVS y REE, retiro, teléfonos, blanqueo) | Se corren en CYBER. Quedan en la subcarpeta `cyber\` de la corrida |
 | ZIP de retiros con contraseña | Correo de devolución a Operación |
 | Correos | Operación, AEM y equipo de asignaciones |
@@ -45,7 +45,11 @@ Cada columna de las bases maestras se busca por su **encabezado** (`cfg.ARCHIVO_
 | Pieza | Qué es |
 |---|---|
 | Base de datos `BNABAJ_486` | Todas las tablas, catálogos y procedimientos |
-| Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, cinco pasos (`ops.sp_paso_actualizacion`, `_cuadre`, `_asignacion`, `_arribo`, `_correos`) |
+| Job **Banbaj 486 diario** | Agente de SQL Server: cada 30 minutos, lunes a viernes de 07:00 a 22:00, seis pasos (`ops.sp_paso_actualizacion`, `_cuadre`, `_asignacion`, `_arribo`, `_correos`, `_cierre`) |
+| Job **Banbaj 486 respaldo** | Diario 23:00: respaldo completo de la base en `D:\Respaldos_BD_BNBJ\` (`ops.sp_respaldar_bd`) |
+| Job **Banbaj 486 respaldo log** | Cada hora: respaldo del log en `D:\Respaldos_BD_BNBJ\LOG\` (con modelo FULL) |
+| Job **Banbaj 486 administrador BD** | Diario 05:00: revisión de la base como administrador; domingos, índices y estadísticas (`ops.sp_administracion_bd`) |
+| Job **Banbaj 486 mantenimiento** | Domingos 06:00: retención de datos viejos y prueba de restauración (`ops.sp_mantenimiento`) |
 | Servidor vinculado `[CYBER]` | Oracle de CYBER (proveedor OraOLEDB). Usuario y contraseña cifrados en la base |
 | Servidor vinculado `[192.168.50.53]` | SQL Server de CYBER donde están `telbaj`, `telbaj1` y `TENOVA1` |
 | `PNM_TABLA` en `[192.168.50.51]` | Plan de numeración (servidor vinculado `PNM_LINKED_SERVER`) |
@@ -69,15 +73,32 @@ La idea central es que casi todo es configurable sin tocar código: qué archivo
 
 ![Flujo diario](flujo/img/02_flujo_diario.png)
 
-El job corre cada 30 minutos, de lunes a viernes, **cinco pasos**; cada uno sigue al siguiente aunque falle y ninguno repite lo que ya quedó hecho:
+El job corre cada 30 minutos, de lunes a viernes, **seis pasos**; ninguno repite lo que ya quedó hecho. Si la actualización, la asignación o el arribo fallan, el job **se bloquea** (ver *Controles*):
 
 1. **Actualización:** si todavía no corre la del día y ya están sus archivos, la corre.
 2. **Cuadre de pagos:** revisa que los pagos del SCBPAG se vean en CYBER; a la hora límite cierra y avisa lo que no subió.
 3. **Asignación:** solo con la actualización del día OK. Corre las bases maestras que ninguna corrida ha cargado, de la carpeta de hoy y de los últimos días (`ASIG_DIAS_ATRAS`), de la más vieja a la más nueva, **cada una con la fecha de su nombre** (la fecha en que llegó). Una base atrasada no les cambia a las cuentas existentes los campos de una actualización más nueva y manda hallazgo. Una segunda base del mismo segmento el mismo día corre como otra asignación; la misma base nunca se asigna dos veces. Cada asignación tiene sus archivos, su retiro y su arribo a CYBER.
 4. **Arribo:** saldos arriba, gescar, teléfonos, SCBTEL, recordatorios y fin de asignación de las asignaciones de hoy.
 5. **Correos:** si Database Mail no pudo mandar algún correo, avisa una vez; se reenvían a mano con `ops.sp_reenviar_correos`.
+6. **Cierre:** desde las 21:30 manda una vez el correo de cierre del día, con la conciliación DAT contra CYBER (ver *Controles*).
 
-`ops.sp_diario_486` corre los cinco en orden (para correr el día a mano).
+`ops.sp_diario_486` corre los seis en orden (para correr el día a mano).
+
+## Controles
+
+- **Bloqueo del job.** Bloquean: la actualización o la asignación con error (incluidas las validaciones que la detienen), los gescar que no se generan, no se escriben completos o no se avisan, no poder escribir los archivos y el cierre del retiro. Solo avisan: cuadre de pagos, teléfonos, correos, blanqueo y lo que se ejecuta en CYBER. Bloqueado, los pasos 1 a 4 no hacen nada; el 5 (correos) sigue. Llega el hallazgo "Job bloqueado". Se revisa, se corrige y se libera: `EXEC ops.sp_liberar_job @motivo = N'...';` (queda quién, cuándo y por qué en `ops.JOB_BLOQUEO`). Estado: `EXEC ops.sp_job_estado;`.
+- **Archivo a medio copiar.** No se lee un archivo modificado hace menos de `ARCHIVO_MIN_ESTABLE` minutos (10): el job espera a la siguiente vuelta; a mano se detiene (50026).
+- **Volumen contra la base anterior.** Una base con menos del `ASIG_MIN_PCT_BASE_ANTERIOR` % (50) de las cuentas de la anterior del mismo segmento detiene la asignación (50027). Si es correcta: `EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';` y se corre a mano.
+- **Cuadre de conteos** (`CUADRE CORRIDA`): lo que entró de las bases = layout + excluidas; cada cuenta quedó en el DAT, en devolución o de baja; el SCBSDOS trae todo el DAT. Si no cuadra, la asignación falla (50960) y se revierte.
+- **Recuento en disco** (`ARCHIVO VERIFICADO`): cada archivo escrito se vuelve a contar y debe traer los renglones generados; si no, se detiene antes del ZIP y del aviso.
+- **Verificación en CYBER** (`CYBER VERIFICADO`, `ops.sp_cyber_verificar`): después de ejecutar los scripts de la actualización y el retiro, se baja de CYBER cómo quedaron las cuentas y se compara con lo mandado. Si algo no quedó, llega el hallazgo "Actualización en CYBER sin aplicar" con el script a correr a mano.
+- **Conciliación DAT contra CYBER** (`ops.sp_conciliar_cyber`, con el cierre): cuentas activas en CYBER que no están en el DAT y al revés; las de asignaciones con saldos por subir no cuentan. Con diferencias llega un hallazgo; detalle en `ops.CONCILIACION`.
+- **Cierre del día** (`CIERRE_DIARIO_486`): corridas, conteos, pendientes, bloqueos, lo hecho a mano y por quién, errores y controles.
+- **Respaldo de la base** (job diario 23:00): respaldo completo verificado en `D:\Respaldos_BD_BNBJ\`, se guardan 14 días.
+- **Retención y restauración** (job semanal): borra salidas de más de 90 días, bitácora de más de un año y cuerpos de correo de más de 180 días; prueba que el último respaldo del DAT se pueda restaurar y restaura de verdad el último respaldo de la base en una base temporal con `DBCC CHECKDB` (`ops.MANTENIMIENTO`).
+- **Log del DAT** (`ops.DAT_CAMBIO_DIRECTO` y `ops.DAT_CAMBIO_DETALLE`): lo que una persona cambia a mano queda con quién, desde dónde, qué ejecutó y cada campo antes y después; lo de corridas y del job, solo el resumen.
+- **Administración de la base** (`sql/66`): respaldo del log cada hora (con modelo FULL), comandos para restaurar a una hora (`ops.sp_comandos_restaurar`), job propio **Banbaj 486 administrador BD** (diario 05:00: revisión como DBA con `ops.sp_revision_dba` y hallazgo si algo falla; índices y estadísticas los domingos), y vigilancia del Agente y de los jobs (`ops.sp_vigilar_job`, también desde el Programador de tareas de Windows).
+- **Historial.** Cambios de parámetros en `cfg.PARAMETRO_HISTORIAL` (antes, después, quién); cambios escritos a mano sobre el DAT en `ops.DAT_CAMBIO_DIRECTO` (quién, columnas, cómo estaba).
 
 Cada proceso es una **corrida** (`ops.CORRIDA`) con número, tipo (ACT, ASIG, RET, ETI), fecha, estatus, mensaje, cómo se ejecutó (`ORIGEN`: `JOB` o `MANUAL`) y quién (`USUARIO`). Cada paso deja un renglón en `ops.BITACORA`, también con `ORIGEN` y `USUARIO`.
 
@@ -125,7 +146,7 @@ En cada vuelta con el día completo, `ops.sp_arribo_automatico` revisa:
 
 Lo pendiente sale de una foto que se toma al terminar la asignación, antes de que existan los TXT (`ops.sp_arribo_base`, tabla `ops.ARRIBO_PENDIENTE`); por eso funciona aunque no haya cuentas nuevas. Si nuestro archivo de teléfonos saliera vacío no se ejecuta el procedimiento de CYBER, para no inactivar todo el 486. Detalle en el diagrama 05.
 
-Si una corrida falla, se revierte sola (ver *Respaldo y retroceso*) y el job no la vuelve a intentar ese día. Para reintentar se corre a mano.
+Si una corrida falla, se revierte sola (ver *Respaldo y retroceso*), el job se bloquea y no la vuelve a intentar. Para reintentar se corre a mano y después se libera el job.
 
 # Validación de la entrada
 
@@ -305,13 +326,13 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 | **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (= `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
-| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `D:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
+| **Salida.** Archivos planos de cada corrida | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `D:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
-| Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
+| Carpeta de las pruebas de entorno | `D:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Respaldo de la base antes de actualizar | `D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
 
@@ -332,26 +353,26 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('RUTA_SALIDA', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
-Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
+Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
 
 | Archivo TXT | Qué es | Lo genera | Ruta de ejemplo |
 |---|---|---|---|
-| `SCBSDOS.TXT` | Cuentas del DAT para CYBER | Asignación y etiquetado | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBSDOS.TXT` |
-| `SCBTEL.TXT` | Teléfonos | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBTEL.TXT` |
-| `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486NU.TXT` |
-| `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486REA.TXT` |
-| `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_SINTEL.TXT` |
-| `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486.TXT` |
-| `SCBPAG.TXT` | Arribo de pagos | Actualización | `C:\BANBAJ\486\SALIDA\20261103_corrida124\SCBPAG.TXT` |
+| `SCBSDOS.TXT` | Cuentas del DAT para CYBER | Asignación y etiquetado | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBSDOS.TXT` |
+| `SCBTEL.TXT` | Teléfonos | Asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBTEL.TXT` |
+| `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486NU.TXT` |
+| `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486REA.TXT` |
+| `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_SINTEL.TXT` |
+| `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `D:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486.TXT` |
+| `SCBPAG.TXT` | Arribo de pagos | Actualización | `D:\BANBAJ\486\SALIDA\20261103_corrida124\SCBPAG.TXT` |
 | `sub_mst.TXT`, `sub_mail.TXT` | Remesas de teléfonos y correos (separadas por `\|`) | Asignación | misma carpeta |
-| `DAT486_<aaaammdd>.txt` | El DAT completo ya actualizado (todas sus columnas, separadas por `\|`, con encabezado). No se sube a CYBER | Al terminar la actualización y cada asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\DAT486_20261103.txt` |
+| `DAT486_<aaaammdd>.txt` | El DAT completo ya actualizado (todas sus columnas, separadas por `\|`, con encabezado). No se sube a CYBER | Al terminar la actualización y cada asignación | `D:\BANBAJ\486\SALIDA\20261103_corrida125\DAT486_20261103.txt` |
 
 Cada corrida tiene su propia carpeta, así que un SCBSDOS de la asignación y otro de un etiquetado del mismo día no se pisan. Los archivos se escriben cuando se corre `EXEC ops.sp_exportar_salidas <id corrida>;`, no antes: hasta entonces solo están en la base (`ops.SALIDA_LINEA`).
 
 Ejemplo de una asignación del 3 de noviembre, corrida 125:
 
 ```
-C:\BANBAJ\486\SALIDA\
+D:\BANBAJ\486\SALIDA\
 └── 20261103_corrida125\
     ├── SCBSDOS.TXT
     ├── SCBTEL.TXT
@@ -370,7 +391,7 @@ C:\BANBAJ\486\SALIDA\
         └── MAIL_INACTIVA_BANDERA.sql
 ```
 
-Si el equipo que arriba no entra al disco `C:` del servidor, hay dos opciones: compartir `C:\BANBAJ\486\SALIDA\` en la red, o cambiar `RUTA_SALIDA` a una carpeta de red (por ejemplo, una carpeta en `\\192.168.50.13\q\`). La cuenta del servicio de SQL Server necesita permiso de escritura ahí.
+Si el equipo que arriba no entra al disco `C:` del servidor, hay dos opciones: compartir `D:\BANBAJ\486\SALIDA\` en la red, o cambiar `RUTA_SALIDA` a una carpeta de red (por ejemplo, una carpeta en `\\192.168.50.13\q\`). La cuenta del servicio de SQL Server necesita permiso de escritura ahí.
 
 ```sql
 USE [BNABAJ_486];
@@ -481,7 +502,7 @@ Todos los que cambian datos tienen modo de revisión (`@confirmar = 0` o `@solo_
 
 | Parámetro | Valor | Qué controla |
 |---|---|---|
-| RUTA\_SALIDA | `C:\BANBAJ\486\SALIDA\` | Dónde se escribe todo: archivos, scripts y ZIP (carpeta de cada corrida) |
+| RUTA\_SALIDA | `D:\BANBAJ\486\SALIDA\` | Dónde se escribe todo: archivos, scripts y ZIP (carpeta de cada corrida) |
 | ASIG\_REQUIERE\_ACT | 1 | La asignación exige la actualización OK del día |
 | VALIDAR\_LAYOUT | 1 | Si falta cualquier campo del layout en un archivo, se detiene y se avisa |
 | VALIDAR\_DATOS | 1 | Revisa los datos con `cfg.VALIDACION_DATO`; si una regla supera su tolerancia, se detiene y se avisa |

@@ -393,8 +393,8 @@ BEGIN
            CASE WHEN sj.job_id IS NULL THEN N'Correr sql/instalacion/02_crear_job_486.sql.'
                 WHEN sj.enabled = 0 OR ISNULL(s.HABILITADO, 0) = 0 THEN N'Habilitar el job y su programación (o apagar el modo de prueba, que los deshabilita).'
                 WHEN h.run_status = 0 THEN CONCAT(N'Último error: SELECT TOP 10 step_name, message FROM msdb.dbo.sysjobhistory WHERE job_id = ''', sj.job_id,
-                                                  N''' ORDER BY instance_id DESC;. El nombre del paso dice cuál falló (1 Actualizacion … 5 Correos); el detalle está en la bitácora de la corrida (bloque Operación).') END
-    FROM (VALUES (N'Banbaj 486 diario'), (N'Banbaj 486 ladas')) j(NOMBRE)
+                                                  N''' ORDER BY instance_id DESC;. El nombre del paso dice cuál falló (1 Actualizacion … 6 Cierre); el detalle está en la bitácora de la corrida (bloque Operación).') END
+    FROM (VALUES (N'Banbaj 486 diario'), (N'Banbaj 486 ladas'), (N'Banbaj 486 mantenimiento'), (N'Banbaj 486 respaldo'), (N'Banbaj 486 respaldo log'), (N'Banbaj 486 administrador BD')) j(NOMBRE)
     LEFT JOIN msdb.dbo.sysjobs sj ON sj.name = j.NOMBRE
     OUTER APPLY (SELECT TOP (1) run_status, run_date, run_time FROM msdb.dbo.sysjobhistory WHERE job_id = sj.job_id AND step_id = 0 ORDER BY instance_id DESC) h
     OUTER APPLY (SELECT MAX(CAST(sc.enabled AS INT)) AS HABILITADO, MAX(js.next_run_date) AS SIGUIENTE, MAX(js.next_run_time) AS HORA

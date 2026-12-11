@@ -105,6 +105,7 @@ BEGIN
         EXEC ops.sp_telefonos          @id_corrida;                    -- solo en asignación: CYBER purga y agrega
         EXEC ops.sp_correos            @id_corrida;                    -- email.PRG / act_mail.prg: CYBER purga y agrega
         EXEC ops.sp_generar_salidas    @id_corrida, 'ASIG';            -- SCBSDOS, SCBTEL, sub_mst, sub_mail, gescar NVA, REA y SINTEL
+        EXEC ops.sp_cuadre_corrida     @id_corrida;                    -- conteos: bases = layout + excluidas; cada cuenta en DAT/devolución/baja; SCBSDOS = DAT
 
         SET @msg = CONCAT(N'Archivos: ', @recibidos,
                           N' · devoluciones: ', (SELECT COUNT(*) FROM ops.DEVOLUCION WHERE ID_CORRIDA = @id_corrida),
@@ -254,8 +255,8 @@ GO
    ---------------------------------------------------------------------
    Todos los días hábiles llega la actualización de saldos y pagos; las bases
    maestras (asignación, una por segmento) pueden llegar o no, y a veces tarde.
-   El job corre cada 30 minutos, de lunes a viernes, cinco pasos; cada paso
-   sigue al siguiente aunque falle y ninguno repite lo que ya quedó hecho:
+   El job corre cada 30 minutos, de lunes a viernes, seis pasos; ninguno
+   repite lo que ya quedó hecho:
      1. ops.sp_paso_actualizacion  si llegaron los archivos y no ha corrido hoy
      2. ops.sp_paso_cuadre         cuadre de pagos contra CYBER
      3. ops.sp_paso_asignacion     las bases que no ha cargado ninguna corrida, de
@@ -266,7 +267,11 @@ GO
      4. ops.sp_paso_arribo         arribo de las asignaciones de hoy
      5. ops.sp_paso_correos        avisa si Database Mail tiene correos fallidos
                                    (se reenvían a mano con ops.sp_reenviar_correos)
-   ops.sp_diario_486 corre los cinco en orden (a mano o con el job anterior).
+     6. ops.sp_paso_cierre         desde CIERRE_DIARIO_HORA, el correo de cierre del día
+                                   con la conciliación DAT contra CYBER (sql/64)
+   Si la actualización, la asignación o el arribo fallan, el job se bloquea
+   (sql/62): los pasos 1 a 4 esperan a que se libere; 5 y 6 siguen.
+   ops.sp_diario_486 corre los seis en orden (a mano o con el job anterior).
    Si una corrida falla, el DAT regresa solo a como estaba
    (ops.sp_retroceso_automatico); se corrige la causa y se vuelve a correr a mano.
    ===================================================================== */
@@ -275,12 +280,15 @@ CREATE OR ALTER PROCEDURE ops.sp_archivos_presentes
     @proceso         VARCHAR(10),
     @fecha           DATE,
     @n               INT OUTPUT,
-    @solo_pendientes BIT = 0         -- 1 = solo bases que ninguna corrida ha cargado (por archivo)
+    @solo_pendientes BIT = 0,        -- 1 = solo bases que ninguna corrida ha cargado (por archivo)
+    @copiando        NVARCHAR(1000) = NULL OUTPUT   -- archivos que se modificaron hace menos de ARCHIVO_MIN_ESTABLE minutos
 AS
 BEGIN
     SET NOCOUNT ON;
     SET @n = 0;
-    DECLARE @ruta NVARCHAR(400), @patron NVARCHAR(200), @ruta_ant NVARCHAR(400) = N'', @base BIT;
+    SET @copiando = NULL;
+    DECLARE @ruta NVARCHAR(400), @patron NVARCHAR(200), @ruta_ant NVARCHAR(400) = N'', @base BIT, @nom NVARCHAR(512), @min INT,
+            @estable INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param(@cliente, 'ARCHIVO_MIN_ESTABLE')), 10);
     DECLARE @dir TABLE (subdirectory NVARCHAR(512), depth INT, [file] INT);
     DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
         SELECT cfg.fn_ruta(RUTA, @fecha),
@@ -301,11 +309,22 @@ BEGIN
             INSERT INTO @dir EXEC master.sys.xp_dirtree @ruta, 1, 1;
             SET @ruta_ant = @ruta;
         END;
-        IF EXISTS (SELECT 1 FROM @dir d WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
+        SET @nom = NULL;
+        SELECT TOP (1) @nom = d.subdirectory FROM @dir d WHERE d.[file] = 1 AND d.subdirectory LIKE @patron COLLATE Latin1_General_CI_AI
                    AND NOT (@solo_pendientes = 1 AND @base = 1 AND EXISTS (
                         SELECT 1 FROM ops.ARCHIVO_CARGADO ac JOIN ops.CORRIDA c ON c.ID_CORRIDA = ac.ID_CORRIDA
-                        WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO' AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG')))
+                        WHERE ac.RUTA = @ruta + d.subdirectory AND ac.ESTATUS <> 'NO_RECIBIDO' AND c.ESTATUS <> 'REVERTIDA' AND c.PROCESO = 'ASIG'))
+        ORDER BY cfg.fn_fecha_nombre(d.subdirectory) DESC, d.subdirectory DESC;
+        IF @nom IS NOT NULL
+        BEGIN
             SET @n += 1;
+            IF @estable > 0
+            BEGIN
+                EXEC ops.sp_archivo_minutos @ruta, @nom, @min OUTPUT;
+                IF @min < @estable
+                    SET @copiando = LEFT(CONCAT(@copiando + N', ', @nom, N' (', @min, N' min)'), 1000);
+            END;
+        END;
         FETCH NEXT FROM cur INTO @ruta, @patron, @base;
     END;
     CLOSE cur; DEALLOCATE cur;
@@ -383,16 +402,25 @@ CREATE OR ALTER PROCEDURE ops.sp_paso_actualizacion
 AS
 BEGIN
     SET NOCOUNT ON;
-    DECLARE @cliente VARCHAR(10) = '486', @n INT, @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0));
+    DECLARE @cliente VARCHAR(10) = '486', @n INT, @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0)), @cop NVARCHAR(1000),
+            @desde BIGINT = ISNULL((SELECT MAX(ID) FROM ops.BITACORA), 0);
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    SET @resultado = ops.fn_job_bloqueo();
+    IF @resultado IS NOT NULL
+    BEGIN
+        SELECT N'1 ACTUALIZACION' AS PASO, @resultado AS RESULTADO;
+        RETURN;
+    END;
     IF EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS <> 'REVERTIDA')
         SET @resultado = CASE WHEN EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
                               THEN N'ACTUALIZACION DEL DIA OK' ELSE N'ACTUALIZACION DEL DIA SIN TERMINAR OK' END;
     ELSE
     BEGIN
-        EXEC ops.sp_archivos_presentes @cliente, 'ACT', @fecha, @n OUTPUT;
+        EXEC ops.sp_archivos_presentes @cliente, 'ACT', @fecha, @n OUTPUT, @copiando = @cop OUTPUT;
         IF @n = 0
             SET @resultado = N'ESPERANDO ACTUALIZACION';
+        ELSE IF @cop IS NOT NULL
+            SET @resultado = LEFT(CONCAT(N'ESPERANDO: ARCHIVOS COPIANDOSE (', @cop, N')'), 400);   -- se toman en la siguiente vuelta
         ELSE
         BEGIN
             BEGIN TRY
@@ -401,7 +429,15 @@ BEGIN
             END TRY
             BEGIN CATCH
                 SET @resultado = LEFT(CONCAT(N'ACTUALIZACION CON ERROR: ', ERROR_MESSAGE()), 400);   -- el detalle queda en ops.CORRIDA y ops.BITACORA; el DAT ya se revirtió solo
+                SET @id = ISNULL(@id, (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha));
+                EXEC ops.sp_job_bloquear 'ACTUALIZACION', @id, @resultado;
             END CATCH;
+            IF @resultado NOT LIKE N'%CON ERROR%'
+            BEGIN
+                DECLARE @bloq BIT;
+                EXEC ops.sp_job_revisar @desde, 'ACTUALIZACION', @bloq OUTPUT;
+                IF @bloq = 1 SET @resultado = LEFT(CONCAT(@resultado, N' · CON ERROR: ', ops.fn_job_bloqueo()), 400);
+            END;
         END;
     END;
     SELECT N'1 ACTUALIZACION' AS PASO, @resultado AS RESULTADO;
@@ -416,7 +452,9 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
-    IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
+    IF ops.fn_job_bloqueo() IS NOT NULL
+        SET @resultado = LEFT(ops.fn_job_bloqueo(), 400);
+    ELSE IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
         SET @resultado = N'SIN ACTUALIZACION OK DEL DIA';
     ELSE
         BEGIN TRY
@@ -441,8 +479,15 @@ AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @cliente VARCHAR(10) = '486', @id INT, @hora TIME(0) = CAST(GETDATE() AS TIME(0)), @fb DATE, @k INT = 0,
-            @r NVARCHAR(2000) = N'', @lista NVARCHAR(2000), @clave NVARCHAR(200), @ruta NVARCHAR(1000), @idarch INT, @err NVARCHAR(4000);
+            @r NVARCHAR(2000) = N'', @lista NVARCHAR(2000), @clave NVARCHAR(200), @ruta NVARCHAR(1000), @idarch INT, @err NVARCHAR(4000),
+            @desde BIGINT, @bloq BIT, @cop NVARCHAR(1000), @min INT, @estable INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'ARCHIVO_MIN_ESTABLE')), 10);
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    SET @resultado = ops.fn_job_bloqueo();
+    IF @resultado IS NOT NULL
+    BEGIN
+        SELECT N'3 ASIGNACION' AS PASO, @resultado AS RESULTADO;
+        RETURN;
+    END;
     IF NOT EXISTS (SELECT 1 FROM ops.CORRIDA WHERE CLIENTE = @cliente AND PROCESO = 'ACT' AND FECHA_PROCESO = @fecha AND ESTATUS = 'OK')
     BEGIN
         SET @resultado = N'ESPERANDO LA ACTUALIZACION DEL DIA OK';
@@ -469,6 +514,28 @@ BEGIN
         FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY SEGMENTO2 ORDER BY FECHA_CARPETA, ARCHIVO) AS RN FROM #bases WHERE FECHA_BASE = @fb) b
         WHERE b.RN = 1;
         SELECT @lista = STRING_AGG(CAST(ARCHIVO AS NVARCHAR(MAX)), N', ') FROM #elegidas;
+        /* Una base que todavía se está copiando no se toma: se espera a la siguiente vuelta (las de fechas siguientes también, por orden) */
+        SET @cop = NULL;
+        IF @estable > 0
+        BEGIN
+            DECLARE cc CURSOR LOCAL FAST_FORWARD FOR SELECT RUTA, ARCHIVO FROM #elegidas;
+            OPEN cc; FETCH NEXT FROM cc INTO @ruta, @err;
+            WHILE @@FETCH_STATUS = 0
+            BEGIN
+                SET @ruta = LEFT(@ruta, LEN(@ruta) - LEN(@err));
+                EXEC ops.sp_archivo_minutos @ruta, @err, @min OUTPUT;
+                IF @min < @estable SET @cop = LEFT(CONCAT(@cop + N', ', @err, N' (', @min, N' min)'), 1000);
+                FETCH NEXT FROM cc INTO @ruta, @err;
+            END;
+            CLOSE cc; DEALLOCATE cc;
+        END;
+        IF @cop IS NOT NULL
+        BEGIN
+            SET @r += CONCAT(CASE WHEN @r <> N'' THEN N' | ' ELSE N'' END, N'ESPERANDO: BASE COPIANDOSE (', @cop, N')');
+            DROP TABLE #elegidas;
+            BREAK;
+        END;
+        SET @desde = ISNULL((SELECT MAX(ID) FROM ops.BITACORA), 0);
         EXEC sp_set_session_context N'BANBAJ_FORZAR', N'1';
         DECLARE ce CURSOR LOCAL FAST_FORWARD FOR SELECT ID_ARCHIVO, RUTA FROM #elegidas;
         OPEN ce; FETCH NEXT FROM ce INTO @idarch, @ruta;
@@ -487,7 +554,14 @@ BEGIN
         BEGIN CATCH
             SET @err = ERROR_MESSAGE();
             SET @r += CONCAT(CASE WHEN @r <> N'' THEN N' | ' ELSE N'' END, N'ASIGNACION CON ERROR (base del ', CONVERT(CHAR(10), @fb, 103), N': ', @lista, N'): ', @err);
+            SET @err = CONCAT(N'Asignación con error (base del ', CONVERT(CHAR(10), @fb, 103), N': ', @lista, N'): ', @err);
+            EXEC ops.sp_job_bloquear 'ASIGNACION', @id, @err;
         END CATCH;
+        IF @id IS NOT NULL
+        BEGIN
+            EXEC ops.sp_job_revisar @desde, 'ASIGNACION', @bloq OUTPUT;
+            IF @bloq = 1 SET @r += N' · CON ERROR: ' + ops.fn_job_bloqueo();
+        END;
         /* Limpia la sesión: lo elegido solo vale para esta corrida */
         EXEC sp_set_session_context N'BANBAJ_FORZAR', NULL;
         DECLARE cl CURSOR LOCAL FAST_FORWARD FOR SELECT ID_ARCHIVO FROM #elegidas;
@@ -513,7 +587,7 @@ BEGIN
             END CATCH;
         END;
         DROP TABLE #elegidas;
-        IF @id IS NULL BREAK;            -- con error no se sigue con las demás: se corrige y el job las toma en la siguiente vuelta
+        IF @id IS NULL OR ops.fn_job_bloqueo() IS NOT NULL BREAK;   -- con error no se sigue con las demás: el job queda bloqueado hasta que se revise (ops.sp_liberar_job)
     END;
     SET @resultado = CASE WHEN @r = N'' THEN N'SIN BASES NUEVAS' ELSE LEFT(@r, 2000) END;
     SELECT N'3 ASIGNACION' AS PASO, @resultado AS RESULTADO;
@@ -527,13 +601,25 @@ CREATE OR ALTER PROCEDURE ops.sp_paso_arribo
 AS
 BEGIN
     SET NOCOUNT ON;
+    DECLARE @desde BIGINT = ISNULL((SELECT MAX(ID) FROM ops.BITACORA), 0), @bloq BIT;
     SET @fecha = ISNULL(@fecha, CAST(GETDATE() AS DATE));
+    SET @resultado = LEFT(ops.fn_job_bloqueo(), 400);
+    IF @resultado IS NOT NULL
+    BEGIN
+        SELECT N'4 ARRIBO' AS PASO, @resultado AS RESULTADO;
+        RETURN;
+    END;
     BEGIN TRY
         EXEC ops.sp_arribo_automatico @fecha = @fecha, @resultado = @resultado OUTPUT;
     END TRY
     BEGIN CATCH
         SET @resultado = LEFT(CONCAT(N'ARRIBO AUTOMATICO CON ERROR: ', ERROR_MESSAGE()), 400);
+        EXEC ops.sp_job_bloquear 'ARRIBO', NULL, @resultado;
     END CATCH;
+    /* Gescar que no se generaron, no se escribieron completos o no se avisaron: bloquea */
+    EXEC ops.sp_job_revisar @desde, 'ARRIBO', @bloq OUTPUT;
+    IF @bloq = 1 AND @resultado NOT LIKE N'%CON ERROR%'
+        SET @resultado = LEFT(CONCAT(@resultado, N' · CON ERROR: ', ops.fn_job_bloqueo()), 400);
     SELECT N'4 ARRIBO' AS PASO, @resultado AS RESULTADO;
 END;
 GO
@@ -562,11 +648,17 @@ BEGIN
         END CATCH;
         SET @resultado = LEFT(CONCAT(N'CORREOS FALLIDOS: ', @n), 400);
     END;
+    /* De paso, que los respaldos y el job estén al día (sql/66; fuera del Agente lo vigila el Programador de tareas) */
+    BEGIN TRY
+        EXEC ops.sp_vigilar_job;
+    END TRY
+    BEGIN CATCH
+    END CATCH;
     SELECT N'5 CORREOS' AS PASO, @resultado AS RESULTADO;
 END;
 GO
 
-/* Los cinco pasos en orden: para correr el día a mano o con el job de un solo paso */
+/* Los seis pasos en orden: para correr el día a mano o con el job de un solo paso */
 CREATE OR ALTER PROCEDURE ops.sp_diario_486
     @fecha  DATE = NULL,
     @forzar BIT  = 0          -- 1 = corre aunque sea fin de semana
@@ -584,5 +676,6 @@ BEGIN
     EXEC ops.sp_paso_asignacion @fecha = @fecha;
     EXEC ops.sp_paso_arribo @fecha = @fecha;
     EXEC ops.sp_paso_correos;
+    EXEC ops.sp_paso_cierre @fecha = @fecha;
 END;
 GO

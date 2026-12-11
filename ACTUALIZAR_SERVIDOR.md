@@ -33,6 +33,20 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 19 | Bitácora con cómo se ejecutó (`JOB` o `MANUAL`) y qué usuario | `01_esquemas_tablas.sql` |
 | 20 | Reenvío a mano de correos que no salieron y aviso del job | `03_correo.sql`, `25_sp_correo.sql` y `60` |
 | 21 | Un usuario por persona del equipo de asignaciones | `sql/instalacion/04_accesos_remotos.sql` |
+| 22 | El job se bloquea si un paso falla y espera a que alguien lo revise y lo libere | **`62_sp_controles.sql` (nuevo)**, `60_sp_orquestadores.sql` y `sql/instalacion/02_crear_job_486.sql` |
+| 23 | No se lee un archivo que todavía se está copiando (10 minutos sin cambios) | `20_sp_comunes.sql`, `60`, `62` y la semilla (`ARCHIVO_MIN_ESTABLE`) |
+| 24 | Una base con menos del 50 % de las cuentas de la anterior del mismo segmento detiene la asignación | `20_sp_comunes.sql` y la semilla (`ASIG_MIN_PCT_BASE_ANTERIOR`) |
+| 25 | Cuadre de conteos de cada asignación | `60` y `62` |
+| 26 | Los archivos escritos se vuelven a contar en disco | `52_sp_exportar.sql` y `62` |
+| 27 | Verificación en CYBER de saldos, vencido, pago mínimo, PVS y retiro | `62`, `77_sp_retiro_automatico.sql`, `78_sp_automatico.sql` y la semilla (`CYBER_VERIFICAR`) |
+| 28 | Historial de cambios de parámetros y de cambios a mano en el DAT | `62` y la semilla |
+| 29 | Conciliación diaria DAT contra CYBER | **`64_sp_cierre_y_mantenimiento.sql` (nuevo)** |
+| 30 | Correo de cierre del día (paso 6 del job) | `64`, `60`, `sql/instalacion/02_crear_job_486.sql` y la semilla (plantilla `CIERRE_DIARIO_486`, `CIERRE_DIARIO_HORA`) |
+| 32 | Los archivos de salida pasan de `C:\BANBAJ\486\SALIDA\` a `D:\BANBAJ\486\SALIDA\` (C: tiene 20 GB libres) | La semilla (`RUTA_SALIDA`), `52`, `76`, `78`, `85` |
+| 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
+| 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
+| 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
+| 31 | Respaldo diario de la base en `D:\Respaldos_BD_BNBJ\`, retención de datos viejos y prueba de restauración (jobs diario y semanal) | `64`, `02_crear_job_486.sql`, `85`, `87` y la semilla (`RESPALDO_BD_RUTA` = `D:\Respaldos_BD_BNBJ\`, `RETENCION_*`, `RESPALDO_BD_*`) |
 
 Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que incluye todos los anteriores, y después hacer lo de los puntos 3 y 5.
 
@@ -52,7 +66,7 @@ Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que in
 
 ### 2. Salidas solo en la carpeta de la corrida
 
-Todo lo que genera Banbaj queda en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`):
+Todo lo que genera Banbaj queda en `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`):
 
 | Antes | Ahora |
 | --- | --- |
@@ -284,8 +298,9 @@ El job **Banbaj 486 diario** pasa de un paso (`ops.sp_diario_486`) a cinco, cada
 | 3 Asignacion | `ops.sp_paso_asignacion` | Corre las bases que ninguna corrida ha cargado (punto 18). Solo con la actualización de hoy OK |
 | 4 Arribo | `ops.sp_paso_arribo` | Saldos, gescar, teléfonos, SCBTEL, recordatorios y fin de asignación |
 | 5 Correos | `ops.sp_paso_correos` | Avisa si hay correos que no salieron (punto 20) |
+| 6 Cierre | `ops.sp_paso_cierre` | Desde las 21:30, el correo de cierre del día (punto 30) |
 
-- Cada paso sigue al siguiente aunque falle; si un paso termina con error, queda marcado como fallido en el historial del job, con el mensaje.
+- Si un paso termina con error, queda marcado como fallido en el historial del job, con el mensaje, y el job se bloquea (punto 22).
 - Para correr un solo paso: *Start Job at Step…* en el Agente, o su procedimiento. `ops.sp_diario_486` sigue funcionando y corre los cinco en orden.
 - Corre `sql/instalacion/02_crear_job_486.sql` para rehacer el job. Si el job existía, conserva si estaba encendido o apagado (ahora está apagado: enciéndelo cuando quieras que corra solo).
 
@@ -326,6 +341,250 @@ El reenvío usa el mismo asunto, cuerpo, destinatarios y adjuntos; queda ligado 
 
 `sql/instalacion/04_accesos_remotos.sql` trae tres renglones para el equipo de asignaciones (`<<DOMINIO\asignaciones1>>`…): pon el usuario de Windows de cada persona (o un usuario de SQL con contraseña). Van como `ADMIN` porque correr a mano la asignación o la actualización completas escribe los archivos de salida (xp_cmdshell) y reenviar correos de otros necesita ver Database Mail completo; con `OPERADOR` pueden continuar el día, marcar arribos, revisar y consultar. No compartan usuario: la bitácora guarda quién corrió cada cosa.
 
+### 22. El job se bloquea si algo sale mal
+
+Antes, si un paso fallaba el job seguía con el siguiente. Ahora:
+
+- **Bloquean** (el job se detiene y en las vueltas siguientes no hace nada hasta que lo liberen):
+  - la actualización con error;
+  - la asignación con error, incluidas las validaciones que la detienen (layout, datos, riesgo repetido, volumen del punto 24, cuadre del punto 25);
+  - los gescar: que no se generen, que no se escriban completos (punto 26) o que no se mande el aviso;
+  - no poder escribir los archivos de una corrida, y el cierre del retiro (archivos, ZIP y correo de devolución).
+- **Solo avisan** (llega el hallazgo y el job sigue): cuadre de pagos, teléfonos, correos, blanqueo de estatus y lo que se ejecuta en CYBER (eso lo cubre el punto 27).
+- Mientras está bloqueado, los pasos 1 a 4 responden `BLOQUEADO desde … : <motivo>` y no hacen nada. El **paso 5 (correos) sigue**, para avisar si el servidor de correo se cayó.
+- Al bloquearse llega el hallazgo **"Job bloqueado"** con el motivo y queda `JOB BLOQUEADO` en la bitácora.
+- En el Agente, un paso que falla salta directo al paso 5.
+
+Qué hacer:
+
+```sql
+EXEC ops.sp_job_estado;                                    -- LIBRE o BLOQUEADO, el motivo y los últimos bloqueos
+-- revisar la bitácora de la corrida, corregir y, si hace falta, correr a mano lo que quedó pendiente
+EXEC ops.sp_liberar_job @motivo = N'Se revisó la base de Consumo y se volvió a correr a mano';
+```
+
+Liberar pide un motivo (mínimo 10 caracteres). Quedan en `ops.JOB_BLOQUEO` quién lo liberó, cuándo y por qué, y en la bitácora el paso `JOB LIBERADO`. La siguiente vuelta del job sigue donde se quedó. Correr a mano (`ops.sp_asignacion_486`, `ops.sp_actualizacion_486`…) no está bloqueado: es la forma de corregir.
+
+Una base que falló no la vuelve a tomar el job aunque lo liberes: se corre a mano o se revierte la corrida y entonces el job sí la toma.
+
+Corre `sql/instalacion/02_crear_job_486.sql` para rehacer el job con este comportamiento (conserva si estaba encendido o apagado).
+
+### 23. Archivos que todavía se están copiando
+
+Ningún archivo de entrada se lee si se modificó hace menos de `ARCHIVO_MIN_ESTABLE` minutos (10):
+
+- El job lo deja para la siguiente vuelta: responde `ESPERANDO: ARCHIVOS COPIANDOSE (…)` o `ESPERANDO: BASE COPIANDOSE (…)`. No bloquea.
+- A mano la corrida se detiene con el error 50026 ("puede estar copiándose todavía"); se vuelve a correr en unos minutos.
+- Si el servidor no deja ver la fecha del archivo (el usuario necesita `VIEW SERVER STATE`), se lee como antes.
+- `0` apaga la revisión.
+
+### 24. Base con muy pocas cuentas
+
+Si una base maestra trae menos del `ASIG_MIN_PCT_BASE_ANTERIOR` % (50) de las cuentas que traía la base anterior del mismo segmento, la asignación se detiene (error 50027): puede venir incompleta o ser otro archivo. El mensaje dice cuántas trae, cuántas traía la anterior y en qué corrida. El job queda bloqueado.
+
+Si la base es correcta (por ejemplo, el banco de verdad retiró muchas cuentas), se acepta en la misma ventana y se corre a mano:
+
+```sql
+EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';
+EXEC ops.sp_asignacion_486 @fecha = '2026-12-11';
+EXEC ops.sp_liberar_job @motivo = N'Base de Consumo con 40% de cuentas confirmada con el banco';
+```
+
+`0` apaga la revisión.
+
+### 25. Cuadre de conteos de cada asignación
+
+Al terminar de generar los archivos, la asignación revisa (paso `CUADRE CORRIDA` en la bitácora):
+
+- lo que entró de las bases = lo que pasó al layout + lo que quitaron las reglas de exclusión (los rechazos por formato ya vienen contados aparte);
+- cada cuenta de las bases quedó en el DAT, en devolución o dada de baja en esa corrida;
+- el `SCBSDOS` trae una línea por cuenta del DAT.
+
+Si algo no cuadra, la asignación falla (error 50960), el DAT regresa solo a como estaba y el job se bloquea. El mensaje trae los conteos y ejemplos de cuentas.
+
+### 26. Los archivos se vuelven a contar en disco
+
+Después de escribir cada archivo (SCBSDOS, gescar, SCBTEL, SCBPAG, scripts de CYBER…) se cuentan sus renglones en disco y se comparan con lo generado. Si alguno no coincide (disco lleno, permisos, archivo a medias), se detiene antes del ZIP y del aviso a asignaciones, queda `ARCHIVO VERIFICADO` en ERROR con el detalle y llega el hallazgo "No se pudieron escribir los archivos"; el job se bloquea. Se vuelve a escribir con `EXEC ops.sp_exportar_salidas <corrida>;`. Si el servidor no deja leer el archivo (permiso `ADMINISTER BULK OPERATIONS`), se informa y se sigue.
+
+### 27. Verificación de lo que se actualizó en CYBER
+
+Después de ejecutar en CYBER los scripts de la actualización (`ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN`, `ACT_PVS_REE`) y el `RETIRO`, Banbaj baja de CYBER cómo quedaron las cuentas y lo compara con lo que mandó en cada sentencia:
+
+| Script | Qué compara |
+| --- | --- |
+| `ACT_SALDOS` | `DMCURBAL` (saldo) y `dmbphone` (segmento) |
+| `ACT_VENCIDO` | `dmamtdlq` |
+| `ACT_PAGMIN` | `u1pagmin` |
+| `ACT_PVS_REE` | `u1arcod1` (PVS) |
+| `RETIRO` | `dmstatus` = `DMSTATUS_RETIRO` |
+
+- Los importes se comparan como número (`000000001234.50` = `1234.5`).
+- Si todo quedó: `CYBER VERIFICADO` OK en la bitácora.
+- Si algo no quedó: `CYBER VERIFICADO` AVISO y llega el hallazgo **"Actualización en CYBER sin aplicar"** con cuántas cuentas por script, ejemplos (mandado / en CYBER) y cómo correrlo a mano: el `.sql` de la carpeta `cyber\` de la corrida o `EXEC ops.sp_cyber_ejecutar <corrida>, '<SCRIPT>';`. Después se vuelve a verificar:
+  ```sql
+  EXEC ops.sp_cyber_verificar <corrida>;                        -- los scripts ya ejecutados
+  EXEC ops.sp_cyber_verificar <corrida>, @scripts = 'RETIRO';   -- solo uno
+  ```
+- Una cuenta que ya no está activa en CYBER no cuenta como falla; se informa.
+- No bloquea el job: avisa. Con `CYBER_SOLO_LECTURA = 1` no se verifica (no se ejecutó nada). `CYBER_VERIFICAR = 0` lo apaga.
+
+### 28. Historial de parámetros y de cambios a mano en el DAT
+
+- **Parámetros:** cada cambio a `cfg.PARAMETRO` queda en `cfg.PARAMETRO_HISTORIAL` con el valor anterior, el nuevo, quién y cuándo. La semilla anota solo lo que de verdad cambió (operación `SEMILLA`).
+  ```sql
+  SELECT TOP (50) FECHA, CLAVE, ANTES, DESPUES, OPERACION, USUARIO FROM cfg.PARAMETRO_HISTORIAL ORDER BY ID DESC;
+  ```
+- **DAT:** un `UPDATE`, `INSERT` o `DELETE` escrito a mano sobre `dat.DAT_486` queda en `ops.DAT_CAMBIO_DIRECTO`: quién, desde qué programa y equipo, cuántas filas, qué columnas, hasta 50 riesgos y cómo estaban antes (JSON). Lo que hacen los procedimientos de Banbaj no se anota (ya queda en la bitácora y en el respaldo de cada corrida).
+  ```sql
+  SELECT TOP (20) FECHA, OPERACION, FILAS, COLUMNAS, RIESGOS, USUARIO, APLICACION, EQUIPO FROM ops.DAT_CAMBIO_DIRECTO ORDER BY ID DESC;
+  ```
+
+### 29. Conciliación DAT contra CYBER
+
+`ops.sp_conciliar_cyber` baja de CYBER las cuentas activas del 486 y las compara con el DAT:
+
+| Resultado | Qué significa | Qué hacer |
+| --- | --- | --- |
+| Activa en CYBER, no en el DAT | Se retiró en Banbaj y en CYBER sigue activa (el motivo dice cuándo y en qué corrida), o no es de Banbaj | Correr el RETIRO pendiente o revisarla |
+| En el DAT, no activa en CYBER | No subió su SCBSDOS, o se retiró o dio de baja en CYBER | Subirla o retirarla del DAT |
+| Por subir | Es de una asignación cuyos saldos todavía no suben | Nada: no cuenta como diferencia |
+
+- Corre sola con el cierre del día (punto 30). A mano: `EXEC ops.sp_conciliar_cyber;`.
+- Si hay diferencias llega el hallazgo "Conciliación DAT contra CYBER con diferencias" con hasta 30 cuentas. La lista completa queda en `ops.CONCILIACION` y el resumen de cada día en `ops.CONCILIACION_RESUMEN`.
+- Solo avisa, no bloquea.
+
+### 30. Correo de cierre del día
+
+El paso **6 Cierre** del job, a partir de `CIERRE_DIARIO_HORA` (21:30), manda una vez al día el correo **"Banbaj 486: cierre del día"** al equipo de asignaciones (`CIERRE_DIARIO_486`) con:
+
+- qué llegó y qué corrió: cada corrida con su estatus, si fue job o a mano (y quién), la hora, los archivos con sus renglones y los conteos (DAT, nuevas, reasignadas, devoluciones, rechazos; en la actualización, saldos y pagos);
+- pendientes: SCBSDOS o SCBTEL sin subir, confirmación sin mandar, pagos que no subieron, scripts sin aplicar en CYBER y corridas con error;
+- bloqueos del job del día, quién los liberó y por qué, o si sigue bloqueado;
+- lo que se corrió a mano, por usuario;
+- errores y avisos de la bitácora;
+- controles: conciliación con CYBER (la corre en ese momento), cuadre de conteos, recuento de archivos, verificación en CYBER, cambios de parámetros y cambios a mano en el DAT, correos que no salieron.
+
+Corre aunque el job esté bloqueado. A mano o para volver a mandarlo: `EXEC ops.sp_cierre_diario @forzar = 1;`. `CIERRE_DIARIO = 0` lo apaga. Queda en `ops.CIERRE_DIARIO`.
+
+### 31. Respaldo de la base, retención y prueba de restauración
+
+**Respaldo de la base.** Nuevo job **Banbaj 486 respaldo**, todos los días a las 23:00 (`ops.sp_respaldar_bd`):
+
+- Respaldo completo en `RESPALDO_BD_RUTA` = `D:\Respaldos_BD_BNBJ\` (crea la carpeta si no existe), con nombre `BNABAJ_486_FULL_<aaaammdd>_<hhmm>.bak`, `CHECKSUM` y compresión (si la edición de SQL Server la tiene).
+- Se verifica en el momento con `RESTORE VERIFYONLY`.
+- Se guardan `RESPALDO_BD_DIAS_GUARDAR` (14) días; los `.bak` más viejos de esa carpeta se borran solos.
+- Si falla (no existe la unidad D:, sin permisos, sin espacio) llega el hallazgo "Respaldo de la base con error" y el paso del job queda en error.
+- La cuenta del servicio de SQL Server necesita **Modificar** en `D:\Respaldos_BD_BNBJ\`. A mano: `EXEC ops.sp_respaldar_bd;`.
+- Si la ruta cambia: `UPDATE cfg.PARAMETRO SET VALOR = N'E:\Otra\' WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';` (la semilla la conserva).
+
+**Mantenimiento semanal.** Nuevo job **Banbaj 486 mantenimiento**, los domingos a las 06:00 (`ops.sp_mantenimiento`):
+
+- **Retención** (`ops.sp_retencion`), en lotes para no crecer el log:
+
+  | Qué | Se guarda |
+  | --- | --- |
+  | Líneas de salida (`ops.SALIDA_LINEA`), scripts de CYBER y conciliación | `RETENCION_SALIDAS_DIAS` (90); los archivos ya están en la carpeta de cada corrida |
+  | Bitácora y rechazos | `RETENCION_BITACORA_DIAS` (365) |
+  | Cuerpo de los correos enviados | `RETENCION_CORREOS_DIAS` (180); el renglón del envío se queda |
+
+  Nunca toca las corridas que todavía se pueden revertir (las que tienen respaldo vigente) ni nada de los últimos 30 días. No se borran las corridas, el histórico de folios ni los historiales (parámetros, layout, DAT, bloqueos). Para ver qué borraría: `EXEC ops.sp_retencion;` (con `@confirmar = 1` borra).
+- **Prueba de restauración** (`ops.sp_probar_restauracion`):
+  1. Arma en una tabla temporal, sin tocar el DAT, una copia del último respaldo del DAT por corrida y revisa que traiga sus renglones, que no le falten columnas, que el riesgo no venga vacío ni repetido y que el consecutivo esté guardado.
+  2. Revisa que el último respaldo completo de la base no tenga más de `RESPALDO_BD_MAX_DIAS` (7) días.
+  3. **Restaura de verdad** ese `.bak` en una base temporal (`BNABAJ_486_PRUEBA_RESTAURA`, con sus archivos en la misma carpeta de respaldos), la revisa con `DBCC CHECKDB`, lee el DAT y la borra. Pide espacio libre del tamaño de la base en D:. `RESPALDO_BD_PROBAR_RESTAURA = 0` lo apaga.
+- Si algo falla llega el hallazgo "Mantenimiento con fallas". El historial (respaldos, retención y pruebas) queda en `ops.MANTENIMIENTO`.
+
+Corre `sql/instalacion/02_crear_job_486.sql` para crear los jobs nuevos y el paso 6.
+
+### 32. Archivos de salida en D:
+
+C: tiene 250 GB y corren otros procesos (quedan unos 20 GB libres); todo lo que genera Banbaj pasa a D::
+
+| Antes | Ahora |
+| --- | --- |
+| `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` | `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`) |
+| Modo de prueba: `C:\BANBAJ\486\PRUEBA\` | `D:\BANBAJ\486\PRUEBA\` |
+
+- La semilla ya trae la ruta nueva. La cuenta del servicio de SQL Server necesita **Modificar** en `D:\BANBAJ\486\`; las carpetas se crean solas.
+- Las carpetas de corridas que ya están en `C:\BANBAJ\486\SALIDA\` no se mueven solas: muévelas a D: (o bórralas si ya se arribaron; traen datos de clientes).
+- Las carpetas de salida de más de `RETENCION_SALIDAS_DIAS` (90) las borra el mantenimiento del domingo (ya se subieron a CYBER).
+
+### 33. Log del DAT campo por campo
+
+El DAT se puede seguir editando a mano (los permisos se quedan), pero todo cambio queda anotado:
+
+| Quién cambió | Qué queda |
+| --- | --- |
+| **Una persona** (SSMS, la edición de la tabla, un script, SQL dinámico o un procedimiento corrido a mano) | En `ops.DAT_CAMBIO_DIRECTO`: usuario, programa, equipo, hora, lo que ejecutó y qué columnas. En `ops.DAT_CAMBIO_DETALLE`: por cada cuenta, cada campo que cambió con su valor anterior y el nuevo; en altas y bajas, el renglón completo. Hasta `DAT_LOG_MAX_FILAS` (5,000) renglones de detalle por sentencia |
+| **Una corrida** (actualización, asignación, retiro, etiquetado, retroceso) | Solo el resumen con el número de corrida (el detalle ya está en la bitácora y en el respaldo de la corrida) |
+| **El job** fuera de una corrida | Solo el resumen |
+
+```sql
+-- Quién cambió qué a mano
+SELECT c.FECHA, c.USUARIO, c.EQUIPO, c.OPERACION, d.RIESGO, d.CAMPO, d.ANTES, d.DESPUES, c.SENTENCIA
+FROM ops.DAT_CAMBIO_DIRECTO c JOIN ops.DAT_CAMBIO_DETALLE d ON d.ID_CAMBIO = c.ID
+WHERE c.ORIGEN = 'MANUAL' ORDER BY c.ID DESC;
+-- Historia de una cuenta
+SELECT c.FECHA, c.USUARIO, d.CAMPO, d.ANTES, d.DESPUES FROM ops.DAT_CAMBIO_DETALLE d JOIN ops.DAT_CAMBIO_DIRECTO c ON c.ID = d.ID_CAMBIO
+WHERE d.RIESGO = '1000000001' ORDER BY d.ID;
+```
+
+Los cambios a mano y su detalle no se borran; los resúmenes de corridas y del job se borran después de `RETENCION_BITACORA_DIAS`. El cierre del día los lista.
+
+### 34. Administración de la base
+
+**Espacio en D: (400 GB).** Lo comparten los respaldos, las salidas de cada corrida y la prueba de restauración. Cálculo aproximado con un respaldo de 2 GB:
+
+| Qué | Ocupa |
+| --- | --- |
+| Respaldos completos (14 días × ~2 GB) | ~28 GB |
+| Respaldos del log (14 días; depende de cuánto cambie el DAT al día) | ~5 a 15 GB |
+| Salidas de corridas (90 días; el SCBSDOS de 100 mil cuentas pesa ~150 MB) | ~30 a 50 GB |
+| Prueba de restauración del domingo (temporal: lo que ocupa la base) | lo que mida la base |
+
+Cabe con holgura, pero se vigila: `ESPACIO_MIN_LIBRE_GB` (50) avisa cuando queda poco. Antes de cada respaldo se revisa que quepa; si no, se borran los más viejos conservando siempre los 3 más recientes (`RESPALDO_BD_MIN_COPIAS`), y si aun así no cabe, no se respalda y llega el hallazgo. La prueba de restauración no corre si no hay espacio para la base temporal. `EXEC ops.sp_revision_dba;` da los números reales.
+
+**Ajustes de la base (una vez): `sql/instalacion/12_administracion_bd.sql`.** Córrelo primero como viene (solo muestra) y luego con `@confirmar = 1`, fuera de horario (después de las 22:00 o en fin de semana):
+
+| Bloque | Qué hace | Por qué |
+| --- | --- | --- |
+| A | Modelo de recuperación **FULL** y un respaldo completo en ese momento | Con SIMPLE solo se regresa al respaldo de la noche; con FULL y el log de cada hora, a cualquier hora |
+| B | Crecimiento de archivos en MB fijos (datos 512 MB, log 256 MB) | El crecimiento en % hace crecimientos cada vez más grandes y lentos |
+| C | `PAGE_VERIFY CHECKSUM`, `AUTO_CLOSE OFF`, `AUTO_SHRINK OFF` | Detectar páginas dañadas y evitar cierres y reducciones que fragmentan |
+| D | El Agente se reinicia solo si se detiene | Que los jobs no se queden sin correr |
+| E | Compresión de página en las tablas que más crecen (copias del DAT por corrida, salidas, bitácora, rechazos, bases recibidas, histórico, log del DAT) | La base y sus respaldos ocupan menos en D: |
+
+Con FULL es obligatorio que el job **Banbaj 486 respaldo log** esté encendido: sin respaldo del log, el log crece hasta llenar el disco (la vigilancia avisa).
+
+**Respaldo del log.** Job **Banbaj 486 respaldo log**, cada hora a los 15 minutos (`ops.sp_respaldar_log`), en `D:\Respaldos_BD_BNBJ\LOG\`, verificado, 14 días. Con SIMPLE no hace nada.
+
+**Restaurar a una hora.** `EXEC ops.sp_comandos_restaurar @hasta = '2026-12-11 13:40';` arma (no ejecuta) los `RESTORE` del último completo y los logs hasta esa hora, en otra base (`BNABAJ_486_RESTAURADA`) para revisar y copiar lo necesario sin tocar producción.
+
+**Job "Banbaj 486 administrador BD"** (nuevo, todos los días a las 05:00, `ops.sp_administracion_bd`):
+
+- **Revisión de la base** (`ops.sp_revision_dba`): modelo de recuperación y respaldos, espacio en D:, en la unidad de salidas y en las de los archivos de la base, tamaño y crecimiento de cada archivo, uso del log y sus VLF, tablas más grandes, índices fragmentados, opciones, último DBCC CHECKDB, el Agente y los jobs. Cada renglón dice OK, AVISO o FALLA y qué hacer. Lo que no está OK queda en `ops.MANTENIMIENTO`; si hay FALLA llega el hallazgo **"Administrador de la base con fallas"** con la tabla.
+- **Índices y estadísticas** los domingos (`ADMIN_BD_DIA_INDICES` = 1): reorganiza (10–30 % de fragmentación) o reconstruye (más de 30 %) los índices de más de 1,000 páginas y actualiza estadísticas (`ops.sp_mantener_indices`).
+- A mano: `EXEC ops.sp_revision_dba;` (solo ver) o `EXEC ops.sp_administracion_bd @indices = 1;`.
+
+**Integridad.** El `DBCC CHECKDB` corre cada domingo sobre la copia restaurada (punto 31): revisa la base sin cargar la de producción.
+
+### 35. Aviso si el Agente se detiene o el job deja de correr
+
+Si el Agente de SQL Server se detiene, ningún job corre y nadie se entera. `ops.sp_vigilar_job` avisa (hallazgo "Vigilancia de Banbaj", una vez por hora y problema) si:
+
+- el Agente no está corriendo;
+- de lunes a viernes entre 07:45 y 22:00 el job diario está encendido y no ha corrido en 75 minutos (si está apagado, avisa una vez al día);
+- el respaldo completo tiene más de 26 horas o el del log más de `RESPALDO_LOG_MAX_HORAS` (3).
+
+Lo corre el paso 5 del job y, **fuera del Agente**, el Programador de tareas de Windows (Database Mail funciona sin el Agente). Instalación, una vez, en el servidor:
+
+1. Copiar `tools/vigilar_job_486.cmd` a `D:\BANBAJ\486\` (revisar el servidor y la base al inicio del archivo).
+2. Como administrador:
+   ```
+   schtasks /create /tn "Banbaj 486 vigilancia" /sc minute /mo 30 /tr "D:\BANBAJ\486\vigilar_job_486.cmd" /ru "DOMINIO\usuario" /rp *
+   ```
+   El usuario debe estar como `ADMIN` en `sql/instalacion/04_accesos_remotos.sql`. El resultado de la última vuelta queda en `D:\BANBAJ\486\vigilar_job_486.log`.
+
 ### Verificación de estos cambios
 
 ```sql
@@ -337,9 +596,19 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
 SELECT SISTEMA FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');   -- las dos, si las capturaste
 SELECT COL_LENGTH('stg.CYBER_DELQMST_ACT', 'HOSTUP') AS HOSTUP;               -- no NULL (punto 10)
 -- Puntos 11 y 12: correr sql/instalacion/10_validar_temporada_y_llave.sql (bloque B: llave primaria RIESGO y revisiones en 0)
+EXEC ops.sp_job_estado;                                                        -- punto 22: LIBRE
+EXEC ops.sp_revision_dba;                                                      -- punto 34: sin FALLA (después de 12_administracion_bd.sql y del primer respaldo)
+EXEC ops.sp_vigilar_job;                                                       -- punto 35: TODO CORRE
+SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE IN ('RUTA_SALIDA', 'RESPALDO_BD_RUTA');   -- las dos en D:
+EXEC ops.sp_retencion;                                                         -- punto 31: qué borraría (no borra)
+EXEC ops.sp_probar_restauracion;                                               -- punto 31: restauración del DAT, respaldo de la base y restauración en base temporal OK
+EXEC ops.sp_cierre_diario @forzar = 1;                                         -- punto 30: llega el correo de cierre (con la conciliación del punto 29)
+SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
+  AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR', 'CYBER_VERIFICAR');   -- 10, 50 y 1
+SELECT OBJECT_ID('cfg.tr_PARAMETRO_HISTORIAL') AS TRIG_PARAM, OBJECT_ID('dat.tr_DAT_486_CAMBIO_DIRECTO') AS TRIG_DAT;  -- los dos no NULL
 ```
 
-Después de la siguiente corrida, revisa que en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.
+Después de la siguiente corrida, revisa que en `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.
 
 ## Lo que hace la versión actual
 
@@ -364,25 +633,25 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ETIQUETA
 - **Una asignación por segmento.** Si el otro segmento llega más tarde, el job corre otra asignación solo con él; el arribo sigue cada asignación del día.
 - **Proceso autónomo.** El job corre actualización y asignación, escribe los archivos, avisa al equipo de asignaciones y corre solo las depuraciones en CYBER cuando detecta que subieron los planos. A mano queda subir los planos de ancho fijo.
 - **Teléfonos.** Con `TEL_DEPURACION = ACTUAL` la remesa completa va a CYBER. Con `DIFERENCIA`, Banbaj compara una foto de `PHONE` con nuestro archivo y a CYBER solo sube lo que cambia. Solo van los teléfonos cuya lada y longitud están en `cfg.PHNVAL`, la copia de PHNVAL de CYBER que se renueva sola el día 1 de cada mes.
-- **Salidas solo en la carpeta de la corrida (dic-2026).** Todo lo que genera Banbaj queda en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`, incluido el ZIP de retiros. Ya no se escribe en `Q:` (el DAT para MIS `DAT486_<fecha>.csv` ya no se genera) ni en `\\192.168.50.1\Cyber_00` (ya no se genera `MX_G1MCT_DVBJIG_*`: AEM toma los retiros del día de `aem.RETIROS_HOY`). Los scripts de CYBER siguen igual. Al actualizar desde una versión anterior, corre una vez `sql/instalacion/08_limpiar_salidas_retiradas.sql` (paso 2).
+- **Salidas solo en la carpeta de la corrida (dic-2026).** Todo lo que genera Banbaj queda en `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`, incluido el ZIP de retiros. Ya no se escribe en `Q:` (el DAT para MIS `DAT486_<fecha>.csv` ya no se genera) ni en `\\192.168.50.1\Cyber_00` (ya no se genera `MX_G1MCT_DVBJIG_*`: AEM toma los retiros del día de `aem.RETIROS_HOY`). Los scripts de CYBER siguen igual. Al actualizar desde una versión anterior, corre una vez `sql/instalacion/08_limpiar_salidas_retiradas.sql` (paso 2).
 - **Usuarios AEM y MIS.** Consultan directo su esquema en SQL Server, cada uno con su login. No reciben archivos.
 
 ## Rutas de entrada y salida
 
-Las rutas `C:\` son del **servidor de SQL Server**, no de la PC de quien ejecuta. La cuenta del servicio de SQL Server debe poder leer las de entrada y escribir en las de salida.
+Las rutas `C:\` y `D:\` son del **servidor de SQL Server**, no de la PC de quien ejecuta. La cuenta del servicio de SQL Server debe poder leer las de entrada y escribir en las de salida.
 
 | Qué | Ruta | Parámetro o dónde se cambia |
 |---|---|---|
 | **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (ej. `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
-| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `D:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
+| **Salida.** Archivos planos de cada corrida | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `D:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
-| Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
+| Carpeta de las pruebas de entorno | `D:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Respaldo de la base antes de actualizar | `D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
 
@@ -442,7 +711,7 @@ Si el paso 1 sigue con aviso, manda el mensaje completo.
 
 ```sql
 EXEC msdb.dbo.sp_update_job @job_name = N'Banbaj 486 diario', @enabled = 0;   -- si ya lo creaste
-BACKUP DATABASE [BNABAJ_486] TO DISK = N'C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak' WITH COPY_ONLY, INIT;
+BACKUP DATABASE [BNABAJ_486] TO DISK = N'D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak' WITH COPY_ONLY, INIT;
 ```
 
 ### 1. Guardar los parámetros que ya ajustaste
@@ -710,7 +979,7 @@ Se detienen sin borrar nada si: hay una corrida en proceso; el DAT está vacío;
 
 Dejan `MIGRACION_LIMPIA = 1` y `PRUEBAS_LIMPIAS = 1`: `sql/80_sp_migracion.sql` y `sql/85_sp_pruebas_entorno.sql` no vuelven a crear nada, así que se puede seguir corriendo todo `sql/` al actualizar. Para volver a probar, borra `PRUEBAS_LIMPIAS` y corre `sql/85_sp_pruebas_entorno.sql`.
 
-Al terminar, borra `C:\MIGRA486\` y `C:\BANBAJ\486\PRUEBA\`: traen datos de clientes.
+Al terminar, borra `C:\MIGRA486\` y `D:\BANBAJ\486\PRUEBA\`: traen datos de clientes.
 
 ### 11. Si llega el correo de validación de la entrada
 

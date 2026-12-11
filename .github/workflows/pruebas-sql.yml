@@ -109,14 +109,17 @@ jobs:
           sq -Q "EXEC msdb.dbo.sp_update_job @job_name = N'Banbaj 486 diario', @enabled = 0;"
           sq -i /tmp/job02.sql | tee -a resultado.txt          # segunda vez: conserva apagado
           out=$(sq -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT((SELECT COUNT(*) FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'), '|',
-                 (SELECT enabled FROM msdb.dbo.sysjobs WHERE name = N'Banbaj 486 diario'));" | tr -d '\r' | tail -1)
-          if [ "$out" = "5|0" ]; then echo "OK  JOB: 5 pasos y conserva si estaba apagado" | tee -a resultado.txt
-          else echo "FALLA  JOB: esperado=[5|0] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+                 (SELECT enabled FROM msdb.dbo.sysjobs WHERE name = N'Banbaj 486 diario'), '|',
+                 (SELECT STRING_AGG(CONCAT(s.step_id, ':', s.on_fail_action, '>', s.on_fail_step_id), ',') WITHIN GROUP (ORDER BY s.step_id)
+                  FROM msdb.dbo.sysjobsteps s JOIN msdb.dbo.sysjobs j ON j.job_id = s.job_id WHERE j.name = N'Banbaj 486 diario'), '|',
+                 (SELECT COUNT(*) FROM msdb.dbo.sysjobs WHERE name IN (N'Banbaj 486 mantenimiento', N'Banbaj 486 respaldo', N'Banbaj 486 respaldo log', N'Banbaj 486 administrador BD')));" | tr -d '\r' | tail -1)
+          if [ "$out" = "6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|4" ]; then echo "OK  JOB: 6 pasos, conserva si estaba apagado, con error salta a correos y job de mantenimiento" | tee -a resultado.txt
+          else echo "FALLA  JOB: esperado=[6|0|1:4>5,2:3>0,3:4>5,4:4>5,5:3>0,6:2>0|4] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
           # cada paso compila y corre (fuera de horario hábil o sin archivos solo responde)
           sq -d Banbaj -Q "EXEC sp_set_session_context N'BANBAJ_ORIGEN', N'JOB'; DECLARE @r NVARCHAR(2000);
             EXEC ops.sp_paso_actualizacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_cuadre @fecha = '2031-03-03', @resultado = @r OUTPUT;
             EXEC ops.sp_paso_asignacion @fecha = '2031-03-03', @resultado = @r OUTPUT; EXEC ops.sp_paso_arribo @fecha = '2031-03-03', @resultado = @r OUTPUT;
-            EXEC ops.sp_paso_correos @resultado = @r OUTPUT;" | tee -a resultado.txt
+            EXEC ops.sp_paso_correos @resultado = @r OUTPUT; EXEC ops.sp_paso_cierre @fecha = '2031-03-03', @hora = '08:00', @resultado = @r OUTPUT;" | tee -a resultado.txt
 
       - name: La semilla conserva la temporada encendida
         if: always()
@@ -125,13 +128,21 @@ jobs:
           echo "== semilla con SALDOS_TEMPORADA = 1" | tee -a resultado.txt
           sq() { docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 "$@"; }
           sq -d Banbaj -Q "UPDATE cfg.PARAMETRO SET VALOR = N'1' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA';
-                           UPDATE cfg.PARAMETRO SET VALOR = N'DICIEMBRE,ENERO' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_MESES';"
+                           UPDATE cfg.PARAMETRO SET VALOR = N'DICIEMBRE,ENERO' WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_MESES';
+                           UPDATE cfg.PARAMETRO SET VALOR = N'9' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS';"
           sq -i /tmp/ci_sql/Banbaj/90_semilla_486.sql > /dev/null
           out=$(sq -d Banbaj -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT((SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA'), '|',
                  (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'SALDOS_TEMPORADA_MESES'), '|',
                  (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'PREFIJO_CUENTA2'));" | tr -d '\r' | tail -1)
           if [ "$out" = "1|DICIEMBRE,ENERO|486-" ]; then echo "OK  SEMILLA: conserva SALDOS_TEMPORADA y sus meses" | tee -a resultado.txt
           else echo "FALLA  SEMILLA: esperado=[1|DICIEMBRE,ENERO|486-] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
+          # historial de parámetros: el cambio a mano (trigger) y lo que la semilla regresó (ASIG_DIAS_ATRAS 9 -> 5); la temporada no la toca
+          out=$(sq -d Banbaj -h -1 -W -Q "SET NOCOUNT ON; SELECT CONCAT(
+                 (SELECT SIGN(COUNT(*)) FROM cfg.PARAMETRO_HISTORIAL WHERE CLAVE = 'SALDOS_TEMPORADA' AND OPERACION = 'CAMBIO' AND DESPUES = N'1' AND USUARIO = N'sa'), '|',
+                 (SELECT COUNT(*) FROM cfg.PARAMETRO_HISTORIAL WHERE CLAVE = 'ASIG_DIAS_ATRAS' AND OPERACION = 'SEMILLA' AND ANTES = N'9' AND DESPUES = N'5'), '|',
+                 (SELECT COUNT(*) FROM cfg.PARAMETRO_HISTORIAL WHERE CLAVE LIKE 'SALDOS_TEMPORADA%' AND OPERACION = 'SEMILLA'));" | tr -d '\r' | tail -1)
+          if [ "$out" = "1|1|0" ]; then echo "OK  PARAMETROS: historial del cambio a mano y de la semilla" | tee -a resultado.txt
+          else echo "FALLA  PARAMETROS: esperado=[1|1|0] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
 
       - name: Cambio de llave en un servidor con la versión anterior (sql/05)
         if: always()

@@ -49,6 +49,9 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486'
 /* Proceso autónomo (07/11): el arribo automático y el retiro en CYBER vienen prendidos de fábrica;
    se dejan explícitos para que las pruebas no dependan de la semilla */
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE IN ('ARRIBO_AUTOMATICO', 'RETIRO_CYBER_AUTOMATICO');
+/* Controles de dic-2026: los archivos de prueba se acaban de generar (siempre "se están copiando") y el escenario usa bases
+   de distintos tamaños; el archivo a medio copiar y el volumen contra la base anterior se prueban aparte (bloque CONTROLES) */
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');
 /* Validación de datos de la entrada: el escenario trae a propósito un saldo 'abc' y un correo sin arroba para probar
    el rechazo por renglón. Esas reglas se toleran aquí; la detención se prueba aparte. El riesgo repetido o vacío
    no tiene tolerancia: detiene la asignación (bloque LLAVE). */
@@ -1145,7 +1148,7 @@ GO
    --------------------------------------------------------------------- */
 DECLARE @p TABLE (ORDEN INT, TIPO VARCHAR(10), ARCHIVO VARCHAR(50), RUTA NVARCHAR(400), CHARSET VARCHAR(30), EOL VARCHAR(4), ENCABEZADO BIT, LINEAS INT, COMANDO NVARCHAR(4000));
 INSERT INTO @p EXEC ops.sp_exportar_salidas @id_corrida = 2, @zip = 'RETIROS', @solo_mostrar = 1;
-DECLARE @dir NVARCHAR(100) = N'C:\BANBAJ\486\SALIDA\20261102_corrida2\';
+DECLARE @dir NVARCHAR(100) = N'D:\BANBAJ\486\SALIDA\20261102_corrida2\';
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'EXPORTAR: archivos de la asignación con nombre, carpeta y líneas' AS p,
              N'8|7|4|1|2|7|0|1|1|1|1|windows-1252:CRLF' AS e,
@@ -2019,6 +2022,7 @@ DECLARE @rs NVARCHAR(4000), @err INT, @msg NVARCHAR(4000), @c INT, @f DATE, @n I
 /* Carpetas de prueba (la prueba de la semilla deja la configuración de fábrica en lo no editado) */
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig/', PATRON_NOMBRE = REPLACE(PATRON_NOMBRE, '.csv', '%'), CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ASIG';
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/act_ok/', CODEPAGE = '' WHERE CLIENTE = '486' AND PROCESO = 'ACT';
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('ARCHIVO_MIN_ESTABLE', 'ASIG_MIN_PCT_BASE_ANTERIOR');   -- ver Preparación
 
 /* Pagos repetidos en el archivo (20000004, 500, dos veces): aviso */
 SET @rs = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE PASO = 'ACT PAGOS REPETIDOS' AND ESTATUS = 'AVISO' AND REGISTROS = 1 AND MENSAJE NOT LIKE N'%20000004%'), '|',
@@ -2438,6 +2442,10 @@ GO
 DECLARE @ruta_con NVARCHAR(400) = (SELECT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
         @act10 INT, @ra NVARCHAR(2000), @lat INT, @rl NVARCHAR(1000), @pend NVARCHAR(400);
 UPDATE cfg.ARCHIVO SET RUTA = '/datos/asig_atrasada/' WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO';
+/* Sin Ole Automation (Linux) escribir archivos falla y bloquearía el job: aquí no se escriben (el bloqueo se prueba aparte) */
+DECLARE @p_ret NVARCHAR(100) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RETIRO_AUTOMATICO'),
+        @p_exp NVARCHAR(100) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'EXPORTAR_AUTOMATICO');
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE IN ('RETIRO_AUTOMATICO', 'EXPORTAR_AUTOMATICO');
 EXEC ops.sp_corrida_iniciar '486', 'ACT', '2026-12-10', NULL, @act10 OUTPUT;
 EXEC ops.sp_corrida_finalizar @act10, 'OK', N'Prueba: actualización del 10/12';
 CREATE TABLE #bases (ID_ARCHIVO INT, CODIGO VARCHAR(50), SEGMENTO2 VARCHAR(30), CARPETA NVARCHAR(400), ARCHIVO NVARCHAR(512), FECHA_BASE DATE, FECHA_CARPETA DATE);
@@ -2458,8 +2466,297 @@ EXEC ops.sp_paso_asignacion @fecha = '2026-12-10', @resultado = @ra OUTPUT;
 SET @rl = CONCAT(@rl, '|', @ra);
 BEGIN TRY EXEC ops.sp_revertir_corrida @lat, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
 UPDATE cfg.ARCHIVO SET RUTA = @ruta_con WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO';
+UPDATE cfg.PARAMETRO SET VALOR = @p_ret WHERE CLIENTE = '486' AND CLAVE = 'RETIRO_AUTOMATICO';
+UPDATE cfg.PARAMETRO SET VALOR = @p_exp WHERE CLIENTE = '486' AND CLAVE = 'EXPORTAR_AUTOMATICO';
 EXEC pru.sp_igual N'PASO ASIGNACION: base atrasada con la fecha de su nombre, sola, sin tocar los campos de la actualización, con hallazgo y una sola vez',
      N'MAESTRA_CONSUMO:2026-12-09|OK|2026-12-09:OK:JOB|MAESTRA_CONSUMO:CARGADO|1|1|SIN BASES NUEVAS', @rl;
+GO
+
+/* ---------------------------------------------------------------------
+   CONTROLES (dic-2026): bloqueo del job, archivo a medio copiar, volumen contra la base anterior,
+   cuadre de conteos, recuento de archivos en disco, verificación en CYBER e historial (parámetros y DAT)
+   --------------------------------------------------------------------- */
+/* Bloqueo: un paso que falla bloquea; los pasos 1 a 4 no hacen nada hasta liberar; el 5 (correos) sigue */
+DECLARE @cb INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA), @b1 NVARCHAR(400), @b3 NVARCHAR(2000), @b4 NVARCHAR(400), @b5 NVARCHAR(400),
+        @bl NVARCHAR(400) = N'', @bd BIGINT, @bq BIT, @bq2 BIT, @br NVARCHAR(1000), @nb0 INT, @bd0 BIGINT = (SELECT MAX(ID) FROM ops.BITACORA);
+UPDATE ops.JOB_BLOQUEO SET ACTIVO = 0 WHERE ACTIVO = 1;
+SET @nb0 = (SELECT COUNT(*) FROM ops.JOB_BLOQUEO);
+EXEC ops.sp_job_bloquear 'ASIGNACION', @cb, N'Prueba: asignación con error';
+EXEC ops.sp_job_bloquear 'ARRIBO', @cb, N'Prueba: segundo bloqueo (no se anota)';
+EXEC ops.sp_paso_actualizacion @fecha = '2031-01-07', @resultado = @b1 OUTPUT;
+EXEC ops.sp_paso_asignacion @fecha = '2031-01-07', @resultado = @b3 OUTPUT;
+EXEC ops.sp_paso_arribo @fecha = '2031-01-07', @resultado = @b4 OUTPUT;
+EXEC ops.sp_paso_correos @resultado = @b5 OUTPUT;
+BEGIN TRY EXEC ops.sp_liberar_job @motivo = N'corto'; END TRY BEGIN CATCH SET @bl = CAST(ERROR_NUMBER() AS NVARCHAR(10)); END CATCH;
+EXEC ops.sp_liberar_job @motivo = N'Prueba: se revisó la base y se corrigió';
+EXEC ops.sp_paso_asignacion @fecha = '2031-01-07', @resultado = @b3 OUTPUT;
+SET @br = CONCAT(CASE WHEN @b1 LIKE N'BLOQUEADO desde % (paso ASIGNACION, corrida %): Prueba: asignación con error' THEN 'B1' ELSE @b1 END, '|',
+                 CASE WHEN @b4 LIKE N'BLOQUEADO%' THEN 'B4' ELSE @b4 END, '|',
+                 CASE WHEN @b5 LIKE N'BLOQUEADO%' THEN @b5 ELSE 'CORREOS' END, '|', @bl, '|',
+                 (SELECT COUNT(*) FROM ops.JOB_BLOQUEO) - @nb0, '|',
+                 (SELECT CONCAT(ACTIVO, ':', CASE WHEN LIBERADO_POR = ORIGINAL_LOGIN() THEN 'USR' ELSE LIBERADO_POR END, ':', MOTIVO_LIBERA) FROM ops.JOB_BLOQUEO WHERE ID = (SELECT MAX(ID) FROM ops.JOB_BLOQUEO)), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID > @bd0 AND ID_CORRIDA = @cb AND PASO IN ('JOB BLOQUEADO', 'JOB LIBERADO')), '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @cb AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%bloqueado%')), '|',
+                 CASE WHEN @b3 LIKE N'BLOQUEADO%' THEN @b3 ELSE 'LIBRE' END);
+EXEC pru.sp_igual N'BLOQUEO: un paso con error bloquea el job; los pasos 1 a 4 esperan, correos sigue; se libera con motivo y queda quién',
+     N'B1|B4|CORREOS|50950|1|0:USR:Prueba: se revisó la base y se corrigió|2|1|LIBRE', @br;
+
+/* Errores que bloquean aunque la corrida siga (gescar) y los que solo avisan (teléfonos) */
+SET @bd = (SELECT MAX(ID) FROM ops.BITACORA);
+EXEC ops.sp_log @cb, 'TEL DIFERENCIA', 'ERROR', NULL, N'Prueba: teléfonos (solo avisa)';
+EXEC ops.sp_job_revisar @bd, 'ARRIBO', @bq OUTPUT;
+EXEC ops.sp_log @cb, 'GESCAR SIN TELEFONO', 'ERROR', NULL, N'Prueba: gescar sin generar';
+EXEC ops.sp_job_revisar @bd, 'ARRIBO', @bq2 OUTPUT;
+SET @br = CONCAT(@bq, '|', @bq2, '|', CASE WHEN ops.fn_job_bloqueo() LIKE N'%GESCAR SIN TELEFONO (corrida %): Prueba: gescar sin generar' THEN 'GESCAR' ELSE ops.fn_job_bloqueo() END);
+EXEC ops.sp_liberar_job @motivo = N'Prueba: gescar regenerados a mano';
+DELETE FROM ops.BITACORA WHERE ID > @bd AND ID_CORRIDA = @cb AND MENSAJE LIKE N'%Prueba:%';
+EXEC pru.sp_igual N'BLOQUEO: el error de gescar bloquea aunque la corrida siga; el de teléfonos solo avisa', N'0|1|GESCAR', @br;
+GO
+
+/* Archivo a medio copiar y volumen contra la base anterior del mismo segmento (asignación a mano) */
+DECLARE @rc NVARCHAR(400) = (SELECT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
+        @ia INT = (SELECT ID_ARCHIVO FROM cfg.ARCHIVO WHERE CLIENTE = '486' AND CODIGO = 'MAESTRA_CONSUMO'),
+        @arch NVARCHAR(400) = N'/datos/asig_atrasada/BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC.csv',
+        @k NVARCHAR(100), @mn INT, @e1 INT = 0, @e2 INT = 0, @c2 INT, @c3 INT, @rv NVARCHAR(1000) = N'', @nl INT, @nl0 INT;
+SET @k = CONCAT(N'BANBAJ_ARCH_', @ia);
+EXEC ops.sp_archivo_minutos N'/datos/asig_atrasada/', N'BASE MAESTRA_CONSUMO 09-12-2026 - SERTEC.csv', @mn OUTPUT;
+EXEC sp_set_session_context N'BANBAJ_FORZAR', N'1';
+EXEC sp_set_session_context @k, @arch;
+IF @mn IS NOT NULL
+BEGIN
+    UPDATE cfg.PARAMETRO SET VALOR = '100000000' WHERE CLIENTE = '486' AND CLAVE = 'ARCHIVO_MIN_ESTABLE';
+    BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09'; END TRY BEGIN CATCH SET @e1 = ERROR_NUMBER(); END CATCH;
+    UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ARCHIVO_MIN_ESTABLE';
+END;
+/* Primero una corrida OK con esta base (será "la anterior" del segmento); cuadra sus conteos */
+BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09', @id_corrida = @c3 OUTPUT; END TRY BEGIN CATCH SET @rv = ERROR_MESSAGE(); END CATCH;
+/* La misma base pidiendo 10 veces la anterior: se detiene */
+UPDATE cfg.PARAMETRO SET VALOR = '1000' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_MIN_PCT_BASE_ANTERIOR';
+BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09'; END TRY BEGIN CATCH SET @e2 = ERROR_NUMBER(); END CATCH;
+SET @c2 = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE PROCESO = 'ASIG');
+/* Aceptada para esa sesión: ya no se detiene (se revisa en la bitácora que no haya error de volumen) */
+EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', N'1';
+DECLARE @c4 INT, @e4 INT = 0;
+BEGIN TRY EXEC ops.sp_asignacion_486 @fecha = '2026-12-09', @id_corrida = @c4 OUTPUT; END TRY BEGIN CATCH SET @e4 = ERROR_NUMBER(); END CATCH;
+EXEC sp_set_session_context N'BANBAJ_ACEPTA_VOLUMEN', NULL;
+EXEC sp_set_session_context N'BANBAJ_FORZAR', NULL;
+EXEC sp_set_session_context @k, NULL;
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_MIN_PCT_BASE_ANTERIOR';
+SET @rv = CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' WHEN @e1 = 50026 THEN 'COPIANDOSE' ELSE CONCAT('?', @e1) END, '|', @e2, '|',
+                 (SELECT CONCAT(c.ESTATUS, ':', a.ESTATUS) FROM ops.CORRIDA c JOIN ops.ARCHIVO_CARGADO a ON a.ID_CORRIDA = c.ID_CORRIDA AND a.ID_ARCHIVO = @ia WHERE c.ID_CORRIDA = @c2), '|',
+                 ISNULL((SELECT CONCAT(ESTATUS, ':', REGISTROS) FROM ops.BITACORA WHERE ID_CORRIDA = @c3 AND PASO = 'CUADRE CORRIDA'), @rv), '|',
+                 CASE WHEN @e4 = 0 AND NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @c4 AND ESTATUS = 'ERROR' AND MENSAJE LIKE N'%ASIG_MIN_PCT_BASE_ANTERIOR%')
+                      THEN 'ACEPTADA' ELSE CONCAT('?', @e4) END);
+SET @rv = REPLACE(@rv, CONCAT(':', (SELECT REGISTROS FROM ops.BITACORA WHERE ID_CORRIDA = @c3 AND PASO = 'CUADRE CORRIDA'), '|'), ':DAT|');
+BEGIN TRY EXEC ops.sp_revertir_corrida @c4, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
+BEGIN TRY EXEC ops.sp_revertir_corrida @c3, @confirmar = 1; END TRY BEGIN CATCH END CATCH;
+/* Recuento de renglones en disco: encabezado + 2 cuentas; un archivo que no existe no se puede leer */
+EXEC ops.sp_archivo_contar_lineas @arch, @nl OUTPUT;
+EXEC ops.sp_archivo_contar_lineas N'/datos/no_existe.txt', @nl0 OUTPUT;
+SET @rv = CONCAT(@rv, '|', @nl, '|', ISNULL(CAST(@nl0 AS VARCHAR(10)), 'NULL'));
+SET @rc = CONCAT(CASE WHEN @mn IS NULL THEN 'SIN FECHA' ELSE 'COPIANDOSE' END, '|50027|ERROR:ERROR|OK:DAT|ACEPTADA|3|NULL');   -- EXEC no acepta expresiones
+EXEC pru.sp_igual N'CONTROLES: archivo copiándose se detiene; base con muy pocas cuentas se detiene; aceptada cuadra sus conteos; recuento en disco',
+     @rc, @rv;
+GO
+
+/* Cuadre de conteos: una cuenta del layout que no quedó en el DAT ni en devolución ni de baja detiene la corrida */
+DECLARE @cq INT, @eq INT = 0, @mq NVARCHAR(4000);
+EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2031-01-08', NULL, @cq OUTPUT;
+INSERT INTO stg.LAYOUT_486 (CUENTA, RIESGO, SEGMENTO2, ID_CORRIDA, ORIGEN) VALUES ('ZZ999', 'ZZ9999999', 'CONSUMO', @cq, 'PRUEBA');
+BEGIN TRY EXEC ops.sp_cuadre_corrida @cq; END TRY BEGIN CATCH SET @eq = ERROR_NUMBER(); SET @mq = ERROR_MESSAGE(); END CATCH;
+DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @cq;
+EXEC ops.sp_corrida_finalizar @cq, 'CANCELADA', N'Prueba de cuadre';
+SET @mq = CONCAT(@eq, '|', CASE WHEN @mq LIKE N'%1 cuenta(s) de la base no quedaron%' THEN 1 ELSE 0 END, '|',
+                 CASE WHEN @mq LIKE N'%El SCBSDOS trae 0 líneas%' THEN 1 ELSE 0 END, '|',
+                 CASE WHEN @mq LIKE N'%en el layout hay 1 + 0 excluidas%' THEN 1 ELSE 0 END, CASE WHEN @eq <> 50960 THEN N' ' + @mq END);
+EXEC pru.sp_igual N'CUADRE CORRIDA: cuenta perdida, SCBSDOS distinto del DAT y layout distinto de lo leído detienen la corrida',
+     N'50960|1|1|1', @mq;
+GO
+
+/* Verificación en CYBER (con lo que ya está en stg.CYBER_VERIFICA, sin servidor vinculado) */
+DECLARE @cv INT, @v1 NVARCHAR(400), @v2 NVARCHAR(400), @v3 NVARCHAR(400), @rcv NVARCHAR(2000);
+EXEC ops.sp_corrida_iniciar '486', 'ACT', '2031-01-06', NULL, @cv OUTPUT;
+EXEC ops.sp_corrida_finalizar @cv, 'OK', N'Prueba: verificación en CYBER';
+INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA) VALUES
+    (@cv, 'ACT_SALDOS', 1, N'update RCVRY.delqmst set DMCURBAL=''000000001234.50'' ,dmbphone=''TRAMO 1'' Where dmacctg=''1'' And dmacct=''486-1'';'),
+    (@cv, 'ACT_SALDOS', 2, N'update RCVRY.delqmst set DMCURBAL=''000000000100.00'' ,dmbphone=''TRAMO 2'' Where dmacctg=''1'' And dmacct=''486-2'';'),
+    (@cv, 'ACT_SALDOS', 3, N'commit;'),
+    (@cv, 'ACT_PVS_REE', 1, N'update RCVRY.uda1 set u1arcod1=''P1'' ,u1arcod3='''' Where u1acct=''486-1'';'),
+    (@cv, 'ACT_PVS_REE', 2, N'update RCVRY.uda1 set u1ext2='''' Where u1acct=''486-1'';'),
+    (@cv, 'RETIRO', 1, N'update RCVRY.delqmst set dmstatus=''R'' where dmacctg=''1'' and dmacct=''486-9'';');
+EXEC ops.sp_log @cv, 'ACT CYBER ACT_SALDOS', 'OK', 2, N'Prueba';
+EXEC ops.sp_log @cv, 'ACT CYBER ACT_PVS_REE', 'OK', 1, N'Prueba';
+EXEC ops.sp_log @cv, 'RETIRO CYBER', 'OK', 1, N'Prueba';
+TRUNCATE TABLE stg.CYBER_VERIFICA;
+INSERT INTO stg.CYBER_VERIFICA (CUENTA2, DMCURBAL, DMAMTDLQ, DMBPHONE, U1PAGMIN, U1ARCOD1, DMSTATUS) VALUES
+    ('486-1', '1234.5', NULL, 'TRAMO 1', NULL, 'P1', NULL),
+    ('486-2', '99', NULL, 'TRAMO 2', NULL, NULL, NULL),          -- el saldo no quedó
+    ('486-9', NULL, NULL, NULL, NULL, NULL, 'R');
+EXEC ops.sp_cyber_verificar @cv, @sin_bajar = 1, @resultado = @v1 OUTPUT;
+UPDATE stg.CYBER_VERIFICA SET DMCURBAL = '100' WHERE CUENTA2 = '486-2';      -- se corrió a mano
+EXEC ops.sp_cyber_verificar @cv, @sin_bajar = 1, @resultado = @v2 OUTPUT;
+DELETE FROM stg.CYBER_VERIFICA WHERE CUENTA2 = '486-9';                      -- el retiro no quedó
+EXEC ops.sp_cyber_verificar @cv, @scripts = 'RETIRO', @sin_bajar = 1, @resultado = @v3 OUTPUT;
+SET @rcv = CONCAT(CASE WHEN @v1 LIKE N'CYBER SIN APLICAR: %ACT_SALDOS: 1 de 2 bien, 1 SIN APLICAR%' THEN 'SIN APLICAR' ELSE @v1 END, '|', @v2, '|',
+                  CASE WHEN @v3 LIKE N'CYBER SIN APLICAR: RETIRO: 0 de 1 bien, 1 SIN APLICAR%' THEN 'RETIRO' ELSE @v3 END, '|',
+                  (SELECT STRING_AGG(CONCAT(ESTATUS, ':', REGISTROS), ',') WITHIN GROUP (ORDER BY ID) FROM ops.BITACORA WHERE ID_CORRIDA = @cv AND PASO = 'CYBER VERIFICADO'), '|',
+                  SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @cv AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%sin aplicar%')), '|',
+                  ops.fn_sql_valor(N'update RCVRY.delqmst set DMCURBAL=''000000001234.50'' ,dmbphone=''TRAMO 1'' Where dmacctg=''1'' And dmacct=''486-1'';', 'dmbphone'));
+DELETE FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @cv;
+TRUNCATE TABLE stg.CYBER_VERIFICA;
+EXEC pru.sp_igual N'CYBER VERIFICADO: compara lo mandado con lo que quedó en CYBER (saldo, PVS, retiro) y avisa para correrlo a mano',
+     N'SIN APLICAR|CYBER VERIFICADO|RETIRO|AVISO:1,OK:4,AVISO:1|1|TRAMO 1', @rcv;
+GO
+
+/* Historial: parámetros (trigger) y log del DAT: lo hecho a mano campo por campo (también por SQL dinámico); lo de una corrida, resumen */
+DECLARE @pv NVARCHAR(100) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS'),
+        @rg VARCHAR(35) = (SELECT MIN(RIESGO) FROM dat.DAT_486), @n0 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.DAT_CAMBIO_DIRECTO), @rh NVARCHAR(2000),
+        @nom VARCHAR(20), @esp NVARCHAR(2000);
+SET @nom = (SELECT NOMBRE2 FROM dat.DAT_486 WHERE RIESGO = @rg);
+UPDATE cfg.PARAMETRO SET VALOR = N'7' WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS';
+UPDATE cfg.PARAMETRO SET VALOR = @pv WHERE CLIENTE = '486' AND CLAVE = 'ASIG_DIAS_ATRAS';
+UPDATE dat.DAT_486 SET NOMBRE2 = 'PRUEBA LOG' WHERE RIESGO = @rg;                                                  -- a mano
+EXEC sp_executesql N'UPDATE dat.DAT_486 SET NOMBRE2 = @v WHERE RIESGO = @r', N'@v VARCHAR(20), @r VARCHAR(35)', @v = @nom, @r = @rg;   -- SQL dinámico: también
+EXEC sp_set_session_context N'BANBAJ_CORRIDA', 999999;
+UPDATE dat.DAT_486 SET SDO_ACT = SDO_ACT WHERE RIESGO = @rg;                                                       -- dentro de una corrida: resumen
+EXEC sp_set_session_context N'BANBAJ_CORRIDA', NULL;
+SET @rh = CONCAT((SELECT STRING_AGG(CONCAT(ANTES, '>', DESPUES, ':', OPERACION), ',') WITHIN GROUP (ORDER BY ID)
+                  FROM (SELECT TOP (2) * FROM cfg.PARAMETRO_HISTORIAL WHERE CLAVE = 'ASIG_DIAS_ATRAS' ORDER BY ID DESC) h), '|',
+                 (SELECT STRING_AGG(CONCAT(c.ORIGEN, ':', c.OPERACION, ':', c.FILAS, ':', c.COLUMNAS, ':', ISNULL(CAST(c.DETALLE AS VARCHAR(10)), '-'), ':',
+                                           CASE WHEN c.USUARIO = ORIGINAL_LOGIN() THEN 'USR' ELSE c.USUARIO END, ':',
+                                           CASE WHEN c.ORIGEN = 'MANUAL' AND c.SENTENCIA LIKE N'%PRUEBA LOG%' THEN 'SENT' WHEN c.ORIGEN = 'CORRIDA' AND c.SENTENCIA IS NULL THEN CONCAT('C', c.ID_CORRIDA) ELSE '?' END), ',')
+                         WITHIN GROUP (ORDER BY c.ID)
+                  FROM ops.DAT_CAMBIO_DIRECTO c WHERE c.ID > @n0), '|',
+                 (SELECT STRING_AGG(CONCAT(CASE WHEN d.RIESGO = @rg THEN 'RIESGO' ELSE d.RIESGO END, ':', d.CAMPO, ':', ISNULL(d.ANTES, '(nulo)'), '>', ISNULL(d.DESPUES, '(nulo)')), ',')
+                         WITHIN GROUP (ORDER BY d.ID)
+                  FROM ops.DAT_CAMBIO_DETALLE d JOIN ops.DAT_CAMBIO_DIRECTO c ON c.ID = d.ID_CAMBIO WHERE c.ID > @n0));
+SET @esp = CONCAT(@pv, N'>7:CAMBIO,7>', @pv, N':CAMBIO|MANUAL:UPDATE:1:NOMBRE2:1:USR:SENT,MANUAL:UPDATE:1:NOMBRE2:1:USR:SENT,CORRIDA:UPDATE:1:SDO_ACT:-:USR:C999999|',
+                  N'RIESGO:NOMBRE2:', ISNULL(@nom, N'(nulo)'), N'>PRUEBA LOG,RIESGO:NOMBRE2:PRUEBA LOG>', ISNULL(@nom, N'(nulo)'));
+EXEC pru.sp_igual N'LOG DEL DAT: lo hecho a mano (también SQL dinámico) queda con quién, qué ejecutó y cada campo antes y después; en una corrida solo el resumen',
+     @esp, @rh;
+GO
+
+/* ---------------------------------------------------------------------
+   CONTROLES 2 (dic-2026): conciliación DAT contra CYBER, cierre del día, retención y restauración
+   --------------------------------------------------------------------- */
+/* Conciliación DAT contra CYBER (con lo que ya está en stg.CYBER_DELQMST_ACT) */
+DECLARE @falta NVARCHAR(28) = (SELECT TOP (1) CUENTA2 FROM dat.DAT_486 d WHERE CUENTA2 IS NOT NULL
+                                 AND NOT EXISTS (SELECT 1 FROM ops.ARRIBO_PENDIENTE p WHERE p.CUENTA = d.CUENTA2) ORDER BY CUENTA2),
+        @r1 NVARCHAR(400), @r2 NVARCHAR(400), @rc NVARCHAR(2000), @c INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA);
+TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA) SELECT CUENTA2 FROM dat.DAT_486 WHERE CUENTA2 IS NOT NULL AND CUENTA2 <> @falta;
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA) VALUES (N'486-999999');
+EXEC ops.sp_conciliar_cyber @fecha = '2031-02-03', @sin_bajar = 1, @resultado = @r1 OUTPUT;
+SET @rc = CONCAT(CASE WHEN @r1 LIKE N'DIFERENCIAS: 1 activas en CYBER que no están en el DAT · 1 del DAT que no están activas en CYBER%' THEN 'DIF' ELSE @r1 END, '|',
+                 (SELECT STRING_AGG(CONCAT(TIPO, ':', CASE WHEN CUENTA2 = @falta THEN 'FALTA' ELSE CUENTA2 END, ':', MOTIVO), ',') WITHIN GROUP (ORDER BY TIPO)
+                  FROM ops.CONCILIACION WHERE FECHA = '2031-02-03' AND TIPO <> 'PENDIENTE'), '|',
+                 (SELECT CONCAT(SOLO_CYBER, ':', SOLO_DAT) FROM ops.CONCILIACION_RESUMEN WHERE FECHA = '2031-02-03'), '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @c AND PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Conciliaci%')));
+INSERT INTO stg.CYBER_DELQMST_ACT (CUENTA) VALUES (@falta);
+DELETE FROM stg.CYBER_DELQMST_ACT WHERE CUENTA = N'486-999999';
+EXEC ops.sp_conciliar_cyber @fecha = '2031-02-03', @sin_bajar = 1, @resultado = @r2 OUTPUT;
+SET @rc = CONCAT(@rc, '|', CASE WHEN @r2 LIKE N'CONCILIADO: DAT % · CYBER %' THEN 'CONCILIADO' ELSE @r2 END);
+DELETE FROM ops.CONCILIACION WHERE FECHA = '2031-02-03';
+DELETE FROM ops.CONCILIACION_RESUMEN WHERE FECHA = '2031-02-03';
+TRUNCATE TABLE stg.CYBER_DELQMST_ACT;
+EXEC pru.sp_igual N'CONCILIACION: cuentas activas en CYBER que no están en el DAT y al revés, con hallazgo; sin diferencias queda conciliado',
+     N'DIF|SOLO_CYBER:486-999999:No está en Banbaj,SOLO_DAT:FALTA:No está activa en CYBER|1:1|1|CONCILIADO', @rc;
+GO
+
+/* Cierre del día: un correo con corridas, pendientes, bloqueos, lo hecho a mano, errores y controles; una vez al día */
+DECLARE @hoy DATE = CAST(GETDATE() AS DATE), @x1 NVARCHAR(400), @x2 NVARCHAR(400), @x3 NVARCHAR(400), @x4 NVARCHAR(400), @rx NVARCHAR(2000), @n0 INT;
+DELETE FROM ops.CIERRE_DIARIO WHERE FECHA = @hoy;
+SET @n0 = (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'CIERRE_DIARIO_486');
+EXEC ops.sp_paso_cierre @fecha = @hoy, @hora = '08:00', @resultado = @x1 OUTPUT;
+EXEC ops.sp_cierre_diario @fecha = @hoy, @resultado = @x2 OUTPUT;
+EXEC ops.sp_cierre_diario @fecha = @hoy, @resultado = @x3 OUTPUT;
+EXEC ops.sp_paso_cierre @fecha = @hoy, @hora = '21:45', @resultado = @x4 OUTPUT;
+SET @rx = CONCAT(@x1, '|', CASE WHEN @x2 LIKE N'CIERRE ENVIADO: % corridas · % errores · % con pendientes · %' THEN 'ENVIADO' ELSE @x2 END, '|', @x3, '|', @x4, '|',
+                 (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'CIERRE_DIARIO_486') - @n0, '|',
+                 (SELECT TOP (1) CONCAT(CASE WHEN ASUNTO LIKE N'Banbaj 486: cierre del día __/__/____' THEN 'ASUNTO' ELSE ASUNTO END, ':',
+                                        CASE WHEN CUERPO LIKE N'%Qué llegó y qué corrió%<table%Controles%Conciliación DAT contra CYBER%' THEN 'CUERPO' ELSE 'SIN CUERPO' END)
+                  FROM mail.ENVIO WHERE PLANTILLA = 'CIERRE_DIARIO_486' ORDER BY ID DESC), '|',
+                 (SELECT COUNT(*) FROM ops.CIERRE_DIARIO WHERE FECHA = @hoy));
+EXEC pru.sp_igual N'CIERRE: el paso 6 espera la hora, el correo de cierre sale una vez con corridas, controles y conciliación',
+     N'CIERRE A LAS 21:30|ENVIADO|CIERRE YA ENVIADO|CIERRE YA ENVIADO|1|ASUNTO:CUERPO|1', @rx;
+GO
+
+/* Retención y prueba de restauración */
+DECLARE @c1 INT = (SELECT MIN(ID_CORRIDA) FROM ops.CORRIDA), @ini DATETIME2(0), @f INT, @rm NVARCHAR(2000), @m0 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.MANTENIMIENTO);
+SET @ini = (SELECT INICIO FROM ops.CORRIDA WHERE ID_CORRIDA = @c1);
+UPDATE ops.CORRIDA SET INICIO = '2024-01-02' WHERE ID_CORRIDA = @c1;                              -- corrida vieja (sin respaldo vigente)
+INSERT INTO ops.SALIDA_LINEA (ID_CORRIDA, ARCHIVO, NUM, LINEA) VALUES (@c1, 'PRUEBA_RET', 1, N'línea vieja');
+EXEC ops.sp_log @c1, 'PRUEBA RETENCION', 'OK', NULL, N'Prueba: bitácora vieja';
+EXEC ops.sp_retencion @confirmar = 0;
+SET @rm = CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c1 AND ARCHIVO = 'PRUEBA_RET'), '|');
+EXEC ops.sp_retencion @confirmar = 1;
+SET @rm = CONCAT(@rm, (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c1), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c1), '|',
+                 (SELECT COUNT(*) FROM ops.CORRIDA WHERE ID_CORRIDA = @c1), '|',
+                 (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE ID > @m0 AND RESULTADO = 'BORRADO' AND REVISION = N'Retención: ops.SALIDA_LINEA'));
+UPDATE ops.CORRIDA SET INICIO = @ini WHERE ID_CORRIDA = @c1;
+EXEC ops.sp_probar_restauracion @fallas = @f OUTPUT;
+SET @rm = CONCAT(@rm, '|', (SELECT STRING_AGG(CONCAT(REVISION, ':', RESULTADO), ',') WITHIN GROUP (ORDER BY ID)
+                            FROM ops.MANTENIMIENTO WHERE ID > @m0 AND REVISION NOT LIKE N'Retención%'), '|', @f);
+EXEC ops.sp_mantenimiento @confirmar = 0;
+SET @rm = CONCAT(@rm, '|', (SELECT TOP (1) CONCAT(ESTATUS, ':', SIGN(REGISTROS)) FROM ops.BITACORA WHERE PASO = 'MANTENIMIENTO' ORDER BY ID DESC), '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Mantenimiento con fallas%')));
+EXEC pru.sp_igual N'MANTENIMIENTO: retención borra lo viejo sin tocar las corridas; el respaldo del DAT se restaura en una copia; sin respaldo de la base avisa',
+     N'1|0|0|1|1|Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:FALLA|1|AVISO:1|1', @rm;
+GO
+
+/* Respaldo de la base en RESPALDO_BD_RUTA y restauración de verdad en una base temporal */
+DECLARE @rr NVARCHAR(400), @ff INT, @m1 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.MANTENIMIENTO), @rb NVARCHAR(2000),
+        @ruta0 NVARCHAR(400) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA');
+UPDATE cfg.PARAMETRO SET VALOR = N'/var/opt/mssql/data/respaldos_ci/' WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC ops.sp_respaldar_bd @resultado = @rr OUTPUT;
+EXEC ops.sp_probar_restauracion @fallas = @ff OUTPUT;
+SET @rb = CONCAT(CASE WHEN @rr LIKE CONCAT(N'RESPALDO OK: /var/opt/mssql/data/respaldos_ci/', DB_NAME(), N'_FULL_%.bak') THEN 'RESPALDO OK' ELSE @rr END, '|',
+                 (SELECT STRING_AGG(CONCAT(REVISION, ':', RESULTADO), ',') WITHIN GROUP (ORDER BY ID) FROM ops.MANTENIMIENTO WHERE ID > @m1), '|', @ff, '|',
+                 ISNULL(DB_ID(DB_NAME() + N'_PRUEBA_RESTAURA'), 0), '|',
+                 CASE WHEN (SELECT TOP (1) DETALLE FROM ops.MANTENIMIENTO WHERE ID > @m1 AND REVISION = N'Restaurar el respaldo de la base') LIKE N'%DBCC CHECKDB sin errores, DAT con % cuentas%' THEN 'CHECKDB' ELSE
+                      (SELECT TOP (1) DETALLE FROM ops.MANTENIMIENTO WHERE ID > @m1 AND REVISION = N'Restaurar el respaldo de la base') END);
+UPDATE cfg.PARAMETRO SET VALOR = @ruta0 WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC pru.sp_igual N'RESPALDO BD: respaldo completo verificado en RESPALDO_BD_RUTA; se restaura en una base temporal con CHECKDB y se borra',
+     N'RESPALDO OK|Respaldo de la base:OK,Restaurar el último respaldo del DAT:OK,Respaldo completo de la base:OK,Restaurar el respaldo de la base:OK|0|0|CHECKDB', @rb;
+GO
+
+/* Administración de la base: modelo FULL, respaldo del log, comandos para restaurar a una hora, revisión, índices y vigilancia */
+DECLARE @ruta0 NVARCHAR(400) = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA'), @r1 NVARCHAR(400), @r2 NVARCHAR(400),
+        @v1 NVARCHAR(1000), @v2 NVARCHAR(1000), @rd NVARCHAR(4000), @c INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA), @h0 INT, @m0 INT = (SELECT ISNULL(MAX(ID), 0) FROM ops.MANTENIMIENTO);
+DECLARE @cmd TABLE (ORDEN INT, COMANDO NVARCHAR(MAX));
+DECLARE @rev TABLE (AREA NVARCHAR(30), REVISION NVARCHAR(120), RESULTADO VARCHAR(6), VALOR NVARCHAR(1000), ACCION NVARCHAR(1000));
+UPDATE cfg.PARAMETRO SET VALOR = N'/var/opt/mssql/data/respaldos_ci/' WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+ALTER DATABASE CURRENT SET RECOVERY SIMPLE;
+EXEC ops.sp_respaldar_log @resultado = @r1 OUTPUT;                       -- con SIMPLE no hace nada
+ALTER DATABASE CURRENT SET RECOVERY FULL;
+EXEC ops.sp_respaldar_bd;
+EXEC ops.sp_respaldar_log @resultado = @r2 OUTPUT;
+INSERT INTO @cmd EXEC ops.sp_comandos_restaurar;
+INSERT INTO @rev EXEC ops.sp_revision_dba;
+DECLARE @adm NVARCHAR(400);
+EXEC ops.sp_administracion_bd @indices = 1, @resultado = @adm OUTPUT;                  -- job "Banbaj 486 administrador BD"
+SET @h0 = (SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Vigilancia de Banbaj%');
+EXEC ops.sp_vigilar_job @resultado = @v1 OUTPUT;
+EXEC ops.sp_vigilar_job @resultado = @v2 OUTPUT;                          -- misma hora: no repite el correo
+SET @rd = CONCAT(CASE WHEN @r1 LIKE N'MODELO SIMPLE%' THEN 'SIMPLE' ELSE @r1 END, '|',
+                 CASE WHEN @r2 LIKE CONCAT(N'RESPALDO DE LOG OK: /var/opt/mssql/data/respaldos_ci/LOG/', DB_NAME(), N'_LOG_%.trn') THEN 'LOG OK' ELSE @r2 END, '|',
+                 (SELECT CONCAT(SUM(CASE WHEN COMANDO LIKE N'RESTORE DATABASE % FROM DISK = %NORECOVERY%' THEN 1 ELSE 0 END), ':',
+                                SUM(CASE WHEN COMANDO LIKE N'RESTORE LOG %' THEN 1 ELSE 0 END), ':',
+                                SUM(CASE WHEN COMANDO LIKE N'RESTORE DATABASE % WITH RECOVERY;' THEN 1 ELSE 0 END)) FROM @cmd), '|',
+                 (SELECT CONCAT(RESULTADO, ':', VALOR) FROM @rev WHERE REVISION = N'Modelo de recuperación'), '|',
+                 (SELECT RESULTADO FROM @rev WHERE REVISION = N'Último respaldo del log'), '|',
+                 SIGN((SELECT COUNT(*) FROM @rev WHERE AREA = N'Archivos')), SIGN((SELECT COUNT(*) FROM @rev WHERE AREA = N'Tablas')), '|',
+                 (SELECT COUNT(*) FROM ops.MANTENIMIENTO WHERE ID > @m0 AND REVISION = N'Índices y estadísticas' AND RESULTADO = 'OK'), '|',
+                 CASE WHEN @adm LIKE N'ADMINISTRADOR BD: % en FALLA · % con AVISO · índices revisados'
+                           AND EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @c AND PASO = 'ADMINISTRADOR BD') THEN 'ADMIN' ELSE @adm END, '|',
+                 CASE WHEN @v1 LIKE N'%Agente de SQL Server está%' THEN 'AGENTE' ELSE @v1 END, '|',
+                 SIGN((SELECT COUNT(*) FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ASUNTO LIKE N'%Vigilancia de Banbaj%') - @h0), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c AND PASO = 'VIGILANCIA' AND MENSAJE LIKE N'VIGILANCIA %Agente%'));
+ALTER DATABASE CURRENT SET RECOVERY SIMPLE;
+UPDATE cfg.PARAMETRO SET VALOR = @ruta0 WHERE CLIENTE = '486' AND CLAVE = 'RESPALDO_BD_RUTA';
+EXEC pru.sp_igual N'DBA: respaldo del log con FULL, comandos para restaurar a una hora, revisión de la base, índices y vigilancia del Agente (un aviso por hora)',
+     N'SIMPLE|LOG OK|1:1:1|OK:FULL|OK|11|1|ADMIN|AGENTE|1|1', @rd;
 GO
 
 /* Diagnóstico del entorno: corre completo (sin escribir en disco ni consultar CYBER) */
