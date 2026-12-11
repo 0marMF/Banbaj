@@ -164,8 +164,9 @@ BEGIN
     IF @forzado IS NOT NULL
     BEGIN
         /* Archivo elegido por el paso de asignación del job (base atrasada o segunda base del día): ruta completa */
-        SET @ruta = LEFT(@forzado, LEN(@forzado) - CHARINDEX(N'\', REVERSE(@forzado)) + 1);
-        SET @archivo = RIGHT(@forzado, CHARINDEX(N'\', REVERSE(@forzado)) - 1);
+        DECLARE @sp INT = (SELECT MIN(p) FROM (VALUES (NULLIF(CHARINDEX(N'\', REVERSE(@forzado)), 0)), (NULLIF(CHARINDEX(N'/', REVERSE(@forzado)), 0))) v(p));
+        SET @ruta = LEFT(@forzado, LEN(@forzado) - @sp + 1);
+        SET @archivo = RIGHT(@forzado, @sp - 1);
     END
     ELSE
     BEGIN
