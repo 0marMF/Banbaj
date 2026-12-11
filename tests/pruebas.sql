@@ -2416,10 +2416,9 @@ VALUES (@c_m, 'ARCHIVOS_LISTOS_486', N'equipo@ejemplo.com', N'Prueba de reenvío
 SET @e1 = SCOPE_IDENTITY();
 EXEC ops.sp_correos_fallidos @marcar = 1, @n = @nf OUTPUT, @lista = @lf OUTPUT;
 EXEC ops.sp_correos_fallidos @marcar = 1, @n = @nf2 OUTPUT;                     -- ya avisado: no se repite
-DECLARE @rr TABLE (REENVIADOS INT, CON_ERROR INT, RESULTADO NVARCHAR(200));
-INSERT INTO @rr EXEC ops.sp_reenviar_correos @id_envio = @e1;                   -- en CI no hay perfil de correo: el reenvío da error y queda ligado
+EXEC ops.sp_reenviar_correos @id_envio = @e1;                                   -- en CI no hay perfil de correo: el reenvío da error y queda ligado
 SET @rm = CONCAT(CASE WHEN @nf >= 1 AND @lf LIKE CONCAT(N'%#', @e1, N' ARCHIVOS_LISTOS_486%') THEN 'AVISA' ELSE CONCAT(@nf, ':', @lf) END, '|', @nf2, '|',
-                 (SELECT CONCAT(REENVIADOS + CON_ERROR, ':', CASE WHEN REENVIADOS = 1 THEN 'ENVIADO' ELSE 'ERROR' END) FROM @rr), '|',
+                 (SELECT CONCAT(COUNT(*), ':', MAX(ESTATUS)) FROM mail.ENVIO WHERE REENVIO_DE = @e1), '|',
                  (SELECT COUNT(*) FROM mail.ENVIO WHERE REENVIO_DE = @e1 AND ASUNTO = N'Prueba de reenvío' AND CUERPO = N'<p>hola</p>'), '|',
                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c_m AND PASO = 'CORREO REENVIO'));
 DELETE FROM mail.ENVIO WHERE ID = @e1 OR REENVIO_DE = @e1;
