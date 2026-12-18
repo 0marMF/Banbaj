@@ -83,12 +83,25 @@ BEGIN
         THROW 50823, @msg, 1;
     END;
     SET @x = N'EXEC (@b) AT ' + QUOTENAME(@srv) + N';';
-    DECLARE cb CURSOR LOCAL FAST_FORWARD FOR SELECT PLSQL FROM #b ORDER BY BLOQUE;
-    OPEN cb; FETCH NEXT FROM cb INTO @b;
+    /* Si un bloque falla, la bitácora dice cuál, cuántas sentencias ya quedaron en CYBER y el inicio del bloque
+       (el diagnóstico lo muestra en la sección CYBER). Cada bloque hace su COMMIT: los anteriores ya quedaron. */
+    DECLARE @nb INT, @tot_b INT = (SELECT COUNT(*) FROM #b), @err_b NVARCHAR(4000);
+    DECLARE cb CURSOR LOCAL FAST_FORWARD FOR SELECT BLOQUE, PLSQL FROM #b ORDER BY BLOQUE;
+    OPEN cb; FETCH NEXT FROM cb INTO @nb, @b;
     WHILE @@FETCH_STATUS = 0
     BEGIN
-        EXEC sp_executesql @x, N'@b NVARCHAR(MAX)', @b = @b;
-        FETCH NEXT FROM cb INTO @b;
+        BEGIN TRY
+            EXEC sp_executesql @x, N'@b NVARCHAR(MAX)', @b = @b;
+        END TRY
+        BEGIN CATCH
+            SET @err_b = LEFT(CONCAT(@script, N': falló el bloque ', @nb + 1, N' de ', @tot_b, N' (sentencias ', @nb * @tam + 1, N' a ',
+                                     IIF((@nb + 1) * @tam > @sentencias, @sentencias, (@nb + 1) * @tam), N' de ', @sentencias, N'; ya quedaron ', @nb * @tam,
+                                     N'). Error: ', ERROR_MESSAGE(), N' · Inicio del bloque: ', LEFT(@b, 300)), 4000);
+            IF XACT_STATE() <> -1 EXEC ops.sp_log @id_corrida, 'CYBER EJECUTA', 'ERROR', @nb, @err_b;
+            CLOSE cb; DEALLOCATE cb;
+            THROW;
+        END CATCH;
+        FETCH NEXT FROM cb INTO @nb, @b;
     END;
     CLOSE cb; DEALLOCATE cb;
     SET @msg = CONCAT(@script, N': ', @sentencias, N' sentencias en CYBER');

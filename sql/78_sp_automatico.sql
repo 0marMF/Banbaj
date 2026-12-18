@@ -298,9 +298,14 @@ BEGIN
     EXEC ops.sp_log @id, 'CUADRE AUTOMATICO', 'AVISO', @no, @msg;
     SET @tabla = (SELECT TOP (100) JSON_VALUE(DATOS, '$.CUENTA2') AS [Cuenta], JSON_VALUE(DATOS, '$.IMPORTE') AS [Importe]
                   FROM ops.RECHAZO WHERE ID_CORRIDA = @id AND ORIGEN = 'CUADRE_PAGOS' ORDER BY ID FOR JSON PATH);
-    SET @acc = CONCAT(N'Revisar si se subió el SCBPAG de la corrida ', @id, N' y si CYBER lo rechazó. La lista completa: ',
-                      N'SELECT DATOS FROM ops.RECHAZO WHERE ID_CORRIDA = ', @id, N' AND ORIGEN = ''CUADRE_PAGOS''',
-                      CASE WHEN @no > 100 THEN N' (el correo trae los primeros 100).' ELSE N'.' END);
+    SET @acc = CONCAT(N'Revisar si se subió el SCBPAG de la corrida ', @id, N' y si CYBER lo rechazó. ',
+                      CASE WHEN EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'PAGOS FALTANTES' AND ESTATUS = 'OK')
+                           THEN CONCAT(N'Para subir solo los que faltan: SCBPAG_FALTANTES.TXT en la carpeta de la corrida (',
+                                       ISNULL(cfg.fn_param(@cliente, 'RUTA_SALIDA'), N''), CONVERT(CHAR(8), @fecha, 112), N'_corrida', @id, N'). ')
+                           ELSE CONCAT(N'Para generar el plano de los que faltan: EXEC ops.sp_exportar_salidas ', @id, N', @solo = N''SCBPAG_FALTANTES''; ') END,
+                      N'Después de subirlo, para revisar otra vez: EXEC ops.sp_bajar_cyber ''PAGOS'', @fecha = ''', CONVERT(CHAR(10), @fecha, 120),
+                      N''', @solo_bajar = 1; EXEC ops.sp_cuadrar_pagos ', @id, N';',
+                      CASE WHEN @no > 100 THEN N' (el correo trae los primeros 100).' ELSE N'' END);
     EXEC mail.sp_hallazgo @id, N'Pagos que no subieron a CYBER', @msg, @acc, @tabla;
     SET @resultado = CONCAT(N'PAGOS SIN SUBIR: ', @no);
 END;

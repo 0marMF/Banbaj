@@ -1345,6 +1345,18 @@ SET @rs = CONCAT(@rs, '|', (SELECT COUNT(*) FROM ops.RECHAZO WHERE ID_CORRIDA = 
                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @c AND PASO = 'HALLAZGO' AND MENSAJE LIKE N'Pagos que no subieron a CYBER:%'));
 EXEC pru.sp_igual N'CUADRE AUTO: espera al SCBPAG, a la hora límite avisa el pago que no subió y no repite',
      N'ESPERANDO PAGOS EN CYBER (0 de 2),ESPERANDO PAGOS EN CYBER (1 de 2),PAGOS SIN SUBIR: 1,CUADRE TERMINADO|1|1', @rs;
+/* Plano de faltantes: SCBPAG_FALTANTES con solo el pago que no subió (486-902, 99.50), 104 posiciones como el SCBPAG */
+SET @rs = CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c AND ARCHIVO = 'SCBPAG_FALTANTES'), '|',
+                 (SELECT MIN(LEN(LINEA + 'x') - 1) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c AND ARCHIVO = 'SCBPAG_FALTANTES'), '|',
+                 (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c AND ARCHIVO = 'SCBPAG_FALTANTES' AND LINEA LIKE N'5001486-902 %'), '|',
+                 (SELECT COUNT(*) FROM ops.PAGO_FALTANTE f JOIN dat.PAGO_ARRIBADO p ON p.ID = f.ID_PAGO WHERE f.ID_CORRIDA = @c AND p.CUENTA2 = '486-902'));
+/* Ya subido el que faltaba: al volver a cuadrar, el plano queda vacío */
+INSERT INTO stg.CYBER_PAGO (CUENTA, MONTO, FECHA) VALUES (N'486-901', N'150.00', N'07/01/2030'), (N'486-902', N'99.50', N'07/01/2030');
+EXEC ops.sp_cuadrar_pagos @c, @silencioso = 1;
+SET @rs = CONCAT(@rs, '|', (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @c AND ARCHIVO = 'SCBPAG_FALTANTES'), '|',
+                 (SELECT COUNT(*) FROM ops.PAGO_FALTANTE WHERE ID_CORRIDA = @c));
+EXEC pru.sp_igual N'PAGOS FALTANTES: plano SCBPAG_FALTANTES (formato SCBPAG) solo con lo que no subió; al cuadrar de nuevo se vacía',
+     N'1|104|1|1|0|0', @rs;
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'CUADRE_AUTOMATICO';
 
 /* Confirmación: solo con correos y teléfonos OK; marca el fin del arribo y manda CONFIRMACION_ASIG_486 una vez */

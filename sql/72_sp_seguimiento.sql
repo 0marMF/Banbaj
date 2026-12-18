@@ -50,11 +50,25 @@ GO
    CUENTA2 + importe; lo que no aparece en CYBER es lo que "no subió".
    Lo corre solo ops.sp_cuadre_automatico (sql/78): si a la hora límite faltan pagos, avisa
    al equipo de asignaciones (HALLAZGO_486). Los pagos que no subieron quedan en ops.RECHAZO
-   (CUADRE_PAGOS) y en el resultado.
+   (CUADRE_PAGOS), en ops.PAGO_FALTANTE y en el resultado.
+   Plano de faltantes (dic-2026): con los que no subieron se genera SCBPAG_FALTANTES.TXT, mismo formato
+   que el SCBPAG, y se escribe en la carpeta de la corrida (con EXPORTAR_AUTOMATICO = 1) para subir solo
+   esos. Para revisar otra vez después de subirlo:
+     EXEC ops.sp_bajar_cyber 'PAGOS', @fecha = '<día de la actualización>', @solo_bajar = 1;
+     EXEC ops.sp_cuadrar_pagos <corrida>;      -- vuelve a escribir el plano solo con los que sigan faltando
    --------------------------------------------------------------------- */
+IF OBJECT_ID('ops.PAGO_FALTANTE') IS NULL
+CREATE TABLE ops.PAGO_FALTANTE (
+    ID_CORRIDA INT          NOT NULL,
+    ID_PAGO    BIGINT       NOT NULL,          -- dat.PAGO_ARRIBADO.ID
+    FECHA      DATETIME2(0) NOT NULL CONSTRAINT DF_PAGO_FALTANTE_FE DEFAULT SYSDATETIME(),
+    CONSTRAINT PK_PAGO_FALTANTE PRIMARY KEY (ID_CORRIDA, ID_PAGO)
+);
+GO
 CREATE OR ALTER PROCEDURE ops.sp_cuadrar_pagos
     @id_corrida INT,
-    @silencioso BIT = 0          -- 1 = no regresa resultados (lo llama ops.sp_cuadre_automatico)
+    @silencioso BIT = 0,         -- 1 = no regresa resultados (lo llama ops.sp_cuadre_automatico)
+    @escribir   BIT = 1          -- 1 = escribe SCBPAG_FALTANTES.TXT si hay faltantes (con EXPORTAR_AUTOMATICO = 1)
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -65,10 +79,10 @@ BEGIN
     SELECT LTRIM(RTRIM(CUENTA)) AS CUENTA2, cfg.fn_importe(MONTO) AS IMPORTE
     INTO #c FROM stg.CYBER_PAGO WHERE NULLIF(LTRIM(RTRIM(CUENTA)), N'') IS NOT NULL;
 
-    ;WITH arr AS (SELECT CUENTA2, IMPORTE, ROW_NUMBER() OVER (PARTITION BY CUENTA2, IMPORTE ORDER BY ID) AS RN
+    ;WITH arr AS (SELECT ID, CUENTA2, IMPORTE, ROW_NUMBER() OVER (PARTITION BY CUENTA2, IMPORTE ORDER BY ID) AS RN
                   FROM dat.PAGO_ARRIBADO WHERE ID_CORRIDA = @id_corrida AND ORIGEN = 'CORRIDA'),
           cyb AS (SELECT CUENTA2, IMPORTE, ROW_NUMBER() OVER (PARTITION BY CUENTA2, IMPORTE ORDER BY (SELECT NULL)) AS RN FROM #c)
-    SELECT a.CUENTA2, a.IMPORTE INTO #no
+    SELECT a.ID, a.CUENTA2, a.IMPORTE INTO #no
     FROM arr a
     WHERE NOT EXISTS (SELECT 1 FROM cyb c WHERE c.CUENTA2 = a.CUENTA2 AND c.IMPORTE = a.IMPORTE AND c.RN = a.RN);
 
@@ -85,6 +99,21 @@ BEGIN
     SET @msg = CONCAT(N'Arribados: ', @arribados, N' · en CYBER hoy: ', @en_cyber, N' · no subieron: ', @no_subieron);
     DECLARE @est VARCHAR(15) = CASE WHEN @no_subieron = 0 THEN 'OK' ELSE 'AVISO' END;
     EXEC ops.sp_log @id_corrida, 'CUADRE PAGOS', @est, @no_subieron, @msg;
+
+    /* Plano de los que no subieron (mismo formato que el SCBPAG) */
+    DELETE FROM ops.PAGO_FALTANTE WHERE ID_CORRIDA = @id_corrida;
+    INSERT INTO ops.PAGO_FALTANTE (ID_CORRIDA, ID_PAGO) SELECT @id_corrida, ID FROM #no;
+    EXEC ops.sp_generar_salida @id_corrida, 'SCBPAG_FALTANTES';
+    IF @no_subieron > 0 AND @escribir = 1 AND ISNULL(cfg.fn_param(@cliente, 'EXPORTAR_AUTOMATICO'), '0') = '1'
+    BEGIN TRY
+        EXEC ops.sp_exportar_salidas @id_corrida, @solo = N'SCBPAG_FALTANTES', @sin_scripts = 1;
+        SET @msg = CONCAT(N'SCBPAG_FALTANTES.TXT con ', @no_subieron, N' pagos en la carpeta de la corrida ', @id_corrida);
+        EXEC ops.sp_log @id_corrida, 'PAGOS FALTANTES', 'OK', @no_subieron, @msg;
+    END TRY
+    BEGIN CATCH
+        SET @msg = LEFT(CONCAT(N'No se pudo escribir SCBPAG_FALTANTES.TXT: ', ERROR_MESSAGE(), N' Escribirlo a mano: EXEC ops.sp_exportar_salidas ', @id_corrida, N', @solo = N''SCBPAG_FALTANTES'';'), 4000);
+        EXEC ops.sp_log @id_corrida, 'PAGOS FALTANTES', 'AVISO', @no_subieron, @msg;
+    END CATCH;
 
 
     IF @silencioso = 1 RETURN;
