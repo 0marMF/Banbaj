@@ -145,7 +145,10 @@ END;
 GO
 
 /* ---------- 2. Archivo a medio copiar ---------- */
-/* Minutos desde la última escritura del archivo (NULL si no se puede saber: sin VIEW SERVER STATE o sin acceso) */
+/* Minutos desde la última escritura del archivo (NULL si no se puede saber: sin VIEW SERVER STATE o sin acceso).
+   La hora del archivo trae zona horaria: se compara contra SYSDATETIMEOFFSET() (hora local con su zona). Comparar contra
+   SYSDATETIME() (sin zona) daba 360 minutos de diferencia en CDMX (UTC-6) y salían minutos negativos. Si aun así sale
+   negativo (reloj del servidor de archivos adelantado), se toma 0: el archivo se acaba de modificar. */
 CREATE OR ALTER PROCEDURE ops.sp_archivo_minutos
     @carpeta NVARCHAR(400),
     @archivo NVARCHAR(512),
@@ -155,12 +158,13 @@ BEGIN
     SET NOCOUNT ON;
     SET @minutos = NULL;
     BEGIN TRY
-        SELECT @minutos = DATEDIFF(MINUTE, last_write_time, SYSDATETIME())
+        SELECT @minutos = DATEDIFF(MINUTE, last_write_time, SYSDATETIMEOFFSET())
         FROM sys.dm_os_enumerate_filesystem(@carpeta, @archivo) WHERE is_directory = 0;
     END TRY
     BEGIN CATCH
         SET @minutos = NULL;
     END CATCH;
+    IF @minutos < 0 SET @minutos = 0;
 END;
 GO
 
