@@ -831,6 +831,11 @@ SALIDAS_ARCHIVO = [
      "BLANQUEA_486_{AAAAMMDD}.csv", "Cuentas a las que se blanquea el status (status.prg)"),
     ("SCBPAG", "ACT", 20, "dat.PAGO_ARRIBADO d WHERE d.CLIENTE = @cliente AND d.ID_CORRIDA = @id_corrida AND d.ORIGEN = 'CORRIDA'",
      "d.FE_PAG, d.ID", None, "SCBPAG.TXT", "Arribo de pagos (pagos.prg)"),
+    ("SCBPAG_FALTANTES", "CUADRE", 20,
+     "dat.PAGO_ARRIBADO d WHERE d.CLIENTE = @cliente AND d.ID_CORRIDA = @id_corrida AND d.ORIGEN = 'CORRIDA' "
+     "AND EXISTS (SELECT 1 FROM ops.PAGO_FALTANTE f WHERE f.ID_CORRIDA = d.ID_CORRIDA AND f.ID_PAGO = d.ID)",
+     "d.FE_PAG, d.ID", None, "SCBPAG_FALTANTES.TXT",
+     "Pagos del SCBPAG que no aparecieron en CYBER en el cuadre (mismo formato que el SCBPAG, para subir solo esos)"),
     ("GESCAR_RETIRO", "RETIRO", 20, BAJA_RETIRO, "d.CUENTA2", None, "SCBACTH_486.TXT", "Gescar de retiro (ges_retiro.prg)"),
     ("RETIROS", "RETIRO", 30, BAJA_RETIRO, "d.FOLIO", ",", "RETIROS_486_{AAAAMMDD}.csv", "Folios retirados para operación"),
 ]
@@ -872,9 +877,12 @@ CAMPOS_SALIDA = {
         ("AGEN", 8, "CONSTANTE", "'SERTEC'"), ("FE_REG", 8, "FECHA_MMDDAAAA", "d.FE_REG"), ("TRAN", 15, "CONSTANTE", "'PAGO'"),
         ("MOREAL", 15, "IMPORTE", "d.IMPORTE"),
     ],
+    "SCBPAG_FALTANTES": None,   # mismo formato que el SCBPAG (se copia abajo)
     "RETIROS": [("FOLIO", 0, "TEXTO", "d.FOLIO"), ("CUENTA2", 0, "TEXTO", "d.CUENTA2"), ("MOTIVO", 0, "TEXTO", "d.MOTIVO_BAJA")],
 }
-ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GESCAR_REA": 119, "GESCAR_RETIRO": 119, "SCBPAG": 104}
+CAMPOS_SALIDA["SCBPAG_FALTANTES"] = CAMPOS_SALIDA["SCBPAG"]
+ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GESCAR_REA": 119, "GESCAR_RETIRO": 119, "SCBPAG": 104,
+                    "SCBPAG_FALTANTES": 104}
 
 # ---------------------------------------------------------------- correo
 # Diseño de los correos: formato HTML que compartió el equipo (Documento1.txt de Banbaj_banc), con el buzón del 486
