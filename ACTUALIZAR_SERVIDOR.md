@@ -46,6 +46,8 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 36 | La carpeta de entrada pasa de `Q:\CYBER\C_486\` a `C:\Banbaj\entradas\<año>\<mes>\<día>\` | La semilla (`cfg.ARCHIVO.RUTA`), `10`, `20`, `03`, `87` |
 | 37 | La primera asignación del mes ya no se confunde: si el DAT ya tiene cuentas del segmento con fecha de asignación del mes, no cambia fechas; script para regresar las fechas de una corrida | `30` y **`sql/instalacion/13_corregir_fecha_asignacion.sql` (nuevo)** |
 | 38 | El diagnóstico muestra los errores de CYBER con su mensaje completo y qué hacer | `87_sp_diagnostico.sql` |
+| 39 | Plano `SCBPAG_FALTANTES.TXT` con los pagos que no subieron a CYBER | `72_sp_seguimiento.sql`, `78_sp_automatico.sql` y la semilla (salida `SCBPAG_FALTANTES`) |
+| 40 | Si falla algo en CYBER, la bitácora dice qué bloque, cuántas sentencias ya quedaron y el inicio del bloque | `76_sp_arribo_cyber.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -621,6 +623,36 @@ La regla de la primera asignación del mes de cada segmento (las cuentas que ya 
 - los scripts que quedaron sin ejecutar bien, con el comando para correrlos a mano y volver a verificar.
 
 Si no hubo errores sale un solo renglón OK. Para mandar el resultado: `sql/instalacion/07_diagnostico.sql` (o `EXEC ops.sp_diagnostico;`) y copiar las dos tablas.
+
+### 39. Plano de los pagos que no subieron
+
+Cuando el cuadre de pagos cierra a la hora límite (`CUADRE_PAGOS_HORA_LIMITE`) y hay pagos del SCBPAG que no aparecen en CYBER, además del correo "Pagos que no subieron a CYBER":
+
+- se genera **`SCBPAG_FALTANTES.TXT`**, con el mismo formato del SCBPAG (104 posiciones) y solo esos pagos, en la carpeta de la corrida de la actualización (`C:\BANBAJ\486\SALIDA\<fecha>_corrida<n>\`);
+- el correo dice dónde está y cómo revisar otra vez después de subirlo.
+
+Después de subirlo:
+
+```sql
+EXEC ops.sp_bajar_cyber 'PAGOS', @fecha = '2026-12-18', @solo_bajar = 1;   -- el día de la actualización
+EXEC ops.sp_cuadrar_pagos <corrida>;                                        -- cuadra otra vez y reescribe el plano solo con los que sigan faltando
+```
+
+Si ya no falta ninguno, el plano queda vacío. Si el archivo no se pudo escribir (o `EXPORTAR_AUTOMATICO = 0`): `EXEC ops.sp_exportar_salidas <corrida>, @solo = N'SCBPAG_FALTANTES';`. Los pagos faltantes quedan en `ops.PAGO_FALTANTE` (y en `ops.RECHAZO`, como antes).
+
+Los pagos repetidos en el archivo del banco se siguen arribando todos, como en el proceso anterior, con el aviso "Pagos repetidos".
+
+### 40. Errores al ejecutar en CYBER: qué bloque falló
+
+Los scripts a CYBER (remesa de teléfonos y correos, saldos, retiro…) se mandan en bloques de `CYBER_SENTENCIAS_POR_BLOQUE` (200) sentencias, y cada bloque hace su COMMIT. Si uno falla, la bitácora deja el paso `CYBER EJECUTA` en ERROR con:
+
+- el script y el bloque (por ejemplo, `TEL_REMESA: falló el bloque 12 de 40`);
+- qué sentencias traía y cuántas ya quedaron en CYBER;
+- el error de Oracle y el inicio del bloque.
+
+El diagnóstico lo muestra en la sección CYBER (punto 38).
+
+En la depuración de teléfonos (modo `ACTUAL`) primero se vacía la tabla de trabajo `RCVRY.JSP_TAB_TEL_REMESA_486`, después se llena con la remesa y se revisa que cuadre con nuestro archivo; solo entonces se ejecuta el store que inactiva y activa teléfonos. Si falla al llenarla, la tabla de trabajo queda vacía o a medias, pero **el store no corre y no se toca ningún teléfono de CYBER**; la bandera 416 se apaga. Para repetir desde cero (vuelve a vaciarla y a llenarla): `EXEC ops.sp_arribar_cyber <corrida>, 'TELEFONOS';`.
 
 ### Verificación de estos cambios
 
