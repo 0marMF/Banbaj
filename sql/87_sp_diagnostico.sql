@@ -44,6 +44,20 @@ BEGIN
             THEN N'Usuario o contraseña de Oracle incorrectos: vuelve a capturar CYBER_ORACLE (INSERT INTO cfg.CAPTURA_CREDENCIAL …) y corre EXEC cfg.sp_cyber_conectar;'
         WHEN @e LIKE N'%ORA-28000%' THEN N'La cuenta de Oracle está bloqueada: pide al DBA que la desbloquee.'
         WHEN @e LIKE N'%ORA-28001%' THEN N'La contraseña de Oracle expiró: cámbiala con el DBA, vuelve a capturar CYBER_ORACLE y corre EXEC cfg.sp_cyber_conectar;'
+        WHEN @e LIKE N'%ORA-00904%'
+            THEN N'Oracle no reconoce una columna (ORA-00904): la consulta o el script usa un campo que no existe en esa tabla de CYBER. Revisa el nombre de la columna en el mensaje con el DBA de CYBER.'
+        WHEN @e LIKE N'%ORA-00054%' OR @e LIKE N'%ORA-00060%' OR @e LIKE N'%ORA-30006%'
+            THEN N'Las cuentas estaban bloqueadas por otra sesión de CYBER (ORA-00054/00060): alguien o algún proceso las estaba modificando. Espera unos minutos y vuelve a correr el script a mano (EXEC ops.sp_cyber_ejecutar <corrida>, ''<SCRIPT>''; y después EXEC ops.sp_cyber_verificar <corrida>;).'
+        WHEN @e LIKE N'%ORA-01722%' OR @e LIKE N'%ORA-01438%' OR @e LIKE N'%ORA-12899%' OR @e LIKE N'%ORA-01400%' OR @e LIKE N'%ORA-01841%' OR @e LIKE N'%ORA-01843%' OR @e LIKE N'%ORA-01858%'
+            THEN N'Un valor no cabe o no tiene el formato de la columna de CYBER (número, largo, fecha o vacío): busca en ops.CYBER_SCRIPT de la corrida la sentencia con ese valor (el mensaje suele traer la columna) y corrige el dato o el formato en cfg.SALIDA.'
+        WHEN @e LIKE N'%ORA-06550%' OR @e LIKE N'%PLS-%'
+            THEN N'El bloque PL/SQL que se mandó a CYBER no compila (ORA-06550/PLS): el mensaje dice la línea; revisa esa sentencia en ops.CYBER_SCRIPT de la corrida.'
+        WHEN @e LIKE N'%ORA-02049%' OR @e LIKE N'%ORA-01013%'
+            THEN N'Se agotó el tiempo esperando en CYBER (ORA-02049/01013): había bloqueos o mucha carga. Vuelve a correr el script a mano más tarde.'
+        WHEN @e LIKE N'%ORA-03113%' OR @e LIKE N'%ORA-03114%' OR @e LIKE N'%ORA-03135%' OR @e LIKE N'%ORA-12537%' OR @e LIKE N'%ORA-12560%'
+            THEN N'Se cortó la conexión con CYBER a la mitad (ORA-03113/03114): revisa la red o si reiniciaron Oracle. Lo que alcanzó a correr ya quedó: corre EXEC ops.sp_cyber_verificar <corrida>; para ver qué falta y vuelve a correr solo eso.'
+        WHEN @e LIKE N'%7399%' OR @e LIKE N'%7320%' OR @e LIKE N'%7303%' OR @e LIKE N'%7306%'
+            THEN N'El proveedor de Oracle (servidor vinculado) devolvió un error: el detalle de Oracle viene en el mismo mensaje (busca ORA-). Si no trae ORA-, prueba el vínculo con SELECT * FROM OPENQUERY([CYBER], ''select 1 from dual''); y si falla, EXEC cfg.sp_cyber_conectar;'
         WHEN @e LIKE N'%ORA-00942%' OR @e LIKE N'%ORA-01031%' OR @e LIKE N'%ORA-04043%'
             THEN N'La tabla o el store no existe o el usuario de CYBER_ORACLE no tiene permiso: el DBA da el GRANT (lista en el manual, Permisos en CYBER para el arribo automático).'
         WHEN @e LIKE N'%OraOLEDB%' OR (@e LIKE N'%7302%' AND @e LIKE N'%Oracle%')
@@ -429,6 +443,55 @@ BEGIN
     CROSS APPLY (SELECT TOP (1) b.ID_CORRIDA, b.FECHA, b.MENSAJE FROM ops.BITACORA b
                  WHERE b.PASO = p.PASO AND b.ESTATUS = 'ERROR' AND EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.ID_CORRIDA = b.ID_CORRIDA AND c.CLIENTE = @cliente)
                  ORDER BY b.ID DESC) u;
+
+    /* ---------------- 8d. CYBER: errores y avisos recientes ---------------- */
+    /* Todo lo que va a CYBER (scripts de la actualización y del retiro, arribo, teléfonos, correos, verificación, conciliación)
+       con su último mensaje completo (columna ERROR_COMPLETO) y qué hacer según el código de Oracle. */
+    SET @paso = N'8d. CYBER: errores y avisos recientes';
+    DECLARE @dias_cy INT = 7;
+    DECLARE @cy TABLE (ORDEN INT, REVISION NVARCHAR(200), RESULTADO VARCHAR(10), PASO NVARCHAR(100) NULL, ESTATUS VARCHAR(10) NULL);
+    INSERT INTO #r
+    OUTPUT inserted.ORDEN, inserted.REVISION, inserted.RESULTADO INTO @cy (ORDEN, REVISION, RESULTADO)
+    SELECT N'CYBER', CONCAT(CASE x.ESTATUS WHEN 'ERROR' THEN N'Error' ELSE N'Aviso' END, N' en ', x.PASO, N' (', @dias_cy, N' días)'),
+           IIF(x.ESTATUS = 'ERROR', 'FALLA', 'AVISO'),
+           CONCAT(x.VECES, N' veces · última ', CONVERT(NVARCHAR(16), x.ULT_FECHA, 120), N' · corrida ', x.ULT_CORRIDA),
+           LEFT(CONCAT(NULLIF(ops.fn_diagnostico_ayuda(x.ULT_MSG), N'') + N' · ', N'Último mensaje: ', x.ULT_MSG,
+                       N' · Toda la corrida: SELECT PASO, ESTATUS, MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = ', x.ULT_CORRIDA, N' ORDER BY ID;'), 2000)
+    FROM (SELECT b.PASO, b.ESTATUS, COUNT(*) AS VECES, MAX(b.ID) AS ULT_ID
+          FROM ops.BITACORA b
+          WHERE b.ESTATUS IN ('ERROR', 'AVISO') AND b.FECHA >= DATEADD(DAY, -@dias_cy, SYSDATETIME())
+            AND (b.PASO LIKE N'%CYBER%' OR b.PASO LIKE N'ARRIBO%' OR b.PASO LIKE N'TEL %' OR b.PASO LIKE N'MAIL %'
+                 OR b.MENSAJE LIKE N'%ORA-%' OR b.MENSAJE LIKE N'%OraOLEDB%' OR b.MENSAJE LIKE N'%servidor vinculado%' OR b.MENSAJE LIKE N'%linked server%')
+            AND EXISTS (SELECT 1 FROM ops.CORRIDA c WHERE c.ID_CORRIDA = b.ID_CORRIDA AND c.CLIENTE = @cliente)
+          GROUP BY b.PASO, b.ESTATUS) g
+    CROSS APPLY (SELECT g.PASO, g.ESTATUS, g.VECES, u.FECHA AS ULT_FECHA, u.ID_CORRIDA AS ULT_CORRIDA, u.MENSAJE AS ULT_MSG
+                 FROM ops.BITACORA u WHERE u.ID = g.ULT_ID) x
+    ORDER BY CASE x.ESTATUS WHEN 'ERROR' THEN 0 ELSE 1 END, x.ULT_FECHA DESC;
+    /* "Error en <PASO> (7 días)" -> PASO */
+    UPDATE @cy SET ESTATUS = IIF(RESULTADO = 'FALLA', 'ERROR', 'AVISO'),
+                   PASO = SUBSTRING(REVISION, CHARINDEX(N' en ', REVISION) + 4, LEN(REVISION) - CHARINDEX(N'(', REVERSE(REVISION)) - CHARINDEX(N' en ', REVISION) - 4);
+    IF NOT EXISTS (SELECT 1 FROM @cy)
+        INSERT INTO #r VALUES (N'CYBER', CONCAT(N'Errores al ejecutar o consultar en CYBER (', @dias_cy, N' días)'), 'OK', N'ninguno', NULL);
+    INSERT INTO #e
+    SELECT c.ORDEN, CONCAT(N'Últimos mensajes de ', c.PASO, N':', @crlf,
+                           (SELECT STRING_AGG(CAST(CONCAT(N'  corrida ', t.ID_CORRIDA, N', ', CONVERT(NVARCHAR(19), t.FECHA, 120), N', ', ISNULL(t.USUARIO, N''), N': ', t.MENSAJE) AS NVARCHAR(MAX)), @crlf)
+                            FROM (SELECT TOP (3) b.ID_CORRIDA, b.FECHA, b.USUARIO, b.MENSAJE FROM ops.BITACORA b
+                                  WHERE b.PASO = c.PASO AND b.ESTATUS = c.ESTATUS AND b.FECHA >= DATEADD(DAY, -@dias_cy, SYSDATETIME())
+                                    AND EXISTS (SELECT 1 FROM ops.CORRIDA k WHERE k.ID_CORRIDA = b.ID_CORRIDA AND k.CLIENTE = @cliente)
+                                  ORDER BY b.ID DESC) t))
+    FROM @cy c;
+    /* Scripts de la corrida que no se terminaron de ejecutar en CYBER: qué correr a mano */
+    INSERT INTO #r
+    SELECT N'CYBER', CONCAT(N'Script ', s.SCRIPT, N' de la corrida ', s.ID_CORRIDA, N' sin ejecutar bien en CYBER'), 'FALLA',
+           CONCAT(COUNT(*), N' sentencias'),
+           CONCAT(N'Revisa el error de arriba y córrelo a mano: EXEC ops.sp_cyber_ejecutar ', s.ID_CORRIDA, N', ''', s.SCRIPT, N'''; y después EXEC ops.sp_cyber_verificar ', s.ID_CORRIDA, N';')
+    FROM ops.CYBER_SCRIPT s
+    JOIN ops.CORRIDA c ON c.ID_CORRIDA = s.ID_CORRIDA AND c.CLIENTE = @cliente AND c.INICIO >= DATEADD(DAY, -@dias_cy, SYSDATETIME())
+    WHERE EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = s.ID_CORRIDA AND b.ESTATUS = 'ERROR'
+                    AND b.PASO = CASE WHEN s.SCRIPT = 'RETIRO' THEN 'RETIRO CYBER' ELSE 'ACT CYBER ' + s.SCRIPT END)
+      AND NOT EXISTS (SELECT 1 FROM ops.BITACORA b WHERE b.ID_CORRIDA = s.ID_CORRIDA AND b.ESTATUS = 'OK'
+                        AND b.PASO = CASE WHEN s.SCRIPT = 'RETIRO' THEN 'RETIRO CYBER' ELSE 'ACT CYBER ' + s.SCRIPT END)
+    GROUP BY s.ID_CORRIDA, s.SCRIPT;
 
     /* ---------------- 8b. Fechas de la primera asignación del mes (por base maestra) ---------------- */
     SET @paso = N'8b. Fechas de la primera asignación del mes (por base maestra)';

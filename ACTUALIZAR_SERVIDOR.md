@@ -45,6 +45,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 32 | Los archivos de salida se quedan en `C:\BANBAJ\486\SALIDA\` (se probó D: y la generación de archivos falló; se regresó) | La semilla (`RUTA_SALIDA`), `52`, `64`, `66`, `76`, `78`, `85` |
 | 36 | La carpeta de entrada pasa de `Q:\CYBER\C_486\` a `C:\Banbaj\entradas\<año>\<mes>\<día>\` | La semilla (`cfg.ARCHIVO.RUTA`), `10`, `20`, `03`, `87` |
 | 37 | La primera asignación del mes ya no se confunde: si el DAT ya tiene cuentas del segmento con fecha de asignación del mes, no cambia fechas; script para regresar las fechas de una corrida | `30` y **`sql/instalacion/13_corregir_fecha_asignacion.sql` (nuevo)** |
+| 38 | El diagnóstico muestra los errores de CYBER con su mensaje completo y qué hacer | `87_sp_diagnostico.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -609,6 +610,17 @@ La regla de la primera asignación del mes de cada segmento (las cuentas que ya 
 
 - **Corrección:** ahora tampoco es la primera si el DAT ya tiene cuentas de ese segmento con `FE_ASIG` del mes.
 - **Regresar las fechas de la corrida de hoy de Consumo:** `sql/instalacion/13_corregir_fecha_asignacion.sql`. Pon el número de corrida (la consulta del encabezado la encuentra), córrelo para ver qué cambiaría y luego con `@confirmar = 1`. Regresa `FE_ASIG`, `FE_REC` y `FE_REG` a como estaban antes de esa corrida, tomándolas de su respaldo del DAT, y queda en el log del DAT con tu usuario. Si el SCBSDOS ya se subió a CYBER con la fecha mala (`U1ASIGDTE`), usa también `@rehacer_scbsdos = 1` y vuelve a subirlo.
+
+### 38. Errores de CYBER en el diagnóstico
+
+`EXEC ops.sp_diagnostico;` trae una sección **CYBER** con lo que falló o avisó en los últimos 7 días en todo lo que va a CYBER (scripts de la actualización y del retiro, arribo, teléfonos, correos, verificación y conciliación):
+
+- un renglón por paso con cuántas veces pasó, cuándo fue la última y en qué corrida;
+- en **QUE_HACER**, qué significa según el código de Oracle (columna que no existe, cuentas bloqueadas por otra sesión, valor que no cabe, PL/SQL que no compila, conexión cortada, permisos, usuario o contraseña…) y el último mensaje;
+- en **ERROR_COMPLETO**, los últimos 3 mensajes completos de ese paso, con corrida, hora y usuario;
+- los scripts que quedaron sin ejecutar bien, con el comando para correrlos a mano y volver a verificar.
+
+Si no hubo errores sale un solo renglón OK. Para mandar el resultado: `sql/instalacion/07_diagnostico.sql` (o `EXEC ops.sp_diagnostico;`) y copiar las dos tablas.
 
 ### Verificación de estos cambios
 
