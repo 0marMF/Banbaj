@@ -131,7 +131,7 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @min_gb DECIMAL(18,1) = ISNULL(TRY_CONVERT(DECIMAL(18,1), cfg.fn_param('486', 'ESPACIO_MIN_LIBRE_GB')), 50),
             @ruta NVARCHAR(400) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param('486', 'RESPALDO_BD_RUTA'))), N''), N'D:\Respaldos_BD_BNBJ\'),
-            @salida NVARCHAR(400) = ISNULL(cfg.fn_param('486', 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\'),
+            @salida NVARCHAR(400) = ISNULL(cfg.fn_param('486', 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\'),
             @log_h INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'RESPALDO_LOG_MAX_HORAS')), 3),
             @full_dias INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'RESPALDO_BD_MAX_DIAS')), 7),
             @guardar_dias INT = ISNULL(TRY_CONVERT(INT, cfg.fn_param('486', 'RESPALDO_BD_DIAS_GUARDAR')), 14),

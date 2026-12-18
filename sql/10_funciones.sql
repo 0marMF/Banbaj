@@ -155,7 +155,7 @@ BEGIN
 END;
 GO
 
-/* Ruta de entrada por fecha: Q:\CYBER\C_486\{AAAA}\{MES}\{DD}\ -> Q:\CYBER\C_486\2026\octubre\28\
+/* Ruta de entrada por fecha: C:\Banbaj\entradas\{AAAA}\{MES}\{DD}\ -> C:\Banbaj\entradas\2026\diciembre\17\
    Tokens: {AAAA} año, {MM} mes a 2 dígitos, {MES} mes en español en minúsculas, {DD} día a 2 dígitos.
    El nombre del mes no depende del idioma del servidor. */
 /* Fecha que trae el nombre de un archivo: "BASE MAESTRA_CONSUMO 13-11-2026 - SERTEC.csv" -> 2026-11-13.
