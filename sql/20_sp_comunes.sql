@@ -145,7 +145,7 @@ BEGIN
     WHERE a.ID_ARCHIVO = @id_archivo;
 
     IF @codigo IS NULL THROW 50020, 'Archivo no encontrado en cfg.ARCHIVO.', 1;
-    SET @ruta = cfg.fn_ruta(@ruta, @fecha);       -- carpeta del día: Q:\CYBER\C_486\{AAAA}\{MES}\{DD}\
+    SET @ruta = cfg.fn_ruta(@ruta, @fecha);       -- carpeta del día: C:\Banbaj\entradas\{AAAA}\{MES}\{DD}\
 
     DECLARE @validar_layout BIT = CASE WHEN ISNULL(cfg.fn_param(@cliente, 'VALIDAR_LAYOUT'), '1') = '1' THEN 1 ELSE 0 END,
             @validar_datos  BIT = CASE WHEN ISNULL(cfg.fn_param(@cliente, 'VALIDAR_DATOS'), '1') = '1' THEN 1 ELSE 0 END;

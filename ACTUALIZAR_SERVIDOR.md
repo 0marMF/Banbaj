@@ -42,7 +42,9 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 28 | Historial de cambios de parámetros y de cambios a mano en el DAT | `62` y la semilla |
 | 29 | Conciliación diaria DAT contra CYBER | **`64_sp_cierre_y_mantenimiento.sql` (nuevo)** |
 | 30 | Correo de cierre del día (paso 6 del job) | `64`, `60`, `sql/instalacion/02_crear_job_486.sql` y la semilla (plantilla `CIERRE_DIARIO_486`, `CIERRE_DIARIO_HORA`) |
-| 32 | Los archivos de salida pasan de `C:\BANBAJ\486\SALIDA\` a `D:\BANBAJ\486\SALIDA\` (C: tiene 20 GB libres) | La semilla (`RUTA_SALIDA`), `52`, `76`, `78`, `85` |
+| 32 | Los archivos de salida se quedan en `C:\BANBAJ\486\SALIDA\` (se probó D: y la generación de archivos falló; se regresó) | La semilla (`RUTA_SALIDA`), `52`, `64`, `66`, `76`, `78`, `85` |
+| 36 | La carpeta de entrada pasa de `Q:\CYBER\C_486\` a `C:\Banbaj\entradas\<año>\<mes>\<día>\` | La semilla (`cfg.ARCHIVO.RUTA`), `10`, `20`, `03`, `87` |
+| 37 | La primera asignación del mes ya no se confunde: si el DAT ya tiene cuentas del segmento con fecha de asignación del mes, no cambia fechas; script para regresar las fechas de una corrida | `30` y **`sql/instalacion/13_corregir_fecha_asignacion.sql` (nuevo)** |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -66,7 +68,7 @@ Lo más sencillo es correr todos los scripts de `sql/` en orden (paso 2), que in
 
 ### 2. Salidas solo en la carpeta de la corrida
 
-Todo lo que genera Banbaj queda en `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`):
+Todo lo que genera Banbaj queda en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`):
 
 | Antes | Ahora |
 | --- | --- |
@@ -75,7 +77,7 @@ Todo lo que genera Banbaj queda en `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\
 | Devolución `MX_G1MCT_DVBJIG_<fecha>_<hora>` para copiar a `\\192.168.50.1\Cyber_00\dev\` (parámetro `RUTA_DEVOLUCION_CYBER`) | Ya no se genera. AEM toma los retiros del día de su vista `aem.RETIROS_HOY` |
 | Scripts de CYBER en `cyber\` | Sin cambios |
 
-- De `Q:` solo se **leen** las bases del banco: `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\`. La cuenta del servicio de SQL Server necesita **Lectura** ahí y **Modificar** en `RUTA_SALIDA`; ya no necesita escribir en `Q:`, en `C:\` ni en `Cyber_00`.
+- De `Q:` solo se **leen** las bases del banco: `C:\Banbaj\entradas\<año>\<mes>\<día>\`. La cuenta del servicio de SQL Server necesita **Lectura** ahí y **Modificar** en `RUTA_SALIDA`; ya no necesita escribir en `Q:`, en `C:\` ni en `Cyber_00`.
 - El cierre del retiro (`ops.sp_retiro_cerrar`) quedó en dos pasos: *archivos, ZIP y correo* y *RETIRO en CYBER*. Ya no existe el paso `RETIRO DEVOL CYBER`, y el correo de archivos listos ya no pide copiar nada a `Cyber_00`.
 - La semilla ya no crea los parámetros `RUTA_MIS`, `CARPETA_ZIP` ni `RUTA_DEVOLUCION_CYBER`, ni las salidas `DAT_MIS_*` y `DEVOL_CYBER`. **No los repongas** en el paso 3.
 - El modo de prueba de entorno (`ops.sp_prueba_modo`) solo redirige `RUTA_SALIDA`.
@@ -496,18 +498,19 @@ Corre aunque el job esté bloqueado. A mano o para volver a mandarlo: `EXEC ops.
 
 Corre `sql/instalacion/02_crear_job_486.sql` para crear los jobs nuevos y el paso 6.
 
-### 32. Archivos de salida en D:
+### 32. Archivos de salida en C:
 
-C: tiene 250 GB y corren otros procesos (quedan unos 20 GB libres); todo lo que genera Banbaj pasa a D::
+Se probó dejar las salidas en D: y la generación de algunos archivos falló en el servidor, así que **se quedan en C:** como estaban:
 
-| Antes | Ahora |
+| Qué | Carpeta |
 | --- | --- |
-| `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` | `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`) |
-| Modo de prueba: `C:\BANBAJ\486\PRUEBA\` | `D:\BANBAJ\486\PRUEBA\` |
+| Salidas de cada corrida | `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` (parámetro `RUTA_SALIDA`) |
+| Modo de prueba | `C:\BANBAJ\486\PRUEBA\` |
+| Respaldos de la base (sin cambio) | `D:\Respaldos_BD_BNBJ\` |
 
-- La semilla ya trae la ruta nueva. La cuenta del servicio de SQL Server necesita **Modificar** en `D:\BANBAJ\486\`; las carpetas se crean solas.
-- Las carpetas de corridas que ya están en `C:\BANBAJ\486\SALIDA\` no se mueven solas: muévelas a D: (o bórralas si ya se arribaron; traen datos de clientes).
-- Las carpetas de salida de más de `RETENCION_SALIDAS_DIAS` (90) las borra el mantenimiento del domingo (ya se subieron a CYBER).
+- La semilla trae `C:\BANBAJ\486\SALIDA\`. Si ya la habías cambiado a D:, la semilla la regresa; o a mano: `UPDATE cfg.PARAMETRO SET VALOR = N'C:\BANBAJ\486\SALIDA\' WHERE CLIENTE = '486' AND CLAVE = 'RUTA_SALIDA';`
+- Como C: tiene poco espacio libre (unos 20 GB), el mantenimiento del domingo borra las carpetas de salida de más de `RETENCION_SALIDAS_DIAS` (90; si hace falta, bájalo a 30 o 45) y la revisión del administrador de la base avisa si la unidad de salidas queda con menos de `ESPACIO_MIN_LIBRE_GB`.
+- Si las corridas de estos días dejaron carpetas en `D:\BANBAJ\486\SALIDA\`, se pueden mover a C: o borrar si ya se arribaron.
 
 ### 33. Log del DAT campo por campo
 
@@ -578,12 +581,34 @@ Si el Agente de SQL Server se detiene, ningún job corre y nadie se entera. `ops
 
 Lo corre el paso 5 del job y, **fuera del Agente**, el Programador de tareas de Windows (Database Mail funciona sin el Agente). Instalación, una vez, en el servidor:
 
-1. Copiar `tools/vigilar_job_486.cmd` a `D:\BANBAJ\486\` (revisar el servidor y la base al inicio del archivo).
+1. Copiar `tools/vigilar_job_486.cmd` a `C:\BANBAJ\486\` (revisar el servidor y la base al inicio del archivo).
 2. Como administrador:
    ```
-   schtasks /create /tn "Banbaj 486 vigilancia" /sc minute /mo 30 /tr "D:\BANBAJ\486\vigilar_job_486.cmd" /ru "DOMINIO\usuario" /rp *
+   schtasks /create /tn "Banbaj 486 vigilancia" /sc minute /mo 30 /tr "C:\BANBAJ\486\vigilar_job_486.cmd" /ru "DOMINIO\usuario" /rp *
    ```
-   El usuario debe estar como `ADMIN` en `sql/instalacion/04_accesos_remotos.sql`. El resultado de la última vuelta queda en `D:\BANBAJ\486\vigilar_job_486.log`.
+   El usuario debe estar como `ADMIN` en `sql/instalacion/04_accesos_remotos.sql`. El resultado de la última vuelta queda en `C:\BANBAJ\486\vigilar_job_486.log`.
+
+### 36. Carpeta de entrada en C:\Banbaj\entradas
+
+Los archivos del banco (bases maestras, saldos, pagos, etc.) ya no se leen de `Q:\CYBER\C_486\`, sino de:
+
+```
+C:\Banbaj\entradas\<año>\<mes en español>\<día>\      ej. C:\Banbaj\entradas\2026\diciembre\17\
+```
+
+- Se conserva la carpeta por día: así una base atrasada se deja en la carpeta del día que le corresponde y el job la toma de ahí (o se corre a mano con esa fecha).
+- La semilla ya trae la ruta (`cfg.ARCHIVO.RUTA`). La cuenta del servicio de SQL Server necesita **Leer** en `C:\Banbaj\entradas\`.
+- Para cambiarla a mano sin la semilla:
+  ```sql
+  UPDATE cfg.ARCHIVO SET RUTA = N'C:\Banbaj\entradas\{AAAA}\{MES}\{DD}\' WHERE CLIENTE = '486' AND RUTA LIKE N'%CYBER%C[_]486%';
+  ```
+
+### 37. Fecha de asignación en la primera asignación del mes
+
+La regla de la primera asignación del mes de cada segmento (las cuentas que ya estaban quedan con fecha de recepción y asignación del día) solo revisaba si ya había corridas de Banbaj OK de ese segmento en el mes. Si las asignaciones anteriores del mes se hicieron antes de Banbaj, o se revirtieron o fallaron, tomaba la de hoy como la primera y le ponía la fecha del día a todo el segmento.
+
+- **Corrección:** ahora tampoco es la primera si el DAT ya tiene cuentas de ese segmento con `FE_ASIG` del mes.
+- **Regresar las fechas de la corrida de hoy de Consumo:** `sql/instalacion/13_corregir_fecha_asignacion.sql`. Pon el número de corrida (la consulta del encabezado la encuentra), córrelo para ver qué cambiaría y luego con `@confirmar = 1`. Regresa `FE_ASIG`, `FE_REC` y `FE_REG` a como estaban antes de esa corrida, tomándolas de su respaldo del DAT, y queda en el log del DAT con tu usuario. Si el SCBSDOS ya se subió a CYBER con la fecha mala (`U1ASIGDTE`), usa también `@rehacer_scbsdos = 1` y vuelve a subirlo.
 
 ### Verificación de estos cambios
 
@@ -608,7 +633,7 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
 SELECT OBJECT_ID('cfg.tr_PARAMETRO_HISTORIAL') AS TRIG_PARAM, OBJECT_ID('dat.tr_DAT_486_CAMBIO_DIRECTO') AS TRIG_DAT;  -- los dos no NULL
 ```
 
-Después de la siguiente corrida, revisa que en `D:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.
+Después de la siguiente corrida, revisa que en `C:\BANBAJ\486\SALIDA\<AAAAMMDD>_corrida<ID>\` estén los archivos, la carpeta `cyber\` y, si hubo retiro, el ZIP; y que no aparezca nada nuevo en `Q:` ni en `Cyber_00`.
 
 ## Lo que hace la versión actual
 
@@ -633,7 +658,7 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'ETIQUETA
 - **Una asignación por segmento.** Si el otro segmento llega más tarde, el job corre otra asignación solo con él; el arribo sigue cada asignación del día.
 - **Proceso autónomo.** El job corre actualización y asignación, escribe los archivos, avisa al equipo de asignaciones y corre solo las depuraciones en CYBER cuando detecta que subieron los planos. A mano queda subir los planos de ancho fijo.
 - **Teléfonos.** Con `TEL_DEPURACION = ACTUAL` la remesa completa va a CYBER. Con `DIFERENCIA`, Banbaj compara una foto de `PHONE` con nuestro archivo y a CYBER solo sube lo que cambia. Solo van los teléfonos cuya lada y longitud están en `cfg.PHNVAL`, la copia de PHNVAL de CYBER que se renueva sola el día 1 de cada mes.
-- **Salidas solo en la carpeta de la corrida (dic-2026).** Todo lo que genera Banbaj queda en `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`, incluido el ZIP de retiros. Ya no se escribe en `Q:` (el DAT para MIS `DAT486_<fecha>.csv` ya no se genera) ni en `\\192.168.50.1\Cyber_00` (ya no se genera `MX_G1MCT_DVBJIG_*`: AEM toma los retiros del día de `aem.RETIROS_HOY`). Los scripts de CYBER siguen igual. Al actualizar desde una versión anterior, corre una vez `sql/instalacion/08_limpiar_salidas_retiradas.sql` (paso 2).
+- **Salidas solo en la carpeta de la corrida (dic-2026).** Todo lo que genera Banbaj queda en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`, incluido el ZIP de retiros. Ya no se escribe en `Q:` (el DAT para MIS `DAT486_<fecha>.csv` ya no se genera) ni en `\\192.168.50.1\Cyber_00` (ya no se genera `MX_G1MCT_DVBJIG_*`: AEM toma los retiros del día de `aem.RETIROS_HOY`). Los scripts de CYBER siguen igual. Al actualizar desde una versión anterior, corre una vez `sql/instalacion/08_limpiar_salidas_retiradas.sql` (paso 2).
 - **Usuarios AEM y MIS.** Consultan directo su esquema en SQL Server, cada uno con su login. No reciben archivos.
 
 ## Rutas de entrada y salida
@@ -642,16 +667,16 @@ Las rutas `C:\` y `D:\` son del **servidor de SQL Server**, no de la PC de quien
 
 | Qué | Ruta | Parámetro o dónde se cambia |
 |---|---|---|
-| **Entrada.** Bases maestras y archivos de actualización del banco | `\\192.168.50.13\q\CYBER\C_486\<año>\<mes>\<día>\` (ej. `Q:\CYBER\C_486\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
+| **Entrada.** Bases maestras y archivos de actualización del banco | `C:\Banbaj\entradas\<año>\<mes>\<día>\` (ej. `C:\Banbaj\entradas\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
-| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `D:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `D:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `D:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
+| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `D:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
-| Respaldo de la base antes de actualizar | `D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
+| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
 
@@ -711,7 +736,7 @@ Si el paso 1 sigue con aviso, manda el mensaje completo.
 
 ```sql
 EXEC msdb.dbo.sp_update_job @job_name = N'Banbaj 486 diario', @enabled = 0;   -- si ya lo creaste
-BACKUP DATABASE [BNABAJ_486] TO DISK = N'D:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak' WITH COPY_ONLY, INIT;
+BACKUP DATABASE [BNABAJ_486] TO DISK = N'C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak' WITH COPY_ONLY, INIT;
 ```
 
 ### 1. Guardar los parámetros que ya ajustaste
@@ -979,7 +1004,7 @@ Se detienen sin borrar nada si: hay una corrida en proceso; el DAT está vacío;
 
 Dejan `MIGRACION_LIMPIA = 1` y `PRUEBAS_LIMPIAS = 1`: `sql/80_sp_migracion.sql` y `sql/85_sp_pruebas_entorno.sql` no vuelven a crear nada, así que se puede seguir corriendo todo `sql/` al actualizar. Para volver a probar, borra `PRUEBAS_LIMPIAS` y corre `sql/85_sp_pruebas_entorno.sql`.
 
-Al terminar, borra `C:\MIGRA486\` y `D:\BANBAJ\486\PRUEBA\`: traen datos de clientes.
+Al terminar, borra `C:\MIGRA486\` y `C:\BANBAJ\486\PRUEBA\`: traen datos de clientes.
 
 ### 11. Si llega el correo de validación de la entrada
 

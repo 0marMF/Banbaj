@@ -449,7 +449,7 @@ BEGIN
     INSERT INTO #res SELECT 6, N'mail.ENVIO (cuerpo)', COUNT(*) FROM mail.ENVIO WHERE FECHA < DATEADD(DAY, -@d_cor, @hoy) AND CUERPO IS NOT NULL;
     INSERT INTO #res SELECT 7, N'ops.DAT_CAMBIO_DIRECTO (corridas y job)', COUNT(*) FROM ops.DAT_CAMBIO_DIRECTO WHERE FECHA < DATEADD(DAY, -@d_bit, @hoy) AND ORIGEN IN ('CORRIDA', 'JOB');
     /* Carpetas de salida de cada corrida (<RUTA_SALIDA>\<AAAAMMDD>_corrida<ID>\) de más de RETENCION_SALIDAS_DIAS: ya se arribaron */
-    DECLARE @salida NVARCHAR(400) = ISNULL(cfg.fn_param('486', 'RUTA_SALIDA'), N'D:\BANBAJ\486\SALIDA\'), @carp NVARCHAR(600), @cmd NVARCHAR(1000);
+    DECLARE @salida NVARCHAR(400) = ISNULL(cfg.fn_param('486', 'RUTA_SALIDA'), N'C:\BANBAJ\486\SALIDA\'), @carp NVARCHAR(600), @cmd NVARCHAR(1000);
     IF RIGHT(@salida, 1) NOT IN (N'\', N'/') SET @salida += N'\';
     CREATE TABLE #dirs (subdirectory NVARCHAR(512), depth INT);
     BEGIN TRY

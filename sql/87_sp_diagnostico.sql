@@ -65,7 +65,7 @@ BEGIN
         WHEN @e LIKE N'%0x800A0046%' OR @e LIKE N'%Permission denied%' OR @e LIKE N'%Permiso denegado%' OR @e LIKE N'%Acceso denegado%' OR @e LIKE N'%Access is denied%'
             THEN N'Sin permiso de escritura: en la carpeta, Propiedades > Seguridad (y Compartir si es de red), da Modificar a la cuenta del servicio de SQL Server (renglón Cuenta del servicio).'
         WHEN @e LIKE N'%0x800A004C%' OR @e LIKE N'%Path not found%' OR @e LIKE N'%No se encontró la ruta%' OR @e LIKE N'%0x800A0044%'
-            THEN N'La ruta no existe para la cuenta del servicio: usa la ruta de red completa (\\192.168.50.13\q\…), no Q:, y revisa que la carpeta compartida exista.'
+            THEN N'La ruta no existe para la cuenta del servicio: si es de red usa la ruta completa (\\servidor\carpeta\…), no una unidad mapeada, y revisa que la carpeta exista.'
         WHEN @e LIKE N'%0x80042732%' THEN N'Versión vieja de la exportación: vuelve a correr sql/52_sp_exportar.sql.'
         WHEN @e LIKE N'%Ole Automation%' OR @e LIKE N'%sp_OACreate%'
             THEN N'Activa Ole Automation: EXEC sp_configure ''show advanced options'', 1; RECONFIGURE; EXEC sp_configure ''Ole Automation Procedures'', 1; RECONFIGURE;'

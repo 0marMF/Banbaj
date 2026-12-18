@@ -15,8 +15,8 @@ import openpyxl
 
 RAIZ = Path(__file__).resolve().parent.parent
 CLIENTE = "486"
-RUTA_Q = "\\\\192.168.50.13\\q"   # unidad Q:; el servicio de SQL Server no ve unidades mapeadas
-RUTA_ENTRADA = RUTA_Q + "\\CYBER\\C_486\\{AAAA}\\{MES}\\{DD}\\"   # carpeta del día (cfg.fn_ruta): Q:\CYBER\C_486\2026\octubre\28\
+RUTA_ENTRADAS = "C:\\Banbaj\\entradas"   # dic-2026: antes \\192.168.50.13\q\CYBER\C_486 (unidad Q:)
+RUTA_ENTRADA = RUTA_ENTRADAS + "\\{AAAA}\\{MES}\\{DD}\\"   # carpeta del día (cfg.fn_ruta): C:\Banbaj\entradas\2026\diciembre\17\
 PERFIL_DBMAIL = "asig.486.cdmx"             # perfil de Database Mail
 
 
@@ -726,7 +726,7 @@ PARAMETROS = [
      "ETIQUETAS486.xlsx: nombre en el DAT de Operación = columna de nuestro DAT (ETIQUETA6 sale de la base maestra: REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO)"),
     ("CORREO_PRUEBA_PARA", "", "Pruebas de entorno: si tiene una dirección, todos los correos van solo ahí con [PRUEBA] en el asunto. Lo pone y lo quita ops.sp_prueba_modo; vacío en producción"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
-    ("RUTA_SALIDA", "D:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
+    ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
     ("RETROCESO_AUTOMATICO", "1", "1 = si una corrida falla, el DAT, histórico, folios y base maestra regresan solos a como estaban (ops.sp_retroceso_automatico); 0 = se dejan para revisar a mano"),
     ("RUTA_7ZIP", "C:\\Program Files\\7-Zip\\7z.exe", "7-Zip instalado en el servidor de SQL Server (ZIP con contraseña de retiros)"),
     ("CYBER_LINKED_SERVER", "CYBER", "Servidor vinculado a Oracle (cfg.sp_cyber_conectar / ops.sp_bajar_cyber)"),

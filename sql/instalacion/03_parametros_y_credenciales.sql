@@ -22,7 +22,7 @@ DECLARE @oracle        NVARCHAR(400) = N'<<host:1521/servicio>>',          -- Or
 IF CONCAT(@oracle, @usuario_ora, @clave_ora, @clave_zip, @usuario_sql, @clave_sql, @usuario_pnm, @clave_pnm) LIKE N'%<<%'
     THROW 50999, 'Faltan valores <<…>> por reemplazar en este script.', 1;
 
-/* La unidad Q: ya viene en la semilla como \\192.168.50.13\q (cfg.ARCHIVO.RUTA: solo se leen las bases; en Q: ya no se escribe nada) */
+/* La carpeta de entrada ya viene en la semilla: C:\Banbaj\entradas\<año>\<mes>\<día>\ (cfg.ARCHIVO.RUTA; antes la unidad Q:) */
 UPDATE cfg.PARAMETRO SET VALOR = @oracle WHERE CLIENTE = '486' AND CLAVE = 'CYBER_ORACLE_ORIGEN';
 
 /* Credenciales (se cifran al guardarse) */

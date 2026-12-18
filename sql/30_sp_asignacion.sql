@@ -309,7 +309,10 @@ BEGIN
 
     /* Primera asignación del mes de cada segmento: las cuentas que ya estaban y llegaron en la base maestra
        quedan con fecha de recepción y de asignación del día (FE_REG se recalcula: FE_REC + DIAS_FE_REG).
-       Las nuevas ya entran con la fecha del día en ops.sp_asig_alta. Parámetro ASIG_FECHAS_INICIO_MES (1 = sí). */
+       Las nuevas ya entran con la fecha del día en ops.sp_asig_alta. Parámetro ASIG_FECHAS_INICIO_MES (1 = sí).
+       No es la primera si ya hubo en el mes una asignación OK de Banbaj de ese segmento, ni si el DAT ya tiene cuentas
+       de ese segmento con FE_ASIG de este mes (asignaciones hechas antes de Banbaj, o corridas que se revirtieron
+       o fallaron: dic-2026, Consumo quedó con la fecha del día sin ser la primera del mes). */
     IF ISNULL(cfg.fn_param(@cliente, 'ASIG_FECHAS_INICIO_MES'), N'1') = N'1'
     BEGIN
         DECLARE @fecha DATE = (SELECT FECHA_PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida),
@@ -326,7 +329,12 @@ BEGIN
                           JOIN cfg.ARCHIVO a ON a.ID_ARCHIVO = ac.ID_ARCHIVO
                           WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.ESTATUS = 'OK' AND c.ID_CORRIDA <> @id_corrida
                             AND c.FECHA_PROCESO >= DATEFROMPARTS(YEAR(@fecha), MONTH(@fecha), 1) AND c.FECHA_PROCESO <= @fecha
-                            AND a.PROCESO = 'ASIG' AND a.SEGMENTO2 = l.SEGMENTO2);
+                            AND a.PROCESO = 'ASIG' AND a.SEGMENTO2 = l.SEGMENTO2)
+          AND NOT EXISTS (SELECT 1
+                          FROM dat.DAT_486 d
+                          WHERE d.CLIENTE = @cliente AND d.SEGMENTO2 = l.SEGMENTO2
+                            AND d.FE_ASIG >= DATEFROMPARTS(YEAR(@fecha), MONTH(@fecha), 1) AND d.FE_ASIG <= @fecha
+                            AND ISNULL(d.ID_CORRIDA_ALTA, 0) <> @id_corrida);
         IF EXISTS (SELECT 1 FROM @primeros)
         BEGIN
             UPDATE d

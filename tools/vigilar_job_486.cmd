@@ -8,9 +8,9 @@ rem  Agente) si el Agente esta detenido, si el job diario dejo de correr o si
 rem  faltan respaldos.
 rem
 rem  Instalar (en el servidor, como administrador, una vez):
-rem    copiar este archivo a D:\BANBAJ\486\vigilar_job_486.cmd y correr:
+rem    copiar este archivo a C:\BANBAJ\486\vigilar_job_486.cmd y correr:
 rem    schtasks /create /tn "Banbaj 486 vigilancia" /sc minute /mo 30 ^
-rem      /tr "D:\BANBAJ\486\vigilar_job_486.cmd" /ru "DOMINIO\usuario_servicio" /rp *
+rem      /tr "C:\BANBAJ\486\vigilar_job_486.cmd" /ru "DOMINIO\usuario_servicio" /rp *
 rem  El usuario de Windows de la tarea debe estar en sql/instalacion/04_accesos_remotos.sql
 rem  como ADMIN: lee el historial de los jobs (msdb), el estado del Agente y manda correo.
 rem  El resultado de la ultima vuelta queda en vigilar_job_486.log junto a este archivo.
