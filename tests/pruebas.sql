@@ -27,11 +27,11 @@ GO
    ("Argument data type nvarchar is invalid for argument 2 of string_agg function"), en RETIRO ARCHIVOS y EXPORTAR AUTOMATICO */
 DECLARE @sv VARCHAR(5) = ',', @sn NVARCHAR(5) = N',', @r1 NVARCHAR(100), @r2 NVARCHAR(100), @r3 NVARCHAR(100);
 BEGIN TRY SELECT @r1 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), @sv) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r1 = N'error'; END CATCH;
-BEGIN TRY SELECT @r2 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), ISNULL(@sn, N'')) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r2 = N'error: ' + ERROR_MESSAGE(); END CATCH;
+BEGIN TRY SELECT @r2 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), @sn) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r2 = N'error: ' + ERROR_MESSAGE(); END CATCH;
 BEGIN TRY SELECT @r3 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), NCHAR(124)) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r3 = N'error: ' + ERROR_MESSAGE(); END CATCH;
 PRINT CONCAT(N'STRING_AGG con separador VARCHAR en esta versión: ', @r1);
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE)
-SELECT N'SQL 2017: STRING_AGG con separador NVARCHAR (variable con ISNULL y NCHAR) funciona', CASE WHEN @r2 = N'a,b' AND @r3 = N'a|b' THEN 1 ELSE 0 END,
+SELECT N'SQL 2017: STRING_AGG con separador variable NVARCHAR y NCHAR funciona', CASE WHEN @r2 = N'a,b' AND @r3 = N'a|b' THEN 1 ELSE 0 END,
        CONCAT(N'varchar=[', @r1, N'] nvarchar=[', @r2, N'] nchar=[', @r3, N']');
 GO
 /* Campo de una línea de salida por nombre */

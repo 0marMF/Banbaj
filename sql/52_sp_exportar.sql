@@ -238,9 +238,10 @@ BEGIN
         TRUNCATE TABLE #archivo_lineas;
         IF @tipo = 'ARCHIVO'
         BEGIN
+            SET @sep = ISNULL(@sep, N'');   -- SQL Server 2017: el separador de STRING_AGG solo puede ser literal o variable
             IF @enc = 1
                 INSERT INTO #archivo_lineas (NUM, LINEA)
-                SELECT -1, STRING_AGG(CAST(CAMPO AS NVARCHAR(MAX)), ISNULL(@sep, N'')) WITHIN GROUP (ORDER BY ORDEN)
+                SELECT -1, STRING_AGG(CAST(CAMPO AS NVARCHAR(MAX)), @sep) WITHIN GROUP (ORDER BY ORDEN)
                 FROM cfg.SALIDA WHERE CLIENTE = @cliente AND ARCHIVO = @arch AND ACTIVO = 1;
             INSERT INTO #archivo_lineas (NUM, LINEA) SELECT NUM, LINEA FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id_corrida AND ARCHIVO = @arch;
         END

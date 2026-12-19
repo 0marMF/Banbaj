@@ -712,7 +712,7 @@ BEGIN
             IF @accion = 'EXCLUIR'
             BEGIN
                 /* Detalle para el correo (hasta 200 filas), antes de quitarlas */
-                SET @sql = N'SELECT @detalle = STRING_AGG(CAST(x.J AS NVARCHAR(MAX)), NCHAR(10)) FROM (SELECT TOP (200) '
+                SET @sql = N'SELECT @detalle = STRING_AGG(CAST(x.J AS NVARCHAR(MAX)), N''' + NCHAR(10) + N''') FROM (SELECT TOP (200) '
                          + N'(SELECT t.* FOR JSON PATH, WITHOUT_ARRAY_WRAPPER) AS J' + @from + N') x;';
                 EXEC sp_executesql @sql, N'@id_corrida INT, @detalle NVARCHAR(MAX) OUTPUT', @id_corrida = @id_corrida, @detalle = @detalle OUTPUT;
 
