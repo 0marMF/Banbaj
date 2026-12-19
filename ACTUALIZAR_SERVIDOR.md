@@ -683,6 +683,8 @@ Lo más probable es que el error del 17/12 en ARRIBO TELEFONOS ("Could not execu
 EXEC ops.sp_arribar_cyber 32, 'TELEFONOS';
 ```
 
+Si un store sale **INVALID**, existe pero no compila: le falta una tabla, una columna o un permiso. El diagnóstico (en *Error completo*) y el mensaje del arribo traen sus errores de compilación de Oracle (`all_errors`), por ejemplo `JSP_TEL_REMESA_486_BANBAJ linea 47, col 5: PL/SQL: ORA-00942: table or view does not exist`. Eso es lo que hay que pasarle al DBA.
+
 Si vuelve a fallar, correrlo en SSMS: la pestaña *Mensajes* trae el error de Oracle (ORA-…), que en la bitácora no aparece porque SQL Server solo guarda el último mensaje.
 
 ### Verificación de estos cambios
