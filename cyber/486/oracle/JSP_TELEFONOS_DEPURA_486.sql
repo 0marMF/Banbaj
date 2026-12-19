@@ -66,6 +66,7 @@ CREATE OR REPLACE PROCEDURE "RCVRY"."JSP_TELEFONOS_DEPURA_486" (
     v_inac     NUMBER := 0;
     v_act      NUMBER := 0;
     v_nuevos   NUMBER := 0;
+    v_error    VARCHAR2(200);   -- SQLERRM no se puede usar dentro de un UPDATE/INSERT (ORA-00904): se pasa a variable
 
     PROCEDURE etapa (p_texto VARCHAR2) IS
     BEGIN
@@ -133,9 +134,10 @@ BEGIN
 
 EXCEPTION
     WHEN OTHERS THEN
+        v_error := SUBSTR('ERROR: ' || SQLERRM, 1, 200);
         ROLLBACK;
-        UPDATE RPT_LOG_CYBER_REG SET ETAPA = SUBSTR('ERROR: ' || SQLERRM, 1, 200) WHERE ID_PROC = p_proc;
-        INSERT INTO RPT_LOG_CYBER VALUES (p_proc, 99, SYSDATE, 'PRODUCCION', SUBSTR('ERROR: ' || SQLERRM, 1, 200));
+        UPDATE RPT_LOG_CYBER_REG SET ETAPA = v_error WHERE ID_PROC = p_proc;
+        INSERT INTO RPT_LOG_CYBER VALUES (p_proc, 99, SYSDATE, 'PRODUCCION', v_error);
         COMMIT;
         RAISE;
 END JSP_TELEFONOS_DEPURA_486;

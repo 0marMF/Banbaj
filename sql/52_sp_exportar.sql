@@ -272,7 +272,7 @@ BEGIN
         SET @msg = CONCAT((SELECT COUNT(*) FROM #verifica WHERE EN_DISCO IS NOT NULL), N' de ', (SELECT COUNT(*) FROM #verifica),
                           N' archivos recontados en disco, todos con los renglones generados',
                           CASE WHEN EXISTS (SELECT 1 FROM #verifica WHERE EN_DISCO IS NULL)
-                               THEN CONCAT(N' (sin poder leer: ', (SELECT STRING_AGG(ARCHIVO, N', ') FROM #verifica WHERE EN_DISCO IS NULL), N')') ELSE N'' END);
+                               THEN CONCAT(N' (sin poder leer: ', (SELECT STRING_AGG(CAST(ARCHIVO AS NVARCHAR(MAX)), N', ') FROM #verifica WHERE EN_DISCO IS NULL), N')') ELSE N'' END);
         EXEC ops.sp_log @id_corrida, 'ARCHIVO VERIFICADO', 'OK', @escritos, @msg;
     END;
 
@@ -288,7 +288,7 @@ BEGIN
         INSERT INTO @salida EXEC master.sys.xp_cmdshell @zip_cmd;
         IF NOT EXISTS (SELECT 1 FROM @salida WHERE L LIKE N'%Everything is Ok%')
         BEGIN
-            SET @msg = CONCAT(N'7-Zip no terminó bien: ', (SELECT STRING_AGG(L, N' | ') FROM @salida WHERE L IS NOT NULL),
+            SET @msg = CONCAT(N'7-Zip no terminó bien: ', (SELECT STRING_AGG(CAST(L AS NVARCHAR(MAX)), N' | ') FROM @salida WHERE L IS NOT NULL),
                               N'. Revisa RUTA_7ZIP y que xp_cmdshell esté activado.');
             THROW 50853, @msg, 1;
         END;

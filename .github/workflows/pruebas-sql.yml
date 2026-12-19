@@ -28,6 +28,9 @@ jobs:
       - name: Datos de prueba (ficticios)
         run: python3 tests/generar_datos_prueba.py tests/datos
 
+      - name: STRING_AGG compatible con SQL Server 2017 (texto NVARCHAR explícito)
+        run: python3 tools/revisar_string_agg.py
+
       - name: Levantar SQL Server ${{ matrix.sql }}
         run: |
           SA="Ba$(openssl rand -hex 12)!9z"

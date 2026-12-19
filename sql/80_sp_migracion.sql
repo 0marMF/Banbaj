@@ -55,7 +55,7 @@ CREATE OR ALTER FUNCTION ops.fn_mig_faltan (@fuente SYSNAME, @columnas NVARCHAR(
 RETURNS NVARCHAR(400)
 AS
 BEGIN
-    RETURN (SELECT STRING_AGG(LTRIM(RTRIM(value)), N', ') FROM STRING_SPLIT(@columnas, N',')
+    RETURN (SELECT STRING_AGG(CAST(LTRIM(RTRIM(value)) AS NVARCHAR(MAX)), N', ') FROM STRING_SPLIT(@columnas, N',')
             WHERE COL_LENGTH(N'stg.MIG_' + @fuente, LTRIM(RTRIM(value))) IS NULL);
 END;
 GO
@@ -156,7 +156,7 @@ BEGIN
         /* La llave única del DAT es la columna RIESGO (CUENTA queda con la cuenta de FoxPro: en TDC la armada) */
         UPDATE #d_dat SET RIESGO = CASE WHEN ISNULL(SEGMENTO2, '') = 'TDC' THEN NULLIF(LTRIM(RTRIM(RIESGO)), '') ELSE CUENTA END;
         INSERT INTO #aviso (TEXTO)
-        SELECT CONCAT(N'DAT: columnas del archivo que no existen en dat.DAT_486 (se ignoran): ', STRING_AGG(c.name, N', '))
+        SELECT CONCAT(N'DAT: columnas del archivo que no existen en dat.DAT_486 (se ignoran): ', STRING_AGG(CAST(c.name AS NVARCHAR(MAX)), N', '))
         FROM sys.columns c WHERE c.object_id = OBJECT_ID('stg.MIG_DAT') AND c.name <> 'FILA' AND COL_LENGTH('dat.DAT_486', c.name) IS NULL
         HAVING COUNT(*) > 0;
         INSERT INTO #cuentas SELECT DISTINCT C FROM (SELECT CUENTA AS C FROM #d_dat UNION SELECT CUENTA2 FROM #d_dat) x WHERE C IS NOT NULL;
