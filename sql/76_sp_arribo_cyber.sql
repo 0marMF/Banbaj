@@ -382,7 +382,7 @@ BEGIN
         SET @sql = N'INSERT INTO #o (OBJETO, ESTATUS) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
         EXEC (@sql);
     END;
-    SELECT @detalle = STRING_AGG(CAST(CONCAT(p.NOMBRE, N': ', ISNULL(o.ESTATUS, N'no existe o el usuario de CYBER no tiene EXECUTE')) AS NVARCHAR(MAX)), N' · ') WITHIN GROUP (ORDER BY p.ORDEN),
+    SELECT @detalle = STRING_AGG(CAST(CONCAT(p.NOMBRE, N': ', COALESCE(o.ESTATUS, N'no existe o el usuario de CYBER no tiene EXECUTE')) AS NVARCHAR(MAX)), N' · ') WITHIN GROUP (ORDER BY p.ORDEN),
            @faltan  = STRING_AGG(CASE WHEN ISNULL(o.ESTATUS, N'') <> N'VALID' THEN CAST(p.OWNER + N'.' + p.NOMBRE AS NVARCHAR(MAX)) END, N', ') WITHIN GROUP (ORDER BY p.ORDEN)
     FROM #p p LEFT JOIN #o o ON o.OBJETO = p.OWNER + N'.' + p.NOMBRE;
 END;

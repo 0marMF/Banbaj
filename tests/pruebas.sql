@@ -395,7 +395,8 @@ FROM (SELECT N'ARRIBO CORREOS: bandera, remesa y JSP_CORREOS_486_BANBAJ en orden
 CREATE TABLE #cyber_objetos (OBJETO NVARCHAR(300), ESTATUS NVARCHAR(30));
 INSERT INTO #cyber_objetos VALUES (N'RCVRY.JSP_CORREOS_486_BANBAJ', N'VALID'), (N'RCVRY.JSP_TELEFONOS_DEPURA_486', N'INVALID');
 DECLARE @stf NVARCHAR(2000), @std NVARCHAR(2000), @sterr NVARCHAR(4000), @stn INT, @st_sl NVARCHAR(10) = cfg.fn_param('486', 'CYBER_SOLO_LECTURA'),
-        @st_antes INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'CYBER EJECUTA');
+        @st_antes INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'CYBER EJECUTA'),
+        @st_id BIGINT = (SELECT MAX(ID) FROM ops.BITACORA);
 EXEC ops.sp_cyber_stores_estado '486', NULL, @stf OUTPUT, @std OUTPUT;
 SET @std = CONCAT(@stf, '|', @std);
 EXEC pru.sp_igual N'STORES CYBER: dice cuál falta o está inválido',
@@ -410,6 +411,7 @@ SET @stf = N'x'; EXEC ops.sp_cyber_stores_estado '486', N'RCVRY.JSP_CORREOS_486_
 SET @sto = CONCAT(@sto, '|', ISNULL(@stf, N'listo'));
 EXEC pru.sp_igual N'STORES CYBER: sin el store de teléfonos el arribo se detiene sin ejecutar nada en CYBER; el de correos sí está listo', N'50780|1|0|listo', @sto;
 UPDATE cfg.PARAMETRO SET VALOR = @st_sl WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA';
+DELETE FROM ops.BITACORA WHERE ID > @st_id AND ID_CORRIDA = @id AND PASO = 'ARRIBO TELEFONOS';   -- el arribo automático de abajo empieza sin este error
 DROP TABLE #cyber_objetos;
 
 DECLARE @ar NVARCHAR(400), @ars NVARCHAR(2000) = N'';
