@@ -50,6 +50,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 40 | Si falla algo en CYBER, la bitácora dice qué bloque, cuántas sentencias ya quedaron y el inicio del bloque | `76_sp_arribo_cyber.sql` |
 | 41 | Compatibilidad con SQL Server 2017 (la versión del servidor): fallaban RETIRO ARCHIVOS y EXPORTAR AUTOMATICO con el error de `string_agg` | `20_sp_comunes.sql`, `52_sp_exportar.sql` |
 | 42 | Stores de Banbaj en CYBER: el diagnóstico dice cuál falta y el arribo se detiene antes de tocar CYBER si su store no está | `76_sp_arribo_cyber.sql`, `87_sp_diagnostico.sql` |
+| 43 | SQL Server 2017, segunda parte: RETIRO ARCHIVOS seguía fallando con `string_agg`. Además, los stores de teléfonos de CYBER no compilaban (ORA-00904 "SQLERRM") | `52_sp_exportar.sql`, `66_sp_dba.sql`, `76_sp_arribo_cyber.sql`, `78_sp_automatico.sql`, `80_sp_migracion.sql`, `87_sp_diagnostico.sql`; en CYBER: `cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql` y `JSP_TELEFONOS_DEPURA_486.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -686,6 +687,28 @@ EXEC ops.sp_arribar_cyber 32, 'TELEFONOS';
 Si un store sale **INVALID**, existe pero no compila: le falta una tabla, una columna o un permiso. El diagnóstico (en *Error completo*) y el mensaje del arribo traen sus errores de compilación de Oracle (`all_errors`), por ejemplo `JSP_TEL_REMESA_486_BANBAJ linea 47, col 5: PL/SQL: ORA-00942: table or view does not exist`. Eso es lo que hay que pasarle al DBA.
 
 Si vuelve a fallar, correrlo en SSMS: la pestaña *Mensajes* trae el error de Oracle (ORA-…), que en la bitácora no aparece porque SQL Server solo guarda el último mensaje.
+
+### 43. SQL Server 2017 (segunda parte) y stores de teléfonos de CYBER
+
+**RETIRO ARCHIVOS** volvió a fallar el 18/12 a las 20:27 con el mismo error de `string_agg`. La causa es otra regla de SQL Server: si el texto que se junta es VARCHAR, el separador no puede ser NVARCHAR (`N', '`). Quedaba un caso así en el exportar: la lista de archivos que no se pudieron volver a leer en disco, que es justo lo que se arma en el retiro. Se corrigieron ese caso y todos los parecidos. Además, las pruebas automáticas ahora revisan que ningún `STRING_AGG` vuelva a quedar así.
+
+Después de instalar:
+
+```sql
+EXEC ops.sp_retiro_cerrar 31;      -- solo repite lo que no quedó OK
+EXEC ops.sp_exportar_salidas 32;
+```
+
+Si el mensaje dice *"sin poder leer: …"*, el archivo sí se escribió pero no se pudo volver a contar en disco; pásame ese mensaje completo.
+
+**Stores de teléfonos en CYBER.** El diagnóstico trajo sus errores de compilación: `ORA-00904: "SQLERRM": identificador no válido`. Es un error de nuestro script: en el bloque de errores del store, `SQLERRM` se usaba dentro de un UPDATE y de un INSERT, y Oracle no lo permite. Ya se pasa primero a una variable. El DBA vuelve a correr los dos scripts (son stores nuevos de Banbaj; los de producción no se tocan):
+
+```
+@cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql
+@cyber/486/oracle/JSP_TELEFONOS_DEPURA_486.sql
+```
+
+Con eso deben quedar VALID en el diagnóstico. Después: `EXEC ops.sp_arribar_cyber 32, 'TELEFONOS';`
 
 ### Verificación de estos cambios
 
