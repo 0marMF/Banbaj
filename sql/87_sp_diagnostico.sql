@@ -604,7 +604,7 @@ BEGIN
     END CATCH;
 
     SELECT r.AREA, r.REVISION, r.RESULTADO, r.VALOR, r.QUE_HACER,
-           (SELECT STRING_AGG(e.ERROR, @crlf) FROM #e e WHERE e.ORDEN = r.ORDEN) AS ERROR_COMPLETO
+           (SELECT STRING_AGG(CAST(e.ERROR AS NVARCHAR(MAX)), @crlf) FROM #e e WHERE e.ORDEN = r.ORDEN) AS ERROR_COMPLETO
     FROM #r r ORDER BY r.ORDEN;
     SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') AS RESUMEN FROM #r;
 
@@ -618,14 +618,14 @@ BEGIN
                        CASE WHEN e.ERRORES IS NOT NULL THEN CONCAT(@nl, N'  Error completo: ', e.ERRORES) END) AS NVARCHAR(MAX)) AS TEXTO
     INTO #copiar
     FROM #r r
-    OUTER APPLY (SELECT STRING_AGG(x.ERROR, @sep_err) AS ERRORES FROM #e x WHERE x.ORDEN = r.ORDEN) e
+    OUTER APPLY (SELECT STRING_AGG(CAST(x.ERROR AS NVARCHAR(MAX)), @sep_err) AS ERRORES FROM #e x WHERE x.ORDEN = r.ORDEN) e
     WHERE r.RESULTADO IN ('AVISO', 'FALLA');
     SET @copiar = CONCAT(N'=== Banbaj · diagnóstico ', CONVERT(NVARCHAR(19), SYSDATETIME(), 120), N' ===', @nl,
                          N'Servidor: ', @@SERVERNAME, N' · Base: ', DB_NAME(), N' · Usuario: ', SUSER_SNAME(), N' · Cliente: ', @cliente,
                          N' · @escribir = ', @escribir, N' · @cyber = ', @cyber, @nl,
                          N'Versión: ', REPLACE(REPLACE(@@VERSION, NCHAR(10), N' '), NCHAR(13), N''), @nl,
                          (SELECT CONCAT(SUM(IIF(RESULTADO = 'OK', 1, 0)), N' OK · ', SUM(IIF(RESULTADO = 'AVISO', 1, 0)), N' avisos · ', SUM(IIF(RESULTADO = 'FALLA', 1, 0)), N' fallas') FROM #r), @nl,
-                         ISNULL((SELECT STRING_AGG(t.TEXTO, @nl) WITHIN GROUP (ORDER BY t.ORDEN) FROM #copiar t), CONCAT(@nl, N'Sin avisos ni fallas.')));
+                         ISNULL((SELECT STRING_AGG(CAST(t.TEXTO AS NVARCHAR(MAX)), @nl) WITHIN GROUP (ORDER BY t.ORDEN) FROM #copiar t), CONCAT(@nl, N'Sin avisos ni fallas.')));
     SELECT @copiar AS PARA_COPIAR;
     /* Pestaña Mensajes: un PRINT por renglón (algunos clientes, como sqlcmd por ODBC, cortan cada
        mensaje cerca de 1 KB); un renglón muy largo se manda en partes de 300 caracteres */

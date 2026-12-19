@@ -34,6 +34,7 @@ CREATE OR REPLACE PROCEDURE "RCVRY"."JSP_TEL_REMESA_486_BANBAJ" AS
     c_cliente  CONSTANT VARCHAR2(5)  := '486';
     v_paso     NUMBER := 2;
     v_remesa   NUMBER;
+    v_error    VARCHAR2(200);   -- SQLERRM no se puede usar dentro de un UPDATE/INSERT (ORA-00904): se pasa a variable
 
     PROCEDURE etapa (p_texto VARCHAR2, p_status NUMBER DEFAULT NULL) IS
     BEGIN
@@ -147,9 +148,10 @@ BEGIN
 
 EXCEPTION
     WHEN OTHERS THEN
+        v_error := SUBSTR('ERROR: ' || SQLERRM, 1, 200);
         ROLLBACK;
-        UPDATE RPT_LOG_CYBER_REG SET STATUS = 0, ETAPA = SUBSTR('ERROR: ' || SQLERRM, 1, 200) WHERE ID_PROC = c_proc;
-        INSERT INTO RPT_LOG_CYBER VALUES (c_proc, 99, SYSDATE, 'PRODUCCION', SUBSTR('ERROR: ' || SQLERRM, 1, 200));
+        UPDATE RPT_LOG_CYBER_REG SET STATUS = 0, ETAPA = v_error WHERE ID_PROC = c_proc;
+        INSERT INTO RPT_LOG_CYBER VALUES (c_proc, 99, SYSDATE, 'PRODUCCION', v_error);
         COMMIT;
         RAISE;
 END JSP_TEL_REMESA_486_BANBAJ;

@@ -535,7 +535,7 @@ BEGIN
             DECLARE @tel NVARCHAR(400) = ISNULL(cfg.fn_param((SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida), 'ARCHIVOS_DESPUES_DEPURACION_TEL'), N'SCBTEL');
             /* Sin teléfonos nuevos no hay SCBTEL que escribir ni que subir */
             IF @modo = N'DIFERENCIA' AND ISNULL(@nuevos, 0) = 0
-                SET @tel = NULLIF((SELECT STRING_AGG(LTRIM(RTRIM(value)), N',') FROM STRING_SPLIT(@tel, N',') WHERE UPPER(LTRIM(RTRIM(value))) <> N'SCBTEL'), N'');
+                SET @tel = NULLIF((SELECT STRING_AGG(CAST(LTRIM(RTRIM(value)) AS NVARCHAR(MAX)), N',') FROM STRING_SPLIT(@tel, N',') WHERE UPPER(LTRIM(RTRIM(value))) <> N'SCBTEL'), N'');
             IF @tel IS NOT NULL
                 EXEC ops.sp_exportar_auto @id_corrida, @solo = @tel;
         END;

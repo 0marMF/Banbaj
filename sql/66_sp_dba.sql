@@ -175,7 +175,7 @@ BEGIN
         SELECT N'Espacio', CONCAT(N'Libre en la unidad de salidas (', @salida, N')'),
                CASE WHEN ops.fn_espacio_libre_gb(@salida) < @min_gb THEN 'FALLA' ELSE 'OK' END, CONCAT(ops.fn_espacio_libre_gb(@salida), N' GB libres'), NULL;
     INSERT INTO #r (AREA, REVISION, RESULTADO, VALOR, ACCION)
-    SELECT N'Espacio', CONCAT(N'Libre en ', v.volume_mount_point, N' (', STRING_AGG(f.name, N', '), N')'),
+    SELECT N'Espacio', CONCAT(N'Libre en ', v.volume_mount_point, N' (', STRING_AGG(CAST(f.name AS NVARCHAR(MAX)), N', '), N')'),
            CASE WHEN MIN(v.available_bytes) / 1073741824.0 < @min_gb / 2 THEN 'AVISO' ELSE 'OK' END,
            CONCAT(CAST(MIN(v.available_bytes) / 1073741824.0 AS DECIMAL(18,1)), N' GB libres de ', CAST(MIN(v.total_bytes) / 1073741824.0 AS DECIMAL(18,1))),
            CASE WHEN MIN(v.available_bytes) / 1073741824.0 < @min_gb / 2 THEN N'La base crece en esta unidad: si se llena, Banbaj se detiene.' END
@@ -350,7 +350,7 @@ BEGIN
         SET @resultado = N'TODO CORRE';
         RETURN;
     END;
-    SET @resultado = LEFT((SELECT STRING_AGG(PROBLEMA, N' · ') FROM #p), 1000);
+    SET @resultado = LEFT((SELECT STRING_AGG(CAST(PROBLEMA AS NVARCHAR(MAX)), N' · ') FROM #p), 1000);
     IF @c = 0 RETURN;
     DECLARE v CURSOR LOCAL FAST_FORWARD FOR SELECT PROBLEMA, CADA FROM #p;
     OPEN v; FETCH NEXT FROM v INTO @p, @k;
