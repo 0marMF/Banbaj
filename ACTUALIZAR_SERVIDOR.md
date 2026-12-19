@@ -48,6 +48,8 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 38 | El diagnóstico muestra los errores de CYBER con su mensaje completo y qué hacer | `87_sp_diagnostico.sql` |
 | 39 | Plano `SCBPAG_FALTANTES.TXT` con los pagos que no subieron a CYBER | `72_sp_seguimiento.sql`, `78_sp_automatico.sql` y la semilla (salida `SCBPAG_FALTANTES`) |
 | 40 | Si falla algo en CYBER, la bitácora dice qué bloque, cuántas sentencias ya quedaron y el inicio del bloque | `76_sp_arribo_cyber.sql` |
+| 41 | Compatibilidad con SQL Server 2017 (la versión del servidor): fallaban RETIRO ARCHIVOS y EXPORTAR AUTOMATICO con el error de `string_agg` | `20_sp_comunes.sql`, `52_sp_exportar.sql` |
+| 42 | Stores de Banbaj en CYBER: el diagnóstico dice cuál falta y el arribo se detiene antes de tocar CYBER si su store no está | `76_sp_arribo_cyber.sql`, `87_sp_diagnostico.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -653,6 +655,35 @@ Los scripts a CYBER (remesa de teléfonos y correos, saldos, retiro…) se manda
 El diagnóstico lo muestra en la sección CYBER (punto 38).
 
 En la depuración de teléfonos (modo `ACTUAL`) primero se vacía la tabla de trabajo `RCVRY.JSP_TAB_TEL_REMESA_486`, después se llena con la remesa y se revisa que cuadre con nuestro archivo; solo entonces se ejecuta el store que inactiva y activa teléfonos. Si falla al llenarla, la tabla de trabajo queda vacía o a medias, pero **el store no corre y no se toca ningún teléfono de CYBER**; la bandera 416 se apaga. Para repetir desde cero (vuelve a vaciarla y a llenarla): `EXEC ops.sp_arribar_cyber <corrida>, 'TELEFONOS';`.
+
+### 41. SQL Server 2017
+
+El diagnóstico del 18/12 dice que la base corre en **Microsoft SQL Server 2017 (RTM) 14.0.1000** (la versión del motor; la del Management no importa). En esa versión, `STRING_AGG` falla cuando el separador es una variable VARCHAR y el texto es NVARCHAR, y por eso fallaban **RETIRO ARCHIVOS** y **EXPORTAR AUTOMATICO** con *"Argument data type nvarchar is invalid for argument 2 of string_agg function"*. Ya quedó corregido, y desde ahora las pruebas automáticas corren en SQL Server 2017 y 2022.
+
+Después de instalar, repetir lo que falló el 17/12:
+
+```sql
+EXEC ops.sp_exportar_salidas 32;                 -- archivos de la corrida 32 (o la que falló)
+EXEC ops.sp_retiro_cerrar 31;                    -- retiro de la corrida 31: solo repite lo que no quedó OK
+```
+
+Si es posible, conviene instalar en esa instancia la última actualización acumulativa (CU) de SQL Server 2017: la RTM tiene errores corregidos después. No es obligatorio para Banbaj.
+
+### 42. Stores de Banbaj en CYBER
+
+El diagnóstico tenía solo **1 de 3** stores de Banbaj instalados y válidos en CYBER. Ahora el renglón *Stores de Banbaj en CYBER (existe, VALID y con EXECUTE)* dice cuál está bien y cuál no, por ejemplo:
+
+`JSP_CORREOS_486_BANBAJ: VALID · JSP_TEL_REMESA_486_BANBAJ: no existe o el usuario de CYBER no tiene EXECUTE · JSP_TELEFONOS_DEPURA_486: VALID`
+
+Además, el arribo revisa su store **antes de tocar CYBER**: teléfonos (`CYBER_PROC_TELEFONOS` en modo ACTUAL o `CYBER_PROC_TEL_DEPURA` en DIFERENCIA) y correos (`CYBER_PROC_CORREOS`). Si no está listo, se detiene con *"No se tocó CYBER: el store … no está listo"*: no vacía la tabla de trabajo ni prende la bandera.
+
+Lo más probable es que el error del 17/12 en ARRIBO TELEFONOS ("Could not execute statement on remote server 'CYBER'") sea justo ese store faltante. El DBA instala el que diga el diagnóstico desde `cyber/486/oracle/` (stores nuevos; los de producción no se tocan) y da EXECUTE al usuario del servidor vinculado. Después:
+
+```sql
+EXEC ops.sp_arribar_cyber 32, 'TELEFONOS';
+```
+
+Si vuelve a fallar, correrlo en SSMS: la pestaña *Mensajes* trae el error de Oracle (ORA-…), que en la bitácora no aparece porque SQL Server solo guarda el último mensaje.
 
 ### Verificación de estos cambios
 

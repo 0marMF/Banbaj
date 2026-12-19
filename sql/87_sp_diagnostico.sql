@@ -167,8 +167,6 @@ BEGIN
         INSERT INTO @c (REVISION, Q, MINIMO, QUE) VALUES
             (CONCAT(N'Conexión a ', @srv, N' (Oracle)'), N'select 1 from dual', 1, N'Revisar origen, credencial y que el servidor llegue al puerto de Oracle.'),
             (N'Cuentas activas del 486 en DELQMST', CONCAT(N'select count(*) from RCVRY.delqmst where dmacctg = ''1'' and dmcompany = ''', @cliente, N''' and dmstatus is null'), 1, N'Sin cuentas activas: revisar permisos SELECT en DELQMST.'),
-            (N'Stores de Banbaj instalados y válidos (de 3)', N'select count(*) from all_objects where owner = ''RCVRY'' and object_type = ''PROCEDURE'' and status = ''VALID'' and object_name in (''JSP_CORREOS_486_BANBAJ'', ''JSP_TEL_REMESA_486_BANBAJ'', ''JSP_TELEFONOS_DEPURA_486'')', 3,
-             N'El DBA instala cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql, JSP_TEL_REMESA_486_BANBAJ.sql y JSP_TELEFONOS_DEPURA_486.sql (stores nuevos; los de producción no se tocan) y da EXECUTE.'),
             (N'Ladas válidas en PHNVAL', CONCAT(N'select count(*) from ', ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_TABLA_LADAS'), N''), N'RCVRY.PHNVAL')), 1, N'Revisar CYBER_TABLA_LADAS y el permiso SELECT.');
         DECLARE @rev NVARCHAR(200), @q NVARCHAR(2000), @min BIGINT, @que NVARCHAR(400);
         DECLARE cc CURSOR LOCAL FAST_FORWARD FOR SELECT REVISION, Q, MINIMO, QUE FROM @c ORDER BY ORDEN;
@@ -191,6 +189,18 @@ BEGIN
             FETCH NEXT FROM cc INTO @rev, @q, @min, @que;
         END;
         CLOSE cc; DEALLOCATE cc;
+        /* Stores de Banbaj en CYBER, uno por uno (los de CYBER_PROC_*) */
+        BEGIN TRY
+            DECLARE @st_faltan NVARCHAR(2000), @st_det NVARCHAR(2000);
+            EXEC ops.sp_cyber_stores_estado @cliente, NULL, @st_faltan OUTPUT, @st_det OUTPUT;
+            INSERT INTO #r VALUES (N'Conexiones', N'Stores de Banbaj en CYBER (existe, VALID y con EXECUTE)', IIF(@st_faltan IS NULL, 'OK', 'FALLA'), LEFT(@st_det, 400),
+                                   IIF(@st_faltan IS NULL, NULL, CONCAT(N'Faltan o no sirven: ', @st_faltan, N'. El DBA los instala desde cyber/486/oracle/ (stores nuevos; los de producción no se tocan) ',
+                                                                        N'y da EXECUTE al usuario del servidor vinculado. Sin el de teléfonos, el arribo de teléfonos se detiene antes de tocar CYBER.')));
+        END TRY
+        BEGIN CATCH
+            INSERT INTO #r VALUES (N'Conexiones', N'Stores de Banbaj en CYBER (existe, VALID y con EXECUTE)', 'FALLA', NULL,
+                                   LEFT(CONCAT(ops.fn_diagnostico_ayuda(ERROR_MESSAGE()), N' · Error: ', ERROR_MESSAGE()), 2000));
+        END CATCH;
     END;
     /* SQL Server de CYBER: quejas (TELBAJ_LINKED_SERVER) y plan de numeración (PNM_LINKED_SERVER) */
     DECLARE @tsrv SYSNAME = NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'TELBAJ_LINKED_SERVER'))), N''),

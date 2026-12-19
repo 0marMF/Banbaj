@@ -230,7 +230,7 @@ BEGIN
     CREATE TABLE #archivo_lineas (NUM INT NOT NULL, LINEA NVARCHAR(4000) NOT NULL);
     CREATE TABLE #verifica (ARCHIVO VARCHAR(50), RUTA NVARCHAR(400), GENERADAS INT, EN_DISCO INT NULL);
     DECLARE @en_disco INT;
-    DECLARE @o INT, @tipo VARCHAR(10), @arch VARCHAR(50), @ruta NVARCHAR(400), @cs VARCHAR(30), @eol VARCHAR(4), @enc BIT, @sep VARCHAR(5), @n INT, @escritos INT = 0;
+    DECLARE @o INT, @tipo VARCHAR(10), @arch VARCHAR(50), @ruta NVARCHAR(400), @cs VARCHAR(30), @eol VARCHAR(4), @enc BIT, @sep NVARCHAR(5), @n INT, @escritos INT = 0;  -- @sep NVARCHAR: en SQL Server 2017 STRING_AGG falla si el separador es VARCHAR y el texto NVARCHAR
     DECLARE p CURSOR LOCAL FAST_FORWARD FOR SELECT ORDEN, TIPO, ARCHIVO, RUTA, CHARSET, EOL, ENCABEZADO, SEP, LINEAS FROM #plan ORDER BY ORDEN;
     OPEN p; FETCH NEXT FROM p INTO @o, @tipo, @arch, @ruta, @cs, @eol, @enc, @sep, @n;
     WHILE @@FETCH_STATUS = 0
@@ -238,6 +238,7 @@ BEGIN
         TRUNCATE TABLE #archivo_lineas;
         IF @tipo = 'ARCHIVO'
         BEGIN
+            SET @sep = ISNULL(@sep, N'');   -- SQL Server 2017: el separador de STRING_AGG solo puede ser literal o variable
             IF @enc = 1
                 INSERT INTO #archivo_lineas (NUM, LINEA)
                 SELECT -1, STRING_AGG(CAST(CAMPO AS NVARCHAR(MAX)), @sep) WITHIN GROUP (ORDER BY ORDEN)

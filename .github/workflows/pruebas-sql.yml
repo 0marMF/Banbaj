@@ -15,21 +15,32 @@ permissions:
 jobs:
   pruebas:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2017 = la versión del servidor del banco (STCSVASIGNAC044, 14.0.1000); 2022 para no atarse a ella
+        sql: ["2017", "2022"]
+    name: pruebas (SQL Server ${{ matrix.sql }})
     steps:
       - uses: actions/checkout@v4
 
       - name: Datos de prueba (ficticios)
         run: python3 tests/generar_datos_prueba.py tests/datos
 
-      - name: Levantar SQL Server 2022
+      - name: Levantar SQL Server ${{ matrix.sql }}
         run: |
           SA="Ba$(openssl rand -hex 12)!9z"
           echo "::add-mask::$SA"
           echo "SA=$SA" >> "$GITHUB_ENV"
           chmod -R a+rX tests/datos
           docker run -d --name sql -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$SA" \
-            -v "$GITHUB_WORKSPACE/tests/datos:/datos:ro" mcr.microsoft.com/mssql/server:2022-latest
+            -v "$GITHUB_WORKSPACE/tests/datos:/datos:ro" mcr.microsoft.com/mssql/server:${{ matrix.sql }}-latest
+          if [ "${{ matrix.sql }}" = "2017" ]; then
+            # La imagen 2017 trae sqlcmd 17 en /opt/mssql-tools (sin -C): se pone un envoltorio en la ruta de la 18
+            sleep 5
+            docker exec -u 0 sql bash -c 'mkdir -p /opt/mssql-tools18/bin && printf "%s\n" "#!/bin/bash" "a=(); for x in \"\$@\"; do [ \"\$x\" = \"-C\" ] || a+=(\"\$x\"); done; exec /opt/mssql-tools/bin/sqlcmd \"\${a[@]}\"" > /opt/mssql-tools18/bin/sqlcmd && chmod +x /opt/mssql-tools18/bin/sqlcmd && cat /opt/mssql-tools18/bin/sqlcmd'
+          fi
           for i in $(seq 1 60); do
             docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -Q "SELECT 1" > /dev/null 2>&1 && break
             sleep 2
@@ -178,7 +189,8 @@ jobs:
           else echo "FALLA  CAMBIO DE LLAVE: esperado=[$esperado] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
 
       - name: Prueba de accesos remotos (sql/instalacion/04, con usuarios SQL)
-        if: always()
+        # En SQL Server 2017 para Linux no existe ADMINISTER BULK OPERATIONS (el servidor del banco es Windows)
+        if: always() && matrix.sql != '2017'
         run: |
           set -o pipefail
           echo "== sql/instalacion/04_accesos_remotos.sql" | tee -a resultado.txt
@@ -263,6 +275,7 @@ jobs:
           {
             echo "commit: $GITHUB_SHA"
             echo "fecha: $(date -u +%FT%TZ)"
+            echo "SQL Server: ${{ matrix.sql }}"
             echo "estado del job: ${{ job.status }}"
             echo
           } > encabezado.txt
@@ -275,4 +288,4 @@ jobs:
           git config user.email "ci-banbaj@users.noreply.github.com"
           git add resultado.txt
           git commit -q -m "Resultado de pruebas para $GITHUB_SHA"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:ci-resultados
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:ci-resultados${{ matrix.sql == '2017' && '-2017' || '' }}
