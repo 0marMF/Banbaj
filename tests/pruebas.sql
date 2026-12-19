@@ -390,6 +390,27 @@ FROM (SELECT N'ARRIBO CORREOS: bandera, remesa y JSP_CORREOS_486_BANBAJ en orden
              CONCAT((SELECT STRING_AGG(SCRIPT, ',') WITHIN GROUP (ORDER BY O) FROM (SELECT DISTINCT SCRIPT, CASE SCRIPT WHEN 'MAIL_ACTIVA_BANDERA' THEN 1 WHEN 'MAIL_BORRA' THEN 2 WHEN 'MAIL_REMESA' THEN 3 WHEN 'MAIL_ACTUALIZA' THEN 4 ELSE 5 END AS O FROM @pl WHERE SCRIPT <> 'MAIL_INSERTA_NUEVOS') z), '|',
                     (SELECT COUNT(*) FROM @pl WHERE SCRIPT = 'MAIL_ACTUALIZA' AND PLSQL = N'BEGIN RCVRY.JSP_CORREOS_486_BANBAJ; COMMIT; END;')) AS o) x;
 
+/* Stores de Banbaj en CYBER (18/12: en el servidor solo estaba 1 de 3): el diagnóstico dice cuál falta y el arribo
+   se detiene antes de tocar CYBER (no vacía la tabla de trabajo ni prende la bandera) */
+CREATE TABLE #cyber_objetos (OBJETO NVARCHAR(300), ESTATUS NVARCHAR(30));
+INSERT INTO #cyber_objetos VALUES (N'RCVRY.JSP_CORREOS_486_BANBAJ', N'VALID'), (N'RCVRY.JSP_TELEFONOS_DEPURA_486', N'INVALID');
+DECLARE @stf NVARCHAR(2000), @std NVARCHAR(2000), @sterr NVARCHAR(4000), @stn INT, @st_sl NVARCHAR(10) = cfg.fn_param('486', 'CYBER_SOLO_LECTURA'),
+        @st_antes INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'CYBER EJECUTA');
+EXEC ops.sp_cyber_stores_estado '486', NULL, @stf OUTPUT, @std OUTPUT;
+EXEC pru.sp_igual N'STORES CYBER: dice cuál falta o está inválido',
+     N'RCVRY.JSP_TEL_REMESA_486_BANBAJ, RCVRY.JSP_TELEFONOS_DEPURA_486|JSP_CORREOS_486_BANBAJ: VALID · JSP_TEL_REMESA_486_BANBAJ: no existe o el usuario de CYBER no tiene EXECUTE · JSP_TELEFONOS_DEPURA_486: INVALID',
+     CONCAT(@stf, '|', @std));
+UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA';
+BEGIN TRY EXEC ops.sp_arribar_cyber @id, 'TELEFONOS'; END TRY BEGIN CATCH SELECT @stn = ERROR_NUMBER(), @sterr = ERROR_MESSAGE(); END CATCH;
+DECLARE @sto NVARCHAR(4000) = CONCAT(@stn, '|', IIF(@sterr LIKE N'No se tocó CYBER: el store RCVRY.JSP_TEL_REMESA_486_BANBAJ no está listo%', 1, 0), '|',
+                (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'CYBER EJECUTA') - @st_antes);
+/* Solo el de correos: listo */
+SET @stf = N'x'; EXEC ops.sp_cyber_stores_estado '486', N'RCVRY.JSP_CORREOS_486_BANBAJ', @stf OUTPUT, @std OUTPUT;
+SET @sto = CONCAT(@sto, '|', ISNULL(@stf, N'listo'));
+EXEC pru.sp_igual N'STORES CYBER: sin el store de teléfonos el arribo se detiene sin ejecutar nada en CYBER; el de correos sí está listo', N'50780|1|0|listo', @sto;
+UPDATE cfg.PARAMETRO SET VALOR = @st_sl WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA';
+DROP TABLE #cyber_objetos;
+
 DECLARE @ar NVARCHAR(400), @ars NVARCHAR(2000) = N'';
 /* Foto de pendientes con CYBER vacío: todas las cuentas del SCBSDOS y todos los teléfonos del SCBTEL faltan */
 TRUNCATE TABLE stg.CYBER_DELQMST_ACT; TRUNCATE TABLE stg.CYBER_PHONE_G1; TRUNCATE TABLE stg.CYBER_HOSTUP;

@@ -348,6 +348,46 @@ END;
 GO
 
 /* Arribo a CYBER de correos o teléfonos de una asignación (lo llama ops.sp_arribo_automatico o se corre a mano) */
+/* Estado en CYBER de los stores de Banbaj (los de CYBER_PROC_*): cada uno debe existir, estar VALID y verse con el usuario
+   del servidor vinculado (all_objects solo muestra lo que ese usuario puede ejecutar).
+   @procs = lista de nombres (OWNER.NOMBRE) separada por comas; NULL = los tres.
+   @detalle = "JSP_X: VALID · JSP_Y: no existe o sin EXECUTE"; @faltan = solo los que no sirven (NULL = todos bien).
+   Prueba: si existe #cyber_objetos (OBJETO, ESTATUS) se usa en lugar de consultar CYBER. */
+CREATE OR ALTER PROCEDURE ops.sp_cyber_stores_estado
+    @cliente VARCHAR(10),
+    @procs   NVARCHAR(1000) = NULL,
+    @faltan  NVARCHAR(2000) = NULL OUTPUT,
+    @detalle NVARCHAR(2000) = NULL OUTPUT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @srv SYSNAME = ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), N''), N'CYBER'), @in NVARCHAR(MAX), @q NVARCHAR(MAX), @sql NVARCHAR(MAX);
+    SET @procs = ISNULL(@procs, CONCAT(ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_PROC_CORREOS'), N''), N'RCVRY.JSP_CORREOS_486_BANBAJ'), N',',
+                                       ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_PROC_TELEFONOS'), N''), N'RCVRY.JSP_TEL_REMESA_486_BANBAJ'), N',',
+                                       ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_PROC_TEL_DEPURA'), N''), N'RCVRY.JSP_TELEFONOS_DEPURA_486')));
+    CREATE TABLE #p (ORDEN INT IDENTITY(1,1), OWNER NVARCHAR(128), NOMBRE NVARCHAR(128));
+    INSERT INTO #p (OWNER, NOMBRE)
+    SELECT UPPER(IIF(CHARINDEX(N'.', v) > 0, LEFT(v, CHARINDEX(N'.', v) - 1), N'RCVRY')),
+           UPPER(IIF(CHARINDEX(N'.', v) > 0, SUBSTRING(v, CHARINDEX(N'.', v) + 1, 128), v))
+    FROM (SELECT LTRIM(RTRIM(value)) AS v FROM STRING_SPLIT(@procs, N',')) x WHERE v <> N'';
+    IF EXISTS (SELECT 1 FROM #p WHERE OWNER + NOMBRE LIKE N'%[^A-Za-z0-9_$#]%' OR OWNER = N'' OR NOMBRE = N'')
+        THROW 50779, 'Nombre de store de CYBER inválido (solo letras, números y _).', 1;
+    CREATE TABLE #o (OBJETO NVARCHAR(300), ESTATUS NVARCHAR(30));
+    IF OBJECT_ID('tempdb..#cyber_objetos') IS NOT NULL
+        INSERT INTO #o SELECT UPPER(OBJETO), UPPER(ESTATUS) FROM #cyber_objetos;
+    ELSE
+    BEGIN
+        SET @in = (SELECT STRING_AGG(CAST(N'(owner = ''' + OWNER + N''' and object_name = ''' + NOMBRE + N''')' AS NVARCHAR(MAX)), N' or ') FROM #p);
+        SET @q = N'select owner || ''.'' || object_name, status from all_objects where object_type = ''PROCEDURE'' and (' + @in + N')';
+        SET @sql = N'INSERT INTO #o (OBJETO, ESTATUS) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+        EXEC (@sql);
+    END;
+    SELECT @detalle = STRING_AGG(CAST(CONCAT(p.NOMBRE, N': ', ISNULL(o.ESTATUS, N'no existe o el usuario de CYBER no tiene EXECUTE')) AS NVARCHAR(MAX)), N' · ') WITHIN GROUP (ORDER BY p.ORDEN),
+           @faltan  = STRING_AGG(CASE WHEN ISNULL(o.ESTATUS, N'') <> N'VALID' THEN CAST(p.OWNER + N'.' + p.NOMBRE AS NVARCHAR(MAX)) END, N', ') WITHIN GROUP (ORDER BY p.ORDEN)
+    FROM #p p LEFT JOIN #o o ON o.OBJETO = p.OWNER + N'.' + p.NOMBRE;
+END;
+GO
+
 CREATE OR ALTER PROCEDURE ops.sp_arribar_cyber
     @id_corrida   INT,
     @que          VARCHAR(10),            -- CORREOS / TELEFONOS
@@ -364,6 +404,26 @@ BEGIN
     IF @@TRANCOUNT > 0 AND @solo_mostrar = 0 THROW 50765, 'El arribo a CYBER no puede correr dentro de una transacción.', 1;
 
     BEGIN TRY
+        /* Antes de tocar CYBER: el store que se va a ejecutar debe existir y estar VALID. Si falta, no se vacía ninguna tabla de trabajo. */
+        SET @cli = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
+        IF @solo_mostrar = 0 AND ISNULL(cfg.fn_param(@cli, 'CYBER_SOLO_LECTURA'), '0') <> '1'
+           AND (OBJECT_ID('tempdb..#cyber_objetos') IS NOT NULL
+                OR EXISTS (SELECT 1 FROM sys.servers WHERE name = ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_LINKED_SERVER'), N''), N'CYBER')))
+        BEGIN
+            DECLARE @st NVARCHAR(400), @st_faltan NVARCHAR(2000), @st_det NVARCHAR(2000), @md NVARCHAR(20);
+            SET @md = UPPER(ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cli, 'TEL_DEPURACION'))), N''), N'ACTUAL'));
+            SET @st = CASE WHEN @que = 'CORREOS' THEN ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_CORREOS'), N''), N'RCVRY.JSP_CORREOS_486_BANBAJ')
+                           WHEN @md = N'ACTUAL' THEN ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_TELEFONOS'), N''), N'RCVRY.JSP_TEL_REMESA_486_BANBAJ')
+                           ELSE ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_TEL_DEPURA'), N''), N'RCVRY.JSP_TELEFONOS_DEPURA_486') END;
+            EXEC ops.sp_cyber_stores_estado @cli, @st, @st_faltan OUTPUT, @st_det OUTPUT;
+            IF @st_faltan IS NOT NULL
+            BEGIN
+                SET @msg = CONCAT(N'No se tocó CYBER: el store ', @st_faltan, N' no está listo (', @st_det, N'). ',
+                                  N'El DBA lo instala desde cyber/486/oracle/ (store nuevo; los de producción no se tocan) y da EXECUTE al usuario del servidor vinculado. ',
+                                  N'Después: EXEC ops.sp_arribar_cyber ', @id_corrida, N', ''', @que, N''';');
+                THROW 50780, @msg, 1;
+            END;
+        END;
         IF @que = 'CORREOS'
         BEGIN
             /* Sin remesa, JSP_CORREOS_486_BANBAJ inactivaría todos los correos del 486 */
