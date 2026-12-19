@@ -397,9 +397,10 @@ INSERT INTO #cyber_objetos VALUES (N'RCVRY.JSP_CORREOS_486_BANBAJ', N'VALID'), (
 DECLARE @stf NVARCHAR(2000), @std NVARCHAR(2000), @sterr NVARCHAR(4000), @stn INT, @st_sl NVARCHAR(10) = cfg.fn_param('486', 'CYBER_SOLO_LECTURA'),
         @st_antes INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'CYBER EJECUTA');
 EXEC ops.sp_cyber_stores_estado '486', NULL, @stf OUTPUT, @std OUTPUT;
+SET @std = CONCAT(@stf, '|', @std);
 EXEC pru.sp_igual N'STORES CYBER: dice cuál falta o está inválido',
      N'RCVRY.JSP_TEL_REMESA_486_BANBAJ, RCVRY.JSP_TELEFONOS_DEPURA_486|JSP_CORREOS_486_BANBAJ: VALID · JSP_TEL_REMESA_486_BANBAJ: no existe o el usuario de CYBER no tiene EXECUTE · JSP_TELEFONOS_DEPURA_486: INVALID',
-     CONCAT(@stf, '|', @std));
+     @std;
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA';
 BEGIN TRY EXEC ops.sp_arribar_cyber @id, 'TELEFONOS'; END TRY BEGIN CATCH SELECT @stn = ERROR_NUMBER(), @sterr = ERROR_MESSAGE(); END CATCH;
 DECLARE @sto NVARCHAR(4000) = CONCAT(@stn, '|', IIF(@sterr LIKE N'No se tocó CYBER: el store RCVRY.JSP_TEL_REMESA_486_BANBAJ no está listo%', 1, 0), '|',
