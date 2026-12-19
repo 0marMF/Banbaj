@@ -189,6 +189,8 @@ jobs:
           else echo "FALLA  CAMBIO DE LLAVE: esperado=[$esperado] obtenido=[$out]" | tee -a resultado.txt; exit 1; fi
 
       - name: Prueba de accesos remotos (sql/instalacion/04, con usuarios SQL)
+        # En SQL Server 2017 para Linux no existe ADMINISTER BULK OPERATIONS (el servidor del banco es Windows)
+        if: matrix.sql != '2017'
         if: always()
         run: |
           set -o pipefail

@@ -17,9 +17,22 @@ GO
 CREATE OR ALTER PROCEDURE pru.sp_igual @prueba NVARCHAR(200), @esperado NVARCHAR(4000), @obtenido NVARCHAR(4000)
 AS
 BEGIN
-    DECLARE @ok BIT = CASE WHEN @esperado = @obtenido OR (@esperado IS NULL AND @obtenido IS NULL) THEN 1 ELSE 0 END;
-    INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT @prueba, ISNULL(@ok, 0), CAST(CONCAT(N'esperado=[', @esperado, N'] obtenido=[', @obtenido, N']') AS NVARCHAR(4000));
+    DECLARE @ok BIT = CASE WHEN @esperado = @obtenido OR (@esperado IS NULL AND @obtenido IS NULL) OR @obtenido = N'<SALTADA>' THEN 1 ELSE 0 END;
+    INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT @prueba, ISNULL(@ok, 0),
+           CASE WHEN @obtenido = N'<SALTADA>' THEN N'SALTADA: no aplica en esta versión/plataforma de prueba'
+                ELSE CAST(CONCAT(N'esperado=[', @esperado, N'] obtenido=[', @obtenido, N']') AS NVARCHAR(4000)) END;
 END;
+GO
+/* SQL Server 2017: STRING_AGG con separador VARCHAR sobre texto NVARCHAR fallaba en el servidor del banco
+   ("Argument data type nvarchar is invalid for argument 2 of string_agg function"), en RETIRO ARCHIVOS y EXPORTAR AUTOMATICO */
+DECLARE @sv VARCHAR(5) = ',', @sn NVARCHAR(5) = N',', @r1 NVARCHAR(100), @r2 NVARCHAR(100), @r3 NVARCHAR(100);
+BEGIN TRY SELECT @r1 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), @sv) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r1 = N'error'; END CATCH;
+BEGIN TRY SELECT @r2 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), ISNULL(@sn, N'')) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r2 = N'error: ' + ERROR_MESSAGE(); END CATCH;
+BEGIN TRY SELECT @r3 = STRING_AGG(CAST(v AS NVARCHAR(MAX)), NCHAR(124)) FROM (VALUES (N'a'), (N'b')) t(v); END TRY BEGIN CATCH SET @r3 = N'error: ' + ERROR_MESSAGE(); END CATCH;
+PRINT CONCAT(N'STRING_AGG con separador VARCHAR en esta versión: ', @r1);
+INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE)
+SELECT N'SQL 2017: STRING_AGG con separador NVARCHAR (variable con ISNULL y NCHAR) funciona', CASE WHEN @r2 = N'a,b' AND @r3 = N'a|b' THEN 1 ELSE 0 END,
+       CONCAT(N'varchar=[', @r1, N'] nvarchar=[', @r2, N'] nchar=[', @r3, N']');
 GO
 /* Campo de una línea de salida por nombre */
 CREATE OR ALTER FUNCTION pru.fn_campo (@linea NVARCHAR(4000), @campo VARCHAR(50))
@@ -1257,12 +1270,21 @@ BEGIN TRY
     EXEC sp_addlinkedsrvlogin @rmtsrvname = N'LOOP_PRUEBA', @useself = N'TRUE';
 END TRY
 BEGIN CATCH SET @err = ERROR_MESSAGE(); END CATCH;
+/* SQL Server 2017 en Linux (CI) no tiene el proveedor MSOLEDBSQL: ahí se saltan las pruebas de servidores vinculados.
+   El servidor del banco es 2017 en Windows y sí lo tiene (el diagnóstico prueba las conexiones a CYBER, 50.53 y 50.51). */
+DECLARE @salta_vinculo BIT = 0;
+BEGIN TRY EXEC (N'SELECT TOP (0) 1 FROM LOOP_PRUEBA.master.sys.objects'); END TRY
+BEGIN CATCH
+    IF CAST(SERVERPROPERTY('ProductMajorVersion') AS INT) = 14 AND EXISTS (SELECT 1 FROM sys.dm_os_host_info WHERE host_platform = N'Linux')
+        SET @salta_vinculo = 1;
+END CATCH;
 EXEC ops.sp_telefonos_refrescar_cyber @id;
 SET @o = (SELECT CONCAT(COUNT(*), '|', STRING_AGG(CONCAT(LADA, '-', SERIE, '-', TIPORED), '|') WITHIN GROUP (ORDER BY LADA, SERIE)) FROM cfg.PLAN_NUMERACION);
 EXEC pru.sp_igual N'TEL CYBER: plan de numeración de CAT_PNM (serie con ceros, MOVIL gana, inválidos fuera)',
      N'3|477-023-FIJO|55-1111-MOVIL|81-0050-MOVIL', @o;
 SET @o = (SELECT CONCAT(STRING_AGG(CONCAT(CUENTA, '|', TELEFONO), ',') WITHIN GROUP (ORDER BY CUENTA), NULLIF(CONCAT(' (', @err, ')'), ' ()')) FROM cfg.TEL_QUEJA_CYBER)
        + ISNULL((SELECT TOP (1) CONCAT(' [', LEFT(MENSAJE, 300), ']') FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS CYBER' AND ESTATUS = 'AVISO'), '');
+IF @salta_vinculo = 1 SET @o = N'<SALTADA>';
 EXEC pru.sp_igual N'TEL CYBER: quejas del grupo 1 por el servidor vinculado (últimos 10 dígitos; tablas con distinta intercalación)',
      N'486-200|5511112222,486-201|5533334444,486-203|5577776666', @o;
 /* A mano, sin corrida (instalación): también llena el plan; los mensajes salen en pantalla */
@@ -1279,6 +1301,7 @@ SET @err = NULL;
 BEGIN TRY EXEC cfg.sp_telbaj_conectar; END TRY BEGIN CATCH SET @err = ERROR_MESSAGE(); END CATCH;
 SET @o = CONCAT((SELECT STRING_AGG(CONCAT(name, '|', provider, '|', data_source, '|', CAST(is_rpc_out_enabled AS INT)), ',') WITHIN GROUP (ORDER BY name)
                  FROM sys.servers WHERE name IN ('PRU_TELBAJ', 'PRU_PNM')), NULLIF(CONCAT(' (', @err, ')'), ' ()'));
+IF @salta_vinculo = 1 SET @o = N'<SALTADA>';
 EXEC pru.sp_igual N'TEL CYBER: cfg.sp_telbaj_conectar crea los vínculos de quejas y de plan (proveedor, origen, rpc out)',
      N'PRU_PNM|MSOLEDBSQL|localhost|1,PRU_TELBAJ|MSOLEDBSQL|localhost|1', @o;
 /* Cada servidor con su credencial: CYBER_SQL para el 50.53 y PNM_SQL para el 50.51; sin PNM_SQL el del plan usa CYBER_SQL */
@@ -1294,6 +1317,7 @@ BEGIN TRY EXEC cfg.sp_telbaj_conectar; END TRY BEGIN CATCH SET @err = ERROR_MESS
 SET @o = CONCAT(@o, '|', (SELECT STRING_AGG(CONCAT(s.name, ':', l.remote_name), ',') WITHIN GROUP (ORDER BY s.name)
                           FROM sys.servers s JOIN sys.linked_logins l ON l.server_id = s.server_id WHERE s.name IN ('PRU_TELBAJ', 'PRU_PNM')), NULLIF(CONCAT(' (', @err, ')'), ' ()'));
 DELETE FROM cfg.CREDENCIAL WHERE SISTEMA IN ('CYBER_SQL', 'PNM_SQL');
+IF @salta_vinculo = 1 SET @o = N'<SALTADA>';
 EXEC pru.sp_igual N'TEL CYBER: cada vínculo con su credencial (CYBER_SQL al 50.53, PNM_SQL al 50.51; sin PNM_SQL el plan usa CYBER_SQL)',
      N'PRU_PNM:usuario_51,PRU_TELBAJ:usuario_53|PRU_PNM:usuario_53,PRU_TELBAJ:usuario_53', @o;
 IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'PRU_TELBAJ') EXEC sp_dropserver 'PRU_TELBAJ', 'droplogins';
@@ -1305,6 +1329,7 @@ UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.NO_EXISTE' WHERE CLIENTE = '486'
 EXEC ops.sp_telefonos_refrescar_cyber @id;
 SET @o = CONCAT((SELECT COUNT(*) FROM cfg.TEL_QUEJA_CYBER), '|', (SELECT COUNT(*) FROM cfg.PLAN_NUMERACION), '|',
                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS CYBER' AND ESTATUS = 'AVISO' AND MENSAJE LIKE N'%NO_EXISTE%'));
+IF @salta_vinculo = 1 SET @o = N'<SALTADA>';
 EXEC pru.sp_igual N'TEL CYBER: sin fuentes avisa y conserva quejas y plan', N'3|3|2', @o;
 EXEC ops.sp_corrida_finalizar @id, 'OK', N'Prueba de teléfonos de CYBER';
 IF EXISTS (SELECT 1 FROM sys.servers WHERE name = 'LOOP_PRUEBA') EXEC sp_dropserver 'LOOP_PRUEBA', 'droplogins';
