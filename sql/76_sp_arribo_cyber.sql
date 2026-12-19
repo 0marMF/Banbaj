@@ -352,15 +352,17 @@ GO
    del servidor vinculado (all_objects solo muestra lo que ese usuario puede ejecutar).
    @procs = lista de nombres (OWNER.NOMBRE) separada por comas; NULL = los tres.
    @detalle = "JSP_X: VALID · JSP_Y: no existe o sin EXECUTE"; @faltan = solo los que no sirven (NULL = todos bien).
-   Prueba: si existe #cyber_objetos (OBJETO, ESTATUS) se usa en lugar de consultar CYBER. */
+   Prueba: si existe #cyber_objetos (OBJETO, ESTATUS) se usa en lugar de consultar CYBER (y #cyber_errores (TEXTO) para all_errors). */
 CREATE OR ALTER PROCEDURE ops.sp_cyber_stores_estado
     @cliente VARCHAR(10),
     @procs   NVARCHAR(1000) = NULL,
     @faltan  NVARCHAR(2000) = NULL OUTPUT,
-    @detalle NVARCHAR(2000) = NULL OUTPUT
+    @detalle NVARCHAR(2000) = NULL OUTPUT,
+    @errores NVARCHAR(MAX)  = NULL OUTPUT     -- errores de compilación de los INVALID (all_errors)
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET @errores = NULL;
     DECLARE @srv SYSNAME = ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), N''), N'CYBER'), @in NVARCHAR(MAX), @q NVARCHAR(MAX), @sql NVARCHAR(MAX);
     SET @procs = ISNULL(@procs, CONCAT(ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_PROC_CORREOS'), N''), N'RCVRY.JSP_CORREOS_486_BANBAJ'), N',',
                                        ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_PROC_TELEFONOS'), N''), N'RCVRY.JSP_TEL_REMESA_486_BANBAJ'), N',',
@@ -385,6 +387,29 @@ BEGIN
     SELECT @detalle = STRING_AGG(CAST(CONCAT(p.NOMBRE, N': ', COALESCE(o.ESTATUS, N'no existe o el usuario de CYBER no tiene EXECUTE')) AS NVARCHAR(MAX)), N' · ') WITHIN GROUP (ORDER BY p.ORDEN),
            @faltan  = STRING_AGG(CASE WHEN ISNULL(o.ESTATUS, N'') <> N'VALID' THEN CAST(p.OWNER + N'.' + p.NOMBRE AS NVARCHAR(MAX)) END, N', ') WITHIN GROUP (ORDER BY p.ORDEN)
     FROM #p p LEFT JOIN #o o ON o.OBJETO = p.OWNER + N'.' + p.NOMBRE;
+    /* Los que están INVALID no compilan: se traen sus errores de compilación (all_errors) para el DBA */
+    IF EXISTS (SELECT 1 FROM #p p JOIN #o o ON o.OBJETO = p.OWNER + N'.' + p.NOMBRE WHERE o.ESTATUS = N'INVALID')
+    BEGIN
+        CREATE TABLE #err (TEXTO NVARCHAR(1000));
+        IF OBJECT_ID('tempdb..#cyber_errores') IS NOT NULL
+            INSERT INTO #err SELECT TEXTO FROM #cyber_errores;
+        ELSE
+        BEGIN
+            BEGIN TRY
+                SET @in = (SELECT STRING_AGG(CAST(N'(owner = ''' + p.OWNER + N''' and name = ''' + p.NOMBRE + N''')' AS NVARCHAR(MAX)), N' or ')
+                           FROM #p p JOIN #o o ON o.OBJETO = p.OWNER + N'.' + p.NOMBRE WHERE o.ESTATUS = N'INVALID');
+                SET @q = N'select * from (select name || '' linea '' || line || '', col '' || position || '': '' || substr(replace(text, chr(10), '' ''), 1, 300) '
+                       + N'from all_errors where attribute = ''ERROR'' and (' + @in + N') order by name, sequence) where rownum <= 12';
+                SET @sql = N'INSERT INTO #err (TEXTO) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+                EXEC (@sql);
+            END TRY
+            BEGIN CATCH
+                INSERT INTO #err VALUES (CONCAT(N'(no se pudieron leer los errores de compilación: ', ERROR_MESSAGE(), N')'));
+            END CATCH;
+        END;
+        SET @errores = (SELECT STRING_AGG(CAST(TEXTO AS NVARCHAR(MAX)), N' | ') FROM #err);
+        IF @errores IS NULL SET @errores = N'(all_errors no trae renglones para el usuario de CYBER; el DBA lo ve con: SHOW ERRORS PROCEDURE RCVRY.<store>)';
+    END;
 END;
 GO
 
@@ -410,15 +435,16 @@ BEGIN
            AND (OBJECT_ID('tempdb..#cyber_objetos') IS NOT NULL
                 OR EXISTS (SELECT 1 FROM sys.servers WHERE name = ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_LINKED_SERVER'), N''), N'CYBER')))
         BEGIN
-            DECLARE @st NVARCHAR(400), @st_faltan NVARCHAR(2000), @st_det NVARCHAR(2000), @md NVARCHAR(20);
+            DECLARE @st NVARCHAR(400), @st_faltan NVARCHAR(2000), @st_det NVARCHAR(2000), @st_err NVARCHAR(MAX), @md NVARCHAR(20);
             SET @md = UPPER(ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cli, 'TEL_DEPURACION'))), N''), N'ACTUAL'));
             SET @st = CASE WHEN @que = 'CORREOS' THEN ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_CORREOS'), N''), N'RCVRY.JSP_CORREOS_486_BANBAJ')
                            WHEN @md = N'ACTUAL' THEN ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_TELEFONOS'), N''), N'RCVRY.JSP_TEL_REMESA_486_BANBAJ')
                            ELSE ISNULL(NULLIF(cfg.fn_param(@cli, 'CYBER_PROC_TEL_DEPURA'), N''), N'RCVRY.JSP_TELEFONOS_DEPURA_486') END;
-            EXEC ops.sp_cyber_stores_estado @cli, @st, @st_faltan OUTPUT, @st_det OUTPUT;
+            EXEC ops.sp_cyber_stores_estado @cli, @st, @st_faltan OUTPUT, @st_det OUTPUT, @st_err OUTPUT;
             IF @st_faltan IS NOT NULL
             BEGIN
                 SET @msg = CONCAT(N'No se tocó CYBER: el store ', @st_faltan, N' no está listo (', @st_det, N'). ',
+                                  IIF(@st_err IS NULL, N'', CONCAT(N'Errores de compilación: ', LEFT(@st_err, 1500), N'. ')),
                                   N'El DBA lo instala desde cyber/486/oracle/ (store nuevo; los de producción no se tocan) y da EXECUTE al usuario del servidor vinculado. ',
                                   N'Después: EXEC ops.sp_arribar_cyber ', @id_corrida, N', ''', @que, N''';');
                 THROW 50780, @msg, 1;

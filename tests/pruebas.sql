@@ -394,13 +394,16 @@ FROM (SELECT N'ARRIBO CORREOS: bandera, remesa y JSP_CORREOS_486_BANBAJ en orden
    se detiene antes de tocar CYBER (no vacía la tabla de trabajo ni prende la bandera) */
 CREATE TABLE #cyber_objetos (OBJETO NVARCHAR(300), ESTATUS NVARCHAR(30));
 INSERT INTO #cyber_objetos VALUES (N'RCVRY.JSP_CORREOS_486_BANBAJ', N'VALID'), (N'RCVRY.JSP_TELEFONOS_DEPURA_486', N'INVALID');
+CREATE TABLE #cyber_errores (TEXTO NVARCHAR(1000));
+INSERT INTO #cyber_errores VALUES (N'JSP_TELEFONOS_DEPURA_486 linea 47, col 5: PL/SQL: ORA-00942: table or view does not exist');
 DECLARE @stf NVARCHAR(2000), @std NVARCHAR(2000), @sterr NVARCHAR(4000), @stn INT, @st_sl NVARCHAR(10) = cfg.fn_param('486', 'CYBER_SOLO_LECTURA'),
         @st_antes INT = (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'CYBER EJECUTA'),
         @st_id BIGINT = (SELECT MAX(ID) FROM ops.BITACORA);
-EXEC ops.sp_cyber_stores_estado '486', NULL, @stf OUTPUT, @std OUTPUT;
-SET @std = CONCAT(@stf, '|', @std);
+DECLARE @ste NVARCHAR(MAX);
+EXEC ops.sp_cyber_stores_estado '486', NULL, @stf OUTPUT, @std OUTPUT, @ste OUTPUT;
+SET @std = CONCAT(@stf, '|', @std, '|', @ste);
 EXEC pru.sp_igual N'STORES CYBER: dice cuál falta o está inválido',
-     N'RCVRY.JSP_TEL_REMESA_486_BANBAJ, RCVRY.JSP_TELEFONOS_DEPURA_486|JSP_CORREOS_486_BANBAJ: VALID · JSP_TEL_REMESA_486_BANBAJ: no existe o el usuario de CYBER no tiene EXECUTE · JSP_TELEFONOS_DEPURA_486: INVALID',
+     N'RCVRY.JSP_TEL_REMESA_486_BANBAJ, RCVRY.JSP_TELEFONOS_DEPURA_486|JSP_CORREOS_486_BANBAJ: VALID · JSP_TEL_REMESA_486_BANBAJ: no existe o el usuario de CYBER no tiene EXECUTE · JSP_TELEFONOS_DEPURA_486: INVALID|JSP_TELEFONOS_DEPURA_486 linea 47, col 5: PL/SQL: ORA-00942: table or view does not exist',
      @std;
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA';
 BEGIN TRY EXEC ops.sp_arribar_cyber @id, 'TELEFONOS'; END TRY BEGIN CATCH SELECT @stn = ERROR_NUMBER(), @sterr = ERROR_MESSAGE(); END CATCH;
@@ -412,7 +415,7 @@ SET @sto = CONCAT(@sto, '|', ISNULL(@stf, N'listo'));
 EXEC pru.sp_igual N'STORES CYBER: sin el store de teléfonos el arribo se detiene sin ejecutar nada en CYBER; el de correos sí está listo', N'50780|1|0|listo', @sto;
 UPDATE cfg.PARAMETRO SET VALOR = @st_sl WHERE CLIENTE = '486' AND CLAVE = 'CYBER_SOLO_LECTURA';
 DELETE FROM ops.BITACORA WHERE ID > @st_id AND ID_CORRIDA = @id AND PASO = 'ARRIBO TELEFONOS';   -- el arribo automático de abajo empieza sin este error
-DROP TABLE #cyber_objetos;
+DROP TABLE #cyber_objetos; DROP TABLE #cyber_errores;
 
 DECLARE @ar NVARCHAR(400), @ars NVARCHAR(2000) = N'';
 /* Foto de pendientes con CYBER vacío: todas las cuentas del SCBSDOS y todos los teléfonos del SCBTEL faltan */

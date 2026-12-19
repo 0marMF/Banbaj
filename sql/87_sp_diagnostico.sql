@@ -191,11 +191,15 @@ BEGIN
         CLOSE cc; DEALLOCATE cc;
         /* Stores de Banbaj en CYBER, uno por uno (los de CYBER_PROC_*) */
         BEGIN TRY
-            DECLARE @st_faltan NVARCHAR(2000), @st_det NVARCHAR(2000);
-            EXEC ops.sp_cyber_stores_estado @cliente, NULL, @st_faltan OUTPUT, @st_det OUTPUT;
+            DECLARE @st_faltan NVARCHAR(2000), @st_det NVARCHAR(2000), @st_err NVARCHAR(MAX);
+            EXEC ops.sp_cyber_stores_estado @cliente, NULL, @st_faltan OUTPUT, @st_det OUTPUT, @st_err OUTPUT;
             INSERT INTO #r VALUES (N'Conexiones', N'Stores de Banbaj en CYBER (existe, VALID y con EXECUTE)', IIF(@st_faltan IS NULL, 'OK', 'FALLA'), LEFT(@st_det, 400),
                                    IIF(@st_faltan IS NULL, NULL, CONCAT(N'Faltan o no sirven: ', @st_faltan, N'. El DBA los instala desde cyber/486/oracle/ (stores nuevos; los de producción no se tocan) ',
-                                                                        N'y da EXECUTE al usuario del servidor vinculado. Sin el de teléfonos, el arribo de teléfonos se detiene antes de tocar CYBER.')));
+                                                                        N'y da EXECUTE al usuario del servidor vinculado. ',
+                                                                        IIF(@st_err IS NULL, N'', N'INVALID = existe pero no compila (le falta una tabla, una columna o un permiso): los errores de Oracle van en "Error completo". '),
+                                                                        N'Sin el de teléfonos, el arribo de teléfonos se detiene antes de tocar CYBER.')));
+            IF @st_err IS NOT NULL
+                INSERT INTO #e VALUES (SCOPE_IDENTITY(), CONCAT(N'Errores de compilación en CYBER (all_errors): ', @st_err));
         END TRY
         BEGIN CATCH
             INSERT INTO #r VALUES (N'Conexiones', N'Stores de Banbaj en CYBER (existe, VALID y con EXECUTE)', 'FALLA', NULL,
@@ -512,10 +516,16 @@ BEGIN
                            IIF(@fm_on = 1, NULL, N'Apagado, las existentes conservan FE_ASIG y FE_REC. Encender: UPDATE cfg.PARAMETRO SET VALOR = N''1'' WHERE CLIENTE = ''486'' AND CLAVE = ''ASIG_FECHAS_INICIO_MES'';'));
     INSERT INTO #r
     SELECT N'Asignación', CONCAT(N'Primera asignación de este mes: ', a.SEGMENTO2), 'OK',
-           ISNULL(CONCAT(N'Corrida ', p.ID_CORRIDA, N' del ', CONVERT(NVARCHAR(10), p.FECHA_PROCESO, 120),
-                         N' · ', (SELECT COUNT_BIG(*) FROM dat.DAT_486 d WHERE d.CLIENTE = @cliente AND d.SEGMENTO2 = a.SEGMENTO2 AND d.FE_REC = p.FECHA_PROCESO), N' cuentas con esa FE_REC'),
-                  N'Aún no llega este mes'),
-           IIF(p.ID_CORRIDA IS NULL, N'La siguiente asignación que traiga esta base pondrá FE_ASIG y FE_REC del día (solo a las cuentas de esta base; las demás bases no se tocan).', NULL)
+           CASE WHEN p.ID_CORRIDA IS NOT NULL
+                THEN CONCAT(N'Corrida ', p.ID_CORRIDA, N' del ', CONVERT(NVARCHAR(10), p.FECHA_PROCESO, 120), N' · ',
+                            (SELECT COUNT_BIG(*) FROM dat.DAT_486 d WHERE d.CLIENTE = @cliente AND d.SEGMENTO2 = a.SEGMENTO2 AND d.FE_REC = p.FECHA_PROCESO), N' cuentas con esa FE_REC')
+                WHEN m.N > 0
+                THEN CONCAT(N'Ya pasó: el DAT tiene ', m.N, N' cuentas con FE_ASIG de este mes (desde ', CONVERT(NVARCHAR(10), m.DESDE, 120), N')')
+                ELSE N'Aún no llega este mes' END,
+           CASE WHEN p.ID_CORRIDA IS NULL AND ISNULL(m.N, 0) = 0
+                THEN N'La siguiente asignación que traiga esta base pondrá FE_ASIG y FE_REC del día (solo a las cuentas de esta base; las demás bases no se tocan).'
+                WHEN p.ID_CORRIDA IS NULL
+                THEN N'Las siguientes asignaciones de este mes no cambian FE_ASIG ni FE_REC de las existentes.' END
     FROM (SELECT DISTINCT SEGMENTO2 FROM cfg.ARCHIVO WHERE CLIENTE = @cliente AND PROCESO = 'ASIG' AND ACTIVO = 1 AND SEGMENTO2 IS NOT NULL) a
     OUTER APPLY (SELECT TOP (1) c.ID_CORRIDA, c.FECHA_PROCESO
                  FROM ops.CORRIDA c
@@ -523,6 +533,8 @@ BEGIN
                  JOIN cfg.ARCHIVO x ON x.ID_ARCHIVO = ac.ID_ARCHIVO AND x.PROCESO = 'ASIG' AND x.SEGMENTO2 = a.SEGMENTO2
                  WHERE c.CLIENTE = @cliente AND c.PROCESO = 'ASIG' AND c.ESTATUS = 'OK' AND c.FECHA_PROCESO >= @fm_ini
                  ORDER BY c.FECHA_PROCESO, c.ID_CORRIDA) p
+    OUTER APPLY (SELECT COUNT_BIG(*) AS N, MIN(d.FE_ASIG) AS DESDE FROM dat.DAT_486 d
+                 WHERE d.CLIENTE = @cliente AND d.SEGMENTO2 = a.SEGMENTO2 AND d.FE_ASIG >= @fm_ini AND d.FE_ASIG <= CAST(GETDATE() AS DATE)) m
     ORDER BY a.SEGMENTO2;
 
     /* ---------------- 8c. Saldos de temporada (descuentos navideños, sql/24) ---------------- */
