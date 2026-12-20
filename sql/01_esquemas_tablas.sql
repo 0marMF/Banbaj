@@ -90,6 +90,14 @@ GO
 IF COL_LENGTH('ops.CORRIDA', 'REVERTIDA_AUTO') IS NULL
     ALTER TABLE ops.CORRIDA ADD REVERTIDA_AUTO BIT NOT NULL CONSTRAINT DF_CORRIDA_REV_AUTO DEFAULT 0;
 GO
+/* Corrida "en silencio" (sp_asignacion_486 / sp_actualizacion_486 con @sin_correos / @sin_cyber):
+   SIN_CORREOS = no salen los correos a Operación y AEM (parámetro CORREO_LISTAS_SILENCIO); los de Asignaciones sí.
+   SIN_CYBER   = no se ejecuta nada en CYBER (scripts, arribo automático); los archivos se escriben completos. */
+IF COL_LENGTH('ops.CORRIDA', 'SIN_CORREOS') IS NULL
+    ALTER TABLE ops.CORRIDA ADD SIN_CORREOS BIT NOT NULL CONSTRAINT DF_CORRIDA_SIN_CORREOS DEFAULT 0;
+IF COL_LENGTH('ops.CORRIDA', 'SIN_CYBER') IS NULL
+    ALTER TABLE ops.CORRIDA ADD SIN_CYBER BIT NOT NULL CONSTRAINT DF_CORRIDA_SIN_CYBER DEFAULT 0;
+GO
 /* Bases creadas antes: se agregan 'RET', 'ETI' y 'PRUEBA' (prueba de lectura de archivos, no toca el DAT) al check */
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'CK_CORRIDA_PROCESO' AND definition NOT LIKE '%PRUEBA%')
 BEGIN

@@ -66,7 +66,9 @@ CREATE OR ALTER PROCEDURE ops.sp_asignacion_486
     @hora_llegada      TIME(0) = NULL,
     @forzar_devolucion BIT     = 0,
     @aplicar_retiro    BIT     = NULL,     -- NULL = automático (RETIRO_AUTOMATICO y tope); 1 = aplica; 0 = queda para revisión
-    @id_corrida        INT     = NULL OUTPUT
+    @id_corrida        INT     = NULL OUTPUT,
+    @sin_correos       BIT     = 0,        -- 1 = sin correos a Operación y AEM (los de Asignaciones sí salen)
+    @sin_cyber         BIT     = 0         -- 1 = nada se ejecuta en CYBER y sin arribo automático; archivos completos
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -80,6 +82,7 @@ BEGIN
         THROW 50110, 'Primero debe terminar OK la actualización del mismo día o de uno posterior (parámetro ASIG_REQUIERE_ACT).', 1;
 
     EXEC ops.sp_corrida_iniciar @cliente, 'ASIG', @fecha, @hora_llegada, @id_corrida OUTPUT;
+    EXEC ops.sp_corrida_silencio @id_corrida, @sin_correos, @sin_cyber;
     /* Correo de inicio de asignación a Operación */
     SET @json = (SELECT @id_corrida AS CORRIDA, ISNULL(CONVERT(VARCHAR(5), @hora_llegada, 108), 'sin registrar') AS HORA_LLEGADA FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
     EXEC mail.sp_enviar @plantilla = 'INICIO_ASIG_486', @id_corrida = @id_corrida, @valores = @json;
@@ -128,7 +131,7 @@ BEGIN
 
     /* Ya terminó OK: lo que sigue no cambia el estatus de la corrida si falla (queda en la bitácora) */
     /* Foto de lo que le falta a CYBER para el arribo automático (antes de escribir archivos) */
-    IF ISNULL(cfg.fn_param(@cliente, 'ARRIBO_AUTOMATICO'), '0') = '1'
+    IF ISNULL(cfg.fn_param(@cliente, 'ARRIBO_AUTOMATICO'), '0') = '1' AND ops.fn_corrida_sin_cyber(@id_corrida) = 0
     BEGIN
         IF EXISTS (SELECT 1 FROM sys.servers WHERE name = ISNULL(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), 'CYBER'))
         BEGIN
@@ -172,13 +175,16 @@ CREATE OR ALTER PROCEDURE ops.sp_actualizacion_486
     @fecha          DATE    = NULL,
     @hora_llegada   TIME(0) = NULL,
     @aplicar_retiro BIT     = NULL,        -- NULL = automático (RETIRO_AUTOMATICO y tope); 1 = aplica; 0 = queda para revisión
-    @id_corrida     INT     = NULL OUTPUT
+    @id_corrida     INT     = NULL OUTPUT,
+    @sin_correos    BIT     = 0,           -- 1 = sin correos a Operación y AEM (los de Asignaciones sí salen)
+    @sin_cyber      BIT     = 0            -- 1 = nada se ejecuta en CYBER (PVS, REE, pagos mínimos, retiro); archivos completos
 AS
 BEGIN
     SET NOCOUNT ON;
     DECLARE @cliente VARCHAR(10) = '486';
     DECLARE @recibidos INT, @msg NVARCHAR(4000), @json NVARCHAR(MAX);
     EXEC ops.sp_corrida_iniciar @cliente, 'ACT', @fecha, @hora_llegada, @id_corrida OUTPUT;
+    EXEC ops.sp_corrida_silencio @id_corrida, @sin_correos, @sin_cyber;
 
     BEGIN TRY
         EXEC ops.sp_respaldo           @id_corrida;
