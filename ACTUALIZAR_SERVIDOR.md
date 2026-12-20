@@ -51,6 +51,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 41 | Compatibilidad con SQL Server 2017 (la versión del servidor): fallaban RETIRO ARCHIVOS y EXPORTAR AUTOMATICO con el error de `string_agg` | `20_sp_comunes.sql`, `52_sp_exportar.sql` |
 | 42 | Stores de Banbaj en CYBER: el diagnóstico dice cuál falta y el arribo se detiene antes de tocar CYBER si su store no está | `76_sp_arribo_cyber.sql`, `87_sp_diagnostico.sql` |
 | 43 | SQL Server 2017, segunda parte: RETIRO ARCHIVOS seguía fallando con `string_agg`. Además, los stores de teléfonos de CYBER no compilaban (ORA-00904 "SQLERRM") | `52_sp_exportar.sql`, `66_sp_dba.sql`, `76_sp_arribo_cyber.sql`, `78_sp_automatico.sql`, `80_sp_migracion.sql`, `87_sp_diagnostico.sql`; en CYBER: `cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql` y `JSP_TELEFONOS_DEPURA_486.sql` |
+| 44 | Corrida en silencio: asignación o actualización sin correos a Operación y AEM y/o sin CYBER (`@sin_correos`, `@sin_cyber`) | `01_esquemas_tablas.sql`, `10_funciones.sql`, `20_sp_comunes.sql`, `25_sp_correo.sql`, `60_sp_orquestadores.sql`, `62_sp_controles.sql`, `76_sp_arribo_cyber.sql` y la semilla (parámetro `CORREO_LISTAS_SILENCIO`) |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -709,6 +710,33 @@ Si el mensaje dice *"sin poder leer: …"*, el archivo sí se escribió pero no 
 ```
 
 Con eso deben quedar VALID en el diagnóstico. Después: `EXEC ops.sp_arribar_cyber 32, 'TELEFONOS';`
+
+### 44. Corrida en silencio (sin correos a Operación y AEM, sin CYBER)
+
+Para correr una asignación o una actualización a mano sin avisar a Operación ni a AEM y sin tocar CYBER:
+
+```sql
+EXEC ops.sp_asignacion_486   @fecha = '2026-12-18', @sin_correos = 1, @sin_cyber = 1;
+EXEC ops.sp_actualizacion_486 @fecha = '2026-12-18', @sin_correos = 1, @sin_cyber = 1;
+```
+
+Los dos parámetros se pueden usar juntos o por separado.
+
+- **`@sin_correos = 1`:** no salen los correos a las listas de `CORREO_LISTAS_SILENCIO`: `OPERACION_ASIG_486` (inicio y fin de asignación, saldos en Consumo), `DEVOLUCION_OPERACION_486`, `DEVOLUCION_AEM_486` y `AEM_486`. En `mail.ENVIO` quedan con estatus `OMITIDO`. Los correos al equipo de Asignaciones (validaciones, hallazgos, archivos listos) sí salen.
+- **`@sin_cyber = 1`:**
+  - no se ejecuta nada en CYBER: ni PVS/REE, pagos mínimos y vencidos de la actualización, ni el retiro, ni la depuración de teléfonos o correos;
+  - el arribo automático no toma esa corrida;
+  - los archivos se escriben completos de una vez (no esperan al arribo de saldos ni al de teléfonos);
+  - las consultas a CYBER (quejas, plan de numeración, pagos para el cuadre) sí se hacen.
+
+La bitácora de la corrida dice qué se apagó (paso `SILENCIO`), y cada script no ejecutado queda como aviso en `CYBER EJECUTA`. El job diario no cambia: siempre corre normal.
+
+Si después se quiere subir a CYBER lo de esa corrida:
+
+```sql
+UPDATE ops.CORRIDA SET SIN_CYBER = 0 WHERE ID_CORRIDA = <n>;
+EXEC ops.sp_arribar_cyber <n>, 'TELEFONOS';      -- o 'CORREOS'; en asignación, el arribo automático la toma en su siguiente vuelta
+```
 
 ### Verificación de estos cambios
 
