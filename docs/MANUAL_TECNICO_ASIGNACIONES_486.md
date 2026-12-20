@@ -323,6 +323,22 @@ EXEC ops.sp_asignacion_486 @fecha = 'AAAA-MM-DD';       -- solo si la actualizac
 
 El job no repite solo un proceso que quedó `CANCELADA` o `ERROR`: hay que correrlo a mano después de corregir.
 
+### Correr en silencio (sin avisar a Operación ni a AEM y/o sin tocar CYBER)
+
+Para una prueba o para repetir un proceso sin que Operación y AEM reciban correos, o sin subir nada a CYBER:
+
+```sql
+EXEC ops.sp_asignacion_486    @fecha = 'AAAA-MM-DD', @sin_correos = 1, @sin_cyber = 1;
+EXEC ops.sp_actualizacion_486 @fecha = 'AAAA-MM-DD', @sin_correos = 1, @sin_cyber = 1;
+```
+
+Los dos parámetros se pueden usar juntos o por separado.
+
+- **`@sin_correos = 1`:** no salen los correos a Operación ni a AEM (listas de `CORREO_LISTAS_SILENCIO`). Quedan como `OMITIDO` en `mail.ENVIO`. Los del equipo de Asignaciones sí salen.
+- **`@sin_cyber = 1`:** no se ejecuta ningún script en CYBER, el arribo automático no toma esa corrida y los archivos salen completos de una vez. Las consultas a CYBER sí se hacen.
+
+La bitácora lo dice en el paso `SILENCIO`. Para subir después a CYBER lo de esa corrida: `UPDATE ops.CORRIDA SET SIN_CYBER = 0 WHERE ID_CORRIDA = <id>;` y luego el arribo (abajo).
+
 Además, el job queda **bloqueado** (llega el hallazgo "Job bloqueado") y no sigue con nada hasta que alguien lo libere. Después de corregir y correr a mano:
 
 ```sql
@@ -344,6 +360,9 @@ El correo de hallazgo trae el comando. Los más comunes:
 | `ARRIBO TELEFONOS` (no cuadró lo que subió, falló el store o se apagó la bandera por error) | `EXEC ops.sp_arribar_cyber <id>, 'TELEFONOS';` (con `@solo_mostrar = 1` solo muestra). Si la bandera 416 quedara encendida: `SELECT * FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = <id> AND SCRIPT = 'TEL_INACTIVA_BANDERA';` y ejecutarlo en CYBER |
 | `TEL DIFERENCIA` (se iba a inactivar más del tope) | Revisar nuestro archivo de teléfonos de la corrida (`SELECT COUNT(*) FROM ops.TELEFONO WHERE ID_CORRIDA = <id>;`) y el mensaje del hallazgo. Si es correcto, subir `TEL_DEPURA_MAX_INACTIVAR_PCT` solo para esa vez y correr `EXEC ops.sp_arribar_cyber <id>, 'TELEFONOS';` |
 | `ARRIBO CORREOS` | `EXEC ops.sp_arribar_cyber <id>, 'CORREOS';` |
+| `ARRIBO …` con *"No se tocó CYBER: el store … no está listo"* | El store de Banbaj en CYBER no existe, está INVALID o no tiene EXECUTE. El diagnóstico (abajo) dice cuál y trae sus errores de Oracle. El DBA lo instala desde `cyber/486/oracle/` y luego se repite el arribo |
+| `EXPORTAR AUTOMATICO` (no se escribieron los archivos) | `EXEC ops.sp_exportar_salidas <id>;` (todos) o `@solo = N'SCBTEL'` para uno |
+| Pagos que no subieron a CYBER (correo "Pagos que no subieron a CYBER") | Subir el `SCBPAG_FALTANTES.TXT` de la carpeta de la actualización. Después: `EXEC ops.sp_bajar_cyber 'PAGOS', @fecha = '<día de la actualización>', @solo_bajar = 1;` y `EXEC ops.sp_cuadrar_pagos <id>;` (vuelve a cuadrar y deja en el plano solo los que sigan faltando) |
 | `GESCAR SIN TELEFONO` | `EXEC ops.sp_arribo_gescar_sintel <id>;` (lo vuelve a generar de nuestros teléfonos, lo escribe y avisa) |
 | `ACT CYBER` | `EXEC ops.sp_act_cyber <id>;` (solo repite lo pendiente) |
 | `RETIRO …` | `EXEC ops.sp_retiro_cerrar <id>, @solo_mostrar = 1;` y luego sin `@solo_mostrar` |
@@ -351,6 +370,17 @@ El correo de hallazgo trae el comando. Los más comunes:
 | `VISTAS USUARIO` | `EXEC ops.sp_vistas_usuario_refrescar <id>, @forzar = 1;` |
 | Ya se subió todo y el arribo no lo detecta | `EXEC ops.sp_marcar_arribo <id>, 'FIN';` |
 | Volver a mandar el aviso de archivos | `EXEC ops.sp_aviso_archivos <id>;` |
+
+## Diagnóstico
+
+Cuando algo no cuadra (o después de instalar una actualización), el diagnóstico revisa carpetas, credenciales, conexiones a CYBER y PNM, stores de CYBER, jobs, parámetros y los pasos con error de los últimos 7 días, y dice qué hacer con cada uno:
+
+```sql
+USE [BNABAJ_486];
+EXEC ops.sp_diagnostico;
+```
+
+Muestra los errores de los últimos 7 días aunque ya se hayan corregido: fíjate en la fecha y la corrida de cada uno.
 
 ## Deshacer una corrida
 
