@@ -2828,6 +2828,28 @@ DECLARE @dg NVARCHAR(4000) = N'OK';
 BEGIN TRY EXEC ops.sp_diagnostico @escribir = 0, @cyber = 0; END TRY BEGIN CATCH SET @dg = CONCAT(ERROR_NUMBER(), N' ', ERROR_MESSAGE()); END CATCH;
 EXEC pru.sp_igual N'DIAGNOSTICO: ops.sp_diagnostico corre sin errores (sin escribir ni consultar CYBER)', N'OK', @dg;
 GO
+/* Corrida en silencio (@sin_correos / @sin_cyber): sin correos a Operación y AEM (Asignaciones sí) y nada en CYBER */
+DECLARE @cs INT, @n_om INT, @es_asig VARCHAR(20), @cserr INT, @csmsg NVARCHAR(4000), @csv NVARCHAR(400);
+EXEC ops.sp_corrida_iniciar '486', 'PRUEBA', '2030-08-01', NULL, @cs OUTPUT;
+EXEC ops.sp_corrida_silencio @cs, 1, 1;
+EXEC mail.sp_enviar @plantilla = 'INICIO_ASIG_486', @id_corrida = @cs, @valores = N'{"CORRIDA":"1","HORA_LLEGADA":"x"}';
+EXEC mail.sp_enviar @plantilla = 'DEVOLUCION_486_AEM', @id_corrida = @cs;
+EXEC mail.sp_enviar @plantilla = 'HALLAZGO_486', @id_corrida = @cs, @valores = N'{"TITULO":"x","DETALLE":"x","ACCION":"x"}';
+SET @n_om = (SELECT COUNT(*) FROM mail.ENVIO WHERE ID_CORRIDA = @cs AND ESTATUS = 'OMITIDO');
+SET @es_asig = (SELECT TOP (1) ESTATUS FROM mail.ENVIO WHERE ID_CORRIDA = @cs AND PLANTILLA = 'HALLAZGO_486');
+INSERT INTO ops.CYBER_SCRIPT (ID_CORRIDA, SCRIPT, NUM, SENTENCIA) VALUES (@cs, 'ACT_PVS_REE', 1, N'UPDATE RCVRY.X SET A = 1 WHERE B = 2;');
+EXEC ops.sp_cyber_ejecutar @cs, 'ACT_PVS_REE';
+UPDATE ops.CORRIDA SET PROCESO = 'ASIG' WHERE ID_CORRIDA = @cs;   -- el arribo es solo de asignaciones
+BEGIN TRY EXEC ops.sp_arribar_cyber @cs, 'TELEFONOS'; END TRY BEGIN CATCH SELECT @cserr = ERROR_NUMBER(), @csmsg = ERROR_MESSAGE(); END CATCH;
+SET @csv = CONCAT(@n_om, '|', IIF(@es_asig = 'OMITIDO', 'omitido', 'sale'), '|',
+                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @cs AND PASO = 'CYBER EJECUTA' AND ESTATUS = 'AVISO' AND MENSAJE LIKE N'ACT_PVS_REE: 1 sentencias NO ejecutadas en CYBER (corrida sin CYBER%'), '|',
+                  @cserr, '|', (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @cs AND PASO = 'SILENCIO'), '|',
+                  (SELECT CONCAT(SIN_CORREOS, SIN_CYBER) FROM ops.CORRIDA WHERE ID_CORRIDA = @cs));
+EXEC pru.sp_igual N'SILENCIO: sin correos a Operación y AEM (Asignaciones sí), nada se ejecuta en CYBER y el arribo se detiene', N'2|sale|1|50781|1|11', @csv;
+UPDATE ops.CORRIDA SET PROCESO = 'PRUEBA' WHERE ID_CORRIDA = @cs;
+EXEC ops.sp_corrida_finalizar @cs, 'OK', N'prueba silencio';
+GO
+
 
 /* ---------------------------------------------------------------------
    Resultado

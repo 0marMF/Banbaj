@@ -45,6 +45,17 @@ BEGIN
         RETURN 1;
     END;
 
+    /* Corrida en silencio (@sin_correos = 1): no salen los correos a Operación y AEM; queda registro OMITIDO */
+    IF @id_corrida IS NOT NULL AND ops.fn_corrida_sin_correos(@id_corrida) = 1
+       AND EXISTS (SELECT 1 FROM STRING_SPLIT(ISNULL(NULLIF(cfg.fn_param((SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida), 'CORREO_LISTAS_SILENCIO'), N''),
+                                                       N'OPERACION_ASIG_486,DEVOLUCION_OPERACION_486,DEVOLUCION_AEM_486,AEM_486'), N',')
+                   WHERE LTRIM(RTRIM(value)) = @lista)
+    BEGIN
+        INSERT INTO mail.ENVIO (ID_CORRIDA, PLANTILLA, ASUNTO, ADJUNTOS, ESTATUS, ERROR)
+        VALUES (@id_corrida, @plantilla, @asunto, @adjuntos, 'OMITIDO', N'Corrida en silencio (@sin_correos = 1): no se manda a la lista ' + @lista);
+        RETURN 0;
+    END;
+
     SELECT @para = PARA, @cc = CC, @cco = CCO FROM mail.v_LISTA_RESUELTA WHERE LISTA = @lista;
     IF @para IS NULL AND @cc IS NULL AND @cco IS NULL
     BEGIN

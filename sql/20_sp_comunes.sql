@@ -83,6 +83,30 @@ BEGIN
 END;
 GO
 
+/* Corrida en silencio: sin correos a Operación/AEM y/o sin CYBER. Queda en ops.CORRIDA (lo leen el envío de correos,
+   ops.sp_cyber_ejecutar, el arribo automático y el exportar, también en las vueltas posteriores del job) y en la bitácora.
+   Para arribar después una corrida que se corrió sin CYBER:
+     UPDATE ops.CORRIDA SET SIN_CYBER = 0 WHERE ID_CORRIDA = <n>;   y luego   EXEC ops.sp_arribar_cyber <n>, 'SALDOS' (o lo que falte) */
+CREATE OR ALTER PROCEDURE ops.sp_corrida_silencio
+    @id_corrida  INT,
+    @sin_correos BIT = 0,
+    @sin_cyber   BIT = 0
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET @sin_correos = ISNULL(@sin_correos, 0); SET @sin_cyber = ISNULL(@sin_cyber, 0);
+    IF @sin_correos = 0 AND @sin_cyber = 0 RETURN;
+    UPDATE ops.CORRIDA SET SIN_CORREOS = @sin_correos, SIN_CYBER = @sin_cyber WHERE ID_CORRIDA = @id_corrida;
+    DECLARE @cli VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
+    DECLARE @msg NVARCHAR(1000) = CONCAT(N'Corrida en silencio: ',
+        IIF(@sin_correos = 1, CONCAT(N'sin correos a ', ISNULL(NULLIF(cfg.fn_param(@cli, 'CORREO_LISTAS_SILENCIO'), N''), N'OPERACION_ASIG_486,DEVOLUCION_OPERACION_486,DEVOLUCION_AEM_486,AEM_486')), N''),
+        IIF(@sin_correos = 1 AND @sin_cyber = 1, N' · ', N''),
+        IIF(@sin_cyber = 1, N'sin CYBER (no se ejecuta ningún script ni el arribo automático; los archivos salen completos)', N''));
+    EXEC ops.sp_log @id_corrida, 'SILENCIO', 'AVISO', NULL, @msg;
+END;
+GO
+
+
 /* Estatus de una corrida que falla: CANCELADA cuando la detuvo una regla a propósito (validación de la entrada o
    llave del layout: 50025; regla de ops.sp_validar que cancela: 50040; devolución arriba del tope: 50100);
    ERROR en cualquier otro caso */

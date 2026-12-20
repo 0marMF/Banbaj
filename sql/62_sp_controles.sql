@@ -446,6 +446,11 @@ BEGIN
         SET @resultado = N'NADA QUE VERIFICAR';
         RETURN;
     END;
+    IF @sin_bajar = 0 AND ops.fn_corrida_sin_cyber(@id_corrida) = 1
+    BEGIN
+        SET @resultado = N'NO SE VERIFICA (corrida sin CYBER: los scripts no se ejecutaron en CYBER)';
+        RETURN;
+    END;
     IF @sin_bajar = 0 AND ISNULL(cfg.fn_param(@cliente, 'CYBER_SOLO_LECTURA'), '0') = '1'
     BEGIN
         SET @resultado = N'NO SE VERIFICA (CYBER_SOLO_LECTURA = 1: los scripts no se ejecutaron en CYBER)';

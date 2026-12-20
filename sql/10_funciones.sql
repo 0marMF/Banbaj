@@ -145,6 +145,22 @@ END;
 GO
 
 /* Parámetro del cliente */
+/* Corrida "en silencio" (columnas SIN_CORREOS / SIN_CYBER de ops.CORRIDA; las pone ops.sp_corrida_silencio) */
+CREATE OR ALTER FUNCTION ops.fn_corrida_sin_cyber (@id_corrida INT)
+RETURNS BIT
+AS
+BEGIN
+    RETURN ISNULL((SELECT SIN_CYBER FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida), 0);
+END;
+GO
+CREATE OR ALTER FUNCTION ops.fn_corrida_sin_correos (@id_corrida INT)
+RETURNS BIT
+AS
+BEGIN
+    RETURN ISNULL((SELECT SIN_CORREOS FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida), 0);
+END;
+GO
+
 CREATE OR ALTER FUNCTION cfg.fn_param (@cliente VARCHAR(10), @clave VARCHAR(50))
 RETURNS NVARCHAR(4000)
 AS
@@ -288,6 +304,7 @@ BEGIN
     DECLARE @cliente VARCHAR(10), @proceso VARCHAR(10), @r NVARCHAR(400) = N'';
     SELECT @cliente = CLIENTE, @proceso = PROCESO FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida;
     IF @proceso IS NULL OR @proceso <> 'ASIG' OR ISNULL(cfg.fn_param(@cliente, 'ARRIBO_AUTOMATICO'), '0') <> '1' RETURN NULL;
+    IF ops.fn_corrida_sin_cyber(@id_corrida) = 1 RETURN NULL;   -- sin CYBER no hay arribo que esperar: los archivos salen completos
     IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'OK')
     BEGIN
         SET @r += N',' + ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL');

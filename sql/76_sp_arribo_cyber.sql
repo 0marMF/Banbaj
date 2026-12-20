@@ -70,6 +70,14 @@ BEGIN
         SELECT @script AS SCRIPT, BLOQUE, PLSQL FROM #b ORDER BY BLOQUE;
         RETURN;
     END;
+    /* Corrida sin CYBER (@sin_cyber = 1): no se escribe nada en CYBER; solo queda en la bitácora */
+    IF ops.fn_corrida_sin_cyber(@id_corrida) = 1
+    BEGIN
+        SET @msg = CONCAT(@script, N': ', @sentencias, N' sentencias NO ejecutadas en CYBER (corrida sin CYBER, @sin_cyber = 1). ',
+                          N'Para subirlas después: UPDATE ops.CORRIDA SET SIN_CYBER = 0 WHERE ID_CORRIDA = ', @id_corrida, N'; y repetir el paso.');
+        EXEC ops.sp_log @id_corrida, 'CYBER EJECUTA', 'AVISO', @sentencias, @msg;
+        RETURN;
+    END;
     /* Pruebas de entorno: con CYBER_SOLO_LECTURA = 1 no se escribe nada en CYBER; solo queda en la bitácora */
     IF ISNULL(cfg.fn_param(@cliente, 'CYBER_SOLO_LECTURA'), '0') = '1'
     BEGIN
@@ -429,6 +437,12 @@ BEGIN
     IF @@TRANCOUNT > 0 AND @solo_mostrar = 0 THROW 50765, 'El arribo a CYBER no puede correr dentro de una transacción.', 1;
 
     BEGIN TRY
+        IF ops.fn_corrida_sin_cyber(@id_corrida) = 1 AND @solo_mostrar = 0
+        BEGIN
+            SET @msg = CONCAT(N'La corrida ', @id_corrida, N' se corrió sin CYBER (@sin_cyber = 1): no se arriba. Para arribarla: UPDATE ops.CORRIDA SET SIN_CYBER = 0 WHERE ID_CORRIDA = ',
+                              @id_corrida, N'; y vuelve a correr EXEC ops.sp_arribar_cyber ', @id_corrida, N', ''', @que, N''';');
+            THROW 50781, @msg, 1;
+        END;
         /* Antes de tocar CYBER: el store que se va a ejecutar debe existir y estar VALID. Si falta, no se vacía ninguna tabla de trabajo. */
         SET @cli = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
         IF @solo_mostrar = 0 AND ISNULL(cfg.fn_param(@cli, 'CYBER_SOLO_LECTURA'), '0') <> '1'
@@ -755,6 +769,12 @@ BEGIN
     IF @id IS NULL
     BEGIN
         SET @resultado = N'SIN ASIGNACION OK DEL DIA';
+        SELECT @resultado AS ARRIBO;
+        RETURN;
+    END;
+    IF ops.fn_corrida_sin_cyber(@id) = 1
+    BEGIN
+        SET @resultado = N'SIN CYBER (corrida con @sin_cyber = 1: no se arriba)';
         SELECT @resultado AS ARRIBO;
         RETURN;
     END;
