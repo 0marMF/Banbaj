@@ -31,4 +31,8 @@ pandoc ACTUALIZAR_SERVIDOR.md -f gfm --reference-doc=tools/plantilla_word.docx \
 # Saldos de temporada (descuentos navideños): regla, respuestas del banco y operación
 pandoc docs/SALDOS_TEMPORADA_486.md -f gfm --reference-doc=tools/plantilla_word.docx \
   -o "docs/Saldos de temporada Banbaj 486.docx"
+# Permisos en CYBER (para el DBA de Oracle): tablas y stores que usa Banbaj y qué necesita en cada uno
+pandoc docs/PERMISOS_CYBER_486.md -f markdown --reference-doc=tools/plantilla_word.docx \
+  --toc --toc-depth=2 -M toc-title=Contenido -M lang=es-MX -s \
+  -o "docs/Permisos en CYBER Banbaj 486.docx"
 echo "Listo: docs/*.docx"
