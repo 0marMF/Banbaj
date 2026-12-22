@@ -5,7 +5,7 @@ subtitle: "Tablas y stores que usa Banbaj y qué necesita en cada uno"
 
 # Para qué es este documento
 
-Banbaj 486 (asignación y actualización de Banco Bajío en SQL Server) se conecta a CYBER (Oracle) por un servidor vinculado. Este documento es para el administrador de la base de datos de CYBER: dice qué objetos del esquema `RCVRY` usa Banbaj, qué operación hace en cada uno y para qué proceso.
+Banbaj 486 (asignación y actualización de Banco Bajío en SQL Server) se conecta a CYBER (Oracle) por un servidor vinculado. Este documento es para el administrador de la base de datos de CYBER: dice qué objetos del esquema `RCVRY` usa Banbaj, qué operación hace en cada uno, para qué proceso y **las consultas y sentencias exactas** que corre, con las columnas que lee y escribe.
 
 **El administrador decide cómo dar los permisos** (GRANT directo, rol, sinónimos, store intermedio, etc.). Aquí solo está lo que Banbaj necesita poder hacer.
 
@@ -45,89 +45,231 @@ Notas generales:
 
 Las consultas a `ALL_OBJECTS` y `ALL_ERRORS` (el diagnóstico revisa que los tres stores existan, estén VALID y, si no compilan, trae sus errores) solo ven lo que el usuario puede usar, así que no requieren permiso adicional.
 
-# Detalle por objeto
+# Detalle por objeto: consultas y sentencias
 
-## Tablas de CYBER
+Estas son las consultas y sentencias **tal como las manda Banbaj**. Las que llevan `<...>` cambian en cada cuenta o cada día. El cliente siempre es `'486'`. Las escrituras (`UPDATE`, `INSERT`) van una por cuenta, en bloques PL/SQL de 200 sentencias con `COMMIT` al final de cada bloque.
 
-### DELQMST
+## DELQMST
 
-- **SELECT:** cuentas activas del 486 y su estatus (`DMACRC2`), detectar cuándo ya se subieron los saldos (arribo automático), validar los saldos y verificar que los scripts se aplicaron.
-- **UPDATE**, por medio de los scripts que genera cada corrida:
+**Lectura**
 
-| Columnas | Script | Proceso |
-|---|---|---|
-| `DMCURBAL` | `ACT_SALDOS` | Actualización (saldos) |
-| `DMAMTDLQ` | `ACT_VENCIDO` | Actualización (vencido) |
-| `DMSTATUS` | `RETIRO` | Retiro de cuentas |
-| `DMACAC2`, `DMACRC2`, `DMACDT2`, `DMACSC2` (a NULL) | `BLANQUEO_STATUS` | Blanqueo de estatus |
+```sql
+-- Estatus de las cuentas activas (bajada diaria)
+select DMCOMPANY, DMADL1, DMACCT, DMACRC2, DMACAC2, TO_CHAR(DMACDT2, 'DD/MM/YYYY HH24:MI:SS'), DMACSC2, DMSSNUM
+from RCVRY.delqmst where DMACCTG = '1' and DMCOMPANY = '486' and DMSTATUS is null;
 
-Siempre con `WHERE` por cuenta (`DMACCTG`).
+-- Cuentas activas con fecha de actualización (detectar el arribo de saldos, validación del día)
+select DMACCT, to_char(DMHOSTUP, 'YYYYMMDD')
+from RCVRY.delqmst where DMACCTG = '1' and DMCOMPANY = '486' and DMSTATUS is null;
 
-### UDA1
+-- Verificar que los scripts se aplicaron (junto con UDA1)
+select d.DMACCT, to_char(d.DMCURBAL), to_char(d.DMAMTDLQ), d.DMBPHONE, to_char(u.U1PAGMIN), u.U1ARCOD1, d.DMSTATUS
+from RCVRY.delqmst d left join RCVRY.uda1 u on u.U1ACCT = d.DMACCT
+where d.DMACCTG = '1' and d.DMCOMPANY = '486' and d.DMSTATUS is null;
 
-- **SELECT:** verificar que los scripts se aplicaron y para las vistas de usuarios (AEM y MIS).
-- **UPDATE**, siempre con `WHERE` por cuenta:
+-- Vistas de usuarios AEM y MIS (estatus y días de abandono)
+select d.dmacct, d.DMACRC2, r.ABAN_SR
+from RCVRY.delqmst d left join RCVRY.RPT_DAT_486_1 r on r.CUENTA = d.dmacct
+where d.dmacctg = '1' and d.dmcompany = '486' and d.dmstatus is null;
 
-| Columnas | Script | Proceso |
-|---|---|---|
-| `U1PAGMIN` | `ACT_PAGMIN` | Actualización (pago mínimo) |
-| `U1ARCOD1` (PVS y REE) | `ACT_PVS_REE` | Actualización |
-| `U1ACTASIG`, `U1VDOASIG`, `U1MINASIG`, `U1USO1` a `U1USO3` | `ACT_PVS_REE` | Actualización (saldos de temporada) |
-| `U1EXT2` (ETIQUETA6) | `ACT_PVS_REE` | Actualización (blanqueo de la etiqueta) |
+-- Diagnóstico
+select count(*) from RCVRY.delqmst where dmacctg = '1' and dmcompany = '486' and dmstatus is null;
+```
 
-### RPT_DAT_486_1
+También se usa en los `join` de las consultas de `ADDRESS`, `PHONE` y `PMTFIL` (abajo), para limitar todo a las cuentas activas del 486.
 
-- **SELECT:** días desde la última gestión (`ABAN_SR`) para las vistas de usuarios. Solo se lee; Banbaj no ejecuta `PROC_DAT_486`.
+**Escritura** (una sentencia por cuenta)
 
-### PHONE y PHONE_G1
+```sql
+-- Actualización: saldos (script ACT_SALDOS)
+update RCVRY.delqmst set DMCURBAL='<saldo>', dmbphone='<segmento>' Where dmacctg='1' And dmacct='<cuenta>';
 
-- **SELECT:** detectar cuándo ya se subieron los teléfonos, bajar los teléfonos de las cuentas y, en la depuración por diferencia, la foto de los teléfonos actuales.
+-- Actualización: vencido (script ACT_VENCIDO)
+update RCVRY.delqmst set dmamtdlq='<vencido>' Where dmacctg='1' And dmacct='<cuenta>';
 
-### PHNVAL
+-- Retiro de cuentas (script RETIRO)
+update RCVRY.delqmst set dmstatus='<status>' where dmacctg='1' and dmacct='<cuenta>';
 
-- **SELECT:** ladas válidas. Se copia una vez al mes a SQL Server.
+-- Blanqueo de estatus (script BLANQUEO_STATUS)
+update RCVRY.delqmst set DMACAC2=NULL, DMACRC2=NULL, DMACDT2=NULL, DMACSC2=NULL WHERE DMACCTG='1' AND DMACCT='<cuenta>';
+```
 
-### PMTFIL
+Columnas que se actualizan: `DMCURBAL`, `DMBPHONE`, `DMAMTDLQ`, `DMSTATUS`, `DMACAC2`, `DMACRC2`, `DMACDT2`, `DMACSC2`.
 
-- **SELECT:** pagos aplicados en CYBER, para el cuadre contra los pagos del banco.
+## UDA1
 
-### ADDRESS
+**Lectura**
 
-- **SELECT:** saber qué correos ya existen.
-- **INSERT:** solo los correos nuevos de las cuentas asignadas (paso `MAIL_INSERTA_NUEVOS` de la depuración de correos). No se modifican ni se borran renglones existentes; la activación e inactivación la hace el store `JSP_CORREOS_486_BANBAJ`.
+```sql
+-- Etiqueta 6 actual de las cuentas del 486
+select u1acct, u1ext2 from RCVRY.uda1 where u1acct like '486-%' and u1ext2 is not null;
+```
 
-### JSP_VALIDADOR_TELEFONOS
+Además se usa en el `left join` de la verificación (arriba, sección DELQMST) y, si se configura alguna columna de `UDA1`, en las vistas de usuarios.
 
-- **SELECT** e **INSERT** (`CLIENTE`, `FECHA`, `TOTAL_TELS`): el registro del total de teléfonos que se suben.
+**Escritura** (una sentencia por cuenta, script de la actualización)
 
-### RPT_LOG_CYBER_REG y RPT_LOG_CYBER
+```sql
+-- Pago mínimo (ACT_PAGMIN)
+update RCVRY.uda1 set u1pagmin='<pago mínimo>' Where u1acct='<cuenta>';
 
-Bandera **416** (proceso de actualización de PHONE G1 y ADDRESS G1 del 486), la misma que usan los procesos actuales:
+-- PVS y REE (ACT_PVS_REE)
+update RCVRY.uda1 set u1arcod1='<pvs>' ,u1arcod3='<ree>' Where u1acct='<cuenta>';
 
-- `RPT_LOG_CYBER_REG`: **SELECT** y **UPDATE** de `STATUS` y `ETAPA` (1 = actualizando al empezar, 0 al terminar).
-- `RPT_LOG_CYBER`: **INSERT** del registro de inicio y fin.
+-- Saldos de temporada (ACT_PVS_REE, noviembre a febrero)
+update RCVRY.uda1 set u1actasig='<saldo1>' ,u1vdoasig='<saldo2>' ,u1minasig='<saldo3>' ,u1uso1='<..>' ,u1uso2='<..>' ,u1uso3='<..>' Where u1acct='<cuenta>';
+
+-- Blanqueo de la etiqueta 6 (ACT_PVS_REE)
+update RCVRY.uda1 set u1ext2='' Where u1acct='<cuenta>';
+```
+
+Columnas que se actualizan: `U1PAGMIN`, `U1ARCOD1`, `U1ARCOD3`, `U1ACTASIG`, `U1VDOASIG`, `U1MINASIG`, `U1USO1`, `U1USO2`, `U1USO3`, `U1EXT2`.
+
+## RPT_DAT_486_1
+
+Solo lectura, en el `left join` de las vistas de usuarios (sección DELQMST): columnas `CUENTA` y `ABAN_SR`. Banbaj no ejecuta `PROC_DAT_486`.
+
+```sql
+select count(*) from RCVRY.RPT_DAT_486_1;   -- diagnóstico
+```
+
+## PHONE
+
+Solo lectura.
+
+```sql
+-- Teléfonos activos de las cuentas (bajada)
+select p.PHACCT, p.PHAREACODE, p.PHPHONE from RCVRY.delqmst d join RCVRY.phone p on p.PHACCTG = d.DMACCTG and p.PHACCT = d.DMACCT
+where d.DMACCTG = '1' and d.DMCOMPANY = '486' and p.PHSTATUS = 'A';
+
+-- Foto para la depuración por diferencia
+select p.PHACCT, p.PHAREACODE, p.PHPHONE, p.PHSTATUS, p.PHSTCOLLID from RCVRY.phone p
+join RCVRY.delqmst d on d.DMACCTG = p.PHACCTG and d.DMACCT = p.PHACCT
+where d.DMACCTG = '1' and d.DMCOMPANY = '486' and d.DMSTATUS is null;
+```
+
+## PHONE_G1
+
+Solo lectura.
+
+```sql
+-- Detectar que ya se subió el SCBTEL
+select PHACCT, PHAREACODE, PHPHONE from RCVRY.phone_g1 where PHACCTG = '1' and PHACCT like '486-%';
+```
+
+## PHNVAL
+
+Solo lectura, una vez al mes.
+
+```sql
+select VTCOMUNA, VTARECOD, VTLENGTH from RCVRY.PHNVAL;
+```
+
+## PMTFIL
+
+Solo lectura, para el cuadre de pagos del día.
+
+```sql
+select PMACCT, TO_CHAR(PMAMOUNT, 'FM999999999990.00'), TO_CHAR(PMEDATE, 'DD/MM/YYYY') from RCVRY.pmtfil
+where PMACCTG = '1' and PMACCT in (select DMACCT from RCVRY.delqmst where DMCOMPANY = '486')
+and TRUNC(PMEDATE) = TO_DATE('<AAAA-MM-DD>', 'YYYY-MM-DD');
+```
+
+## ADDRESS
+
+```sql
+-- Lectura: correos que ya existen en las cuentas activas
+select a.ADACCT, a.ADADDR1 from RCVRY.Address a join RCVRY.delqmst d on d.DMACCTG = a.ADACCTG and d.DMACCT = a.ADACCT
+where d.DMACCTG = '1' and d.DMCOMPANY = '486' and d.DMSTATUS is null and a.ADTYPE = '3';
+
+-- Escritura: solo correos nuevos (paso MAIL_INSERTA_NUEVOS), mismo formato que el proceso anterior (email.PRG)
+INSERT INTO RCVRY.ADDRESS VALUES('<ssnum>','3','','<correo>','','','','','','A','','1','<cuenta>',
+  TO_DATE('<DD/MM/YY HH24:MI:SS>','DD/MM/YY HH24:MI:SS'),'zzasg','zzasg',TO_DATE('<DD/MM/YY HH24:MI:SS>','DD/MM/YY HH24:MI:SS'),'');
+```
+
+No se modifican ni se borran renglones de `ADDRESS`; la activación e inactivación la hace el store `JSP_CORREOS_486_BANBAJ`.
+
+## JSP_VALIDADOR_TELEFONOS
+
+```sql
+-- Renglón del día con el total de teléfonos que se suben (antes lo insertaba FoxPro)
+INSERT INTO RCVRY.JSP_VALIDADOR_TELEFONOS (CLIENTE, FECHA, TOTAL_TELS)
+SELECT '486', SYSDATE, <total> FROM DUAL
+WHERE NOT EXISTS (SELECT 1 FROM RCVRY.JSP_VALIDADOR_TELEFONOS WHERE CLIENTE = '486' AND FIN IS NULL AND TRUNC(FECHA) = TRUNC(SYSDATE));
+```
+
+El store `JSP_TEL_REMESA_486_BANBAJ` completa ese renglón al terminar.
+
+## RPT_LOG_CYBER_REG y RPT_LOG_CYBER (bandera 416)
+
+```sql
+-- Al empezar la depuración de teléfonos o de correos
+UPDATE RCVRY.RPT_LOG_CYBER_REG SET STATUS=1, ETAPA='INICIA ACTUALIZACION PHONE 486', ACTIVADO=SYSDATE where id_proc=416;
+INSERT INTO RCVRY.rpt_log_cyber VALUES(416,1,SYSDATE,'PRODUCCION','ACTUALIZANDO PHONE G1 486');
+
+-- Al terminar
+UPDATE RCVRY.RPT_LOG_CYBER_REG SET STATUS=0, ETAPA='FINALIZA ACTUALIZACION PHONE G1 486' where id_proc=416;
+INSERT INTO RCVRY.rpt_log_cyber VALUES(416,2,SYSDATE,'PRODUCCION','FINALIZA PROCESO ACTUALIZACION PHONE G1 486');
+
+-- Diagnóstico: estado de la bandera
+select nvl(max(status), -1) from RCVRY.rpt_log_cyber_reg where id_proc = 416;
+```
+
+Para correos son las mismas sentencias con `ADDRESS` en el texto de `ETAPA`.
 
 ## Tablas de trabajo (remesas)
 
-Son tablas que solo usa el 486. Cada depuración vacía la tabla, la llena con la remesa del día y después ejecuta el store correspondiente.
+Cada depuración vacía su tabla, la llena con la remesa del día, cuenta lo cargado (debe cuadrar con el archivo de Banbaj) y después ejecuta el store. El `TRUNCATE` va dentro del bloque PL/SQL como `EXECUTE IMMEDIATE 'TRUNCATE TABLE RCVRY.<tabla>'`.
 
-| Tabla | Operaciones | Columnas que llena |
-|---|---|---|
-| `JSP_TAB_TEL_REMESA_486` | Vaciar, INSERT, SELECT (Banbaj cuenta lo cargado y lo compara con su archivo antes de ejecutar el store) | Las de la remesa de teléfonos (como `LOAD_TEL_REMESA.CTL`) |
-| `JSP_TAB_MAIL_REMESA_486` | Vaciar, INSERT, SELECT | Las de la remesa de correos (como `LOAD_MAIL_REMESA.CTL`) |
-| `JSP_TAB_TEL_DEPURA_486` | Vaciar, INSERT, SELECT | `CUENTA`, `AREA`, `TELEFONO`, `ACCION` (solo lo que cambia) |
+```sql
+-- JSP_TAB_TEL_REMESA_486 (teléfonos, modo ACTUAL)
+TRUNCATE TABLE RCVRY.JSP_TAB_TEL_REMESA_486;
+INSERT INTO RCVRY.JSP_TAB_TEL_REMESA_486 (CUENTA,AREA,TELEFONO,TIPOTEL) VALUES ('<cuenta>', '<lada>', '<teléfono>', '<tipo>');
+select count(*) from RCVRY.JSP_TAB_TEL_REMESA_486;
+
+-- JSP_TAB_MAIL_REMESA_486 (correos)
+TRUNCATE TABLE RCVRY.JSP_TAB_MAIL_REMESA_486;
+INSERT INTO RCVRY.JSP_TAB_MAIL_REMESA_486 (CUENTA,CORREO) VALUES ('<cuenta>', '<correo>');
+select count(*) from RCVRY.JSP_TAB_MAIL_REMESA_486;
+
+-- JSP_TAB_TEL_DEPURA_486 (teléfonos, modo DIFERENCIA: solo lo que cambia)
+TRUNCATE TABLE RCVRY.JSP_TAB_TEL_DEPURA_486;
+INSERT INTO RCVRY.JSP_TAB_TEL_DEPURA_486 (CUENTA, AREA, TELEFONO, ACCION) VALUES ('<cuenta>', '<lada>', '<teléfono>', '<A/I>');
+select count(*) from RCVRY.JSP_TAB_TEL_DEPURA_486;
+```
+
+Sobre el `TRUNCATE`, ver la nota (*) del resumen: Banbaj puede cambiarlo por `DELETE FROM RCVRY.<tabla>;` si así se prefiere.
 
 ## Stores
 
-Los tres son **nuevos de Banbaj**; los de producción no se tocan. Sus scripts están en `cyber/486/oracle/` del repositorio.
+Se llaman dentro de un bloque PL/SQL:
 
-| Store | Qué hace | Lo llama |
-|---|---|---|
-| `JSP_CORREOS_486_BANBAJ` | Con la remesa de `JSP_TAB_MAIL_REMESA_486`, activa los correos del 486 que vienen en ella e inactiva los que ya no vienen | Depuración de correos |
-| `JSP_TEL_REMESA_486_BANBAJ` | Con la remesa completa de `JSP_TAB_TEL_REMESA_486`, activa e inactiva teléfonos del 486 | Depuración de teléfonos (modo `ACTUAL`) |
-| `JSP_TELEFONOS_DEPURA_486` | Aplica solo los cambios de `JSP_TAB_TEL_DEPURA_486` | Depuración de teléfonos (modo `DIFERENCIA`) |
+```sql
+BEGIN RCVRY.JSP_CORREOS_486_BANBAJ; COMMIT; END;
+BEGIN RCVRY.JSP_TEL_REMESA_486_BANBAJ; COMMIT; END;                                   -- modo ACTUAL
+BEGIN RCVRY.JSP_TELEFONOS_DEPURA_486(416, <cambios>, <quejas>); COMMIT; END;           -- modo DIFERENCIA
+```
 
-El usuario de Banbaj solo necesita **EXECUTE**. Si los stores son de derechos del definidor (lo normal), lo que hacen por dentro corre con los permisos de `RCVRY`.
+| Store | Qué hace |
+|---|---|
+| `JSP_CORREOS_486_BANBAJ` | Con la remesa de `JSP_TAB_MAIL_REMESA_486`, activa los correos del 486 que vienen en ella e inactiva los que ya no vienen |
+| `JSP_TEL_REMESA_486_BANBAJ` | Con la remesa completa de `JSP_TAB_TEL_REMESA_486`, activa e inactiva teléfonos del 486 |
+| `JSP_TELEFONOS_DEPURA_486` | Aplica solo los cambios de `JSP_TAB_TEL_DEPURA_486` |
+
+Los tres son **nuevos de Banbaj** (scripts en `cyber/486/oracle/` del repositorio); los de producción no se tocan. Si son de derechos del definidor (lo normal), lo que hacen por dentro corre con los permisos de `RCVRY`, y el usuario de Banbaj solo necesita `EXECUTE`.
+
+## Diccionario de Oracle
+
+El diagnóstico revisa los tres stores. Las vistas `ALL_` solo muestran lo que el usuario puede usar, así que no requieren permiso adicional.
+
+```sql
+select owner || '.' || object_name, status from all_objects where object_type = 'PROCEDURE'
+and ((owner = 'RCVRY' and object_name = 'JSP_CORREOS_486_BANBAJ') or (owner = 'RCVRY' and object_name = 'JSP_TEL_REMESA_486_BANBAJ')
+     or (owner = 'RCVRY' and object_name = 'JSP_TELEFONOS_DEPURA_486'));
+
+-- Solo si alguno sale INVALID: sus errores de compilación
+select name || ' linea ' || line || ', col ' || position || ': ' || text from all_errors where attribute = 'ERROR' and owner = 'RCVRY' and name = '<store>';
+```
 
 # Después de crear el usuario
 
