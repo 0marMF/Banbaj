@@ -129,7 +129,10 @@ CREATE OR ALTER PROCEDURE ops.sp_exportar_salidas
     @enviar_zip   BIT           = 0,        -- 1 = correo de devolución: Operación con el ZIP, AEM en copia oculta sin él
     @solo_mostrar BIT           = 0,
     @sin_subcarpeta BIT         = 0,        -- 1 = escribe directo en @carpeta, sin <aaaammdd>_corrida<id>\
-    @excluir      NVARCHAR(400) = NULL      -- archivos que todavía no se escriben (ops.fn_archivos_diferidos: SCBTEL y gescar esperan su paso del arribo)
+    @excluir      NVARCHAR(400) = NULL,     -- archivos que todavía no se escriben (ops.fn_archivos_diferidos: SCBTEL y gescar esperan su paso del arribo)
+    @zip_nombre   NVARCHAR(200) = NULL,     -- nombre del ZIP sin .zip ({MMDDAAAA}, {AAAAMMDD} y {HHMMSS} con la fecha y hora de ahora); NULL = el de siempre
+    @zip_clave    NVARCHAR(256) = NULL,     -- contraseña del ZIP; NULL = credencial ZIP_RETIROS
+    @zip_ruta_out NVARCHAR(400) = NULL OUTPUT
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -206,6 +209,15 @@ BEGIN
             PRINT CONCAT('ZIP: la corrida no tiene archivos ', @zip, '; no se arma.');
         ELSE
         BEGIN
+            IF NULLIF(@zip_nombre, N'') IS NOT NULL
+            BEGIN
+                IF @zip_nombre LIKE N'%[\/:*?"<>|]%' THROW 50854, 'Nombre de ZIP inválido.', 1;
+                SET @zip_ruta = @carpeta_zip + REPLACE(REPLACE(REPLACE(@zip_nombre,
+                                    N'{MMDDAAAA}', REPLACE(CONVERT(CHAR(10), @ahora, 101), '/', '')),
+                                    N'{AAAAMMDD}', CONVERT(CHAR(8), @ahora, 112)),
+                                    N'{HHMMSS}', REPLACE(CONVERT(CHAR(8), @ahora, 108), ':', '')) + N'.zip';
+            END
+            ELSE
             SET @zip_ruta = @carpeta_zip
                 + CASE WHEN UPPER(LTRIM(RTRIM(@zip))) = 'RETIROS' THEN N'RETIROS_PAG_' + @cliente ELSE REPLACE(UPPER(@zip), N',', N'_') + N'_' + @cliente END
                 + N'_' + REPLACE(CONVERT(CHAR(10), @ahora, 101), '/', '') + REPLACE(CONVERT(CHAR(8), @ahora, 108), ':', '') + N'.zip';
@@ -281,7 +293,10 @@ BEGIN
     BEGIN
         DECLARE @u NVARCHAR(128), @clave NVARCHAR(256);
         DECLARE @salida TABLE (L NVARCHAR(4000));
-        EXEC cfg.sp_credencial_leer 'ZIP_RETIROS', @u OUTPUT, @clave OUTPUT;
+        IF NULLIF(@zip_clave, N'') IS NOT NULL
+            SET @clave = @zip_clave;
+        ELSE
+            EXEC cfg.sp_credencial_leer 'ZIP_RETIROS', @u OUTPUT, @clave OUTPUT;
         SET @clave = REPLACE(REPLACE(@clave, N'{MM}', RIGHT('0' + CAST(MONTH(@ahora) AS VARCHAR(2)), 2)), N'{AAAA}', CAST(YEAR(@ahora) AS VARCHAR(4)));
         IF @clave LIKE N'%["%&|<>^]%' THROW 50852, 'La contraseña del ZIP no puede llevar " % & | < > ^ (los interpreta la línea de comandos).', 1;
         SET @zip_cmd = REPLACE(@zip_mostrar, N'-p"********"', N'-p"' + @clave + N'"');
@@ -293,6 +308,7 @@ BEGIN
             THROW 50853, @msg, 1;
         END;
         PRINT CONCAT('ZIP con contraseña: ', @zip_ruta);
+        SET @zip_ruta_out = @zip_ruta;
         IF @enviar_zip = 1
             EXEC ops.sp_aviso_devolucion @id_corrida, @zip_ruta;
     END;

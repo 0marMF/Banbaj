@@ -725,6 +725,10 @@ PARAMETROS = [
      "SALDO_VEN=SDO_VDO,ETIQUETA10=ETIQUETA,MORA=ETIQUETA1",
      "ETIQUETAS486.xlsx: nombre en el DAT de Operación = columna de nuestro DAT (ETIQUETA6 sale de la base maestra: REE, catálogos ETIQUETA6_TDC y ETIQUETA6_CONSUMO)"),
     ("CORREO_PRUEBA_PARA", "", "Pruebas de entorno: si tiene una dirección, todos los correos van solo ahí con [PRUEBA] en el asunto. Lo pone y lo quita ops.sp_prueba_modo; vacío en producción"),
+    ("REPORTES_OPERACION", "1", "1 = al terminar cada asignación y actualización se mandan a Operación los reportes de DAT, teléfonos y correos (CSV en ZIP con contraseña, antes dat486.prg); 0 = no"),
+    ("REPORTE_CLAVE_SERVIDOR", "", "Servidor vinculado de donde sale la contraseña del ZIP de los reportes a Operación; vacío = TELBAJ_LINKED_SERVER (192.168.50.53)"),
+    ("REPORTE_CLAVE_TABLA", "agenda.dbo.contra", "Tabla (base.esquema.tabla) con la contraseña del ZIP de los reportes a Operación (columnas cartera y contra; se toman los primeros 8 caracteres)"),
+    ("REPORTE_CLAVE_CARTERA", "BAJIO", "Cartera de la contraseña del ZIP de los reportes a Operación en REPORTE_CLAVE_TABLA"),
     ("CORREO_LISTAS_SILENCIO", "OPERACION_ASIG_486,DEVOLUCION_OPERACION_486,DEVOLUCION_AEM_486,AEM_486", "Listas que no reciben correo en una corrida en silencio (sp_asignacion_486 / sp_actualizacion_486 con @sin_correos = 1); las demás (Asignaciones) sí"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
     ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
@@ -882,6 +886,117 @@ CAMPOS_SALIDA = {
     "RETIROS": [("FOLIO", 0, "TEXTO", "d.FOLIO"), ("CUENTA2", 0, "TEXTO", "d.CUENTA2"), ("MOTIVO", 0, "TEXTO", "d.MOTIVO_BAJA")],
 }
 CAMPOS_SALIDA["SCBPAG_FALTANTES"] = CAMPOS_SALIDA["SCBPAG"]
+
+# ---------------------------------------------------------------- Reportes a Operación (antes dat486.prg)
+# DAT, teléfonos y correos en CSV (coma, comillas, encabezado), mismas columnas que los .xls de hoy.
+# d = dat.DAT_486 (Banbaj), r = stg.CYBER_RPT_DAT (RPT_DAT_486_1 al momento), a = stg.CYBER_ACTFIL_REP, p = stg.CYBER_PHONE_ALTA
+def _t(expr):
+    """Texto sin saltos de línea (el CSV debe tener un renglón por registro)."""
+    return f"REPLACE(REPLACE({expr}, CHAR(13), ' '), CHAR(10), ' ')"
+
+_CP = "CASE WHEN LEN(d.DIRECC3) = 4 THEN '0' + d.DIRECC3 ELSE d.DIRECC3 END"
+_ENTERO_O_DEC = "CASE WHEN {x} = FLOOR({x}) THEN CONVERT(VARCHAR(30), CAST({x} AS DECIMAL(18,0))) ELSE CONVERT(VARCHAR(30), CAST({x} AS DECIMAL(18,2))) END"
+REPORTE_ORIGEN_DAT = "dat.DAT_486 d LEFT JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente"
+REPORTE_ORIGEN_TEL = ("ops.TELEFONO t JOIN dat.DAT_486 d ON d.CUENTA2 = t.CUENTA2 AND d.CLIENTE = @cliente "
+                      "LEFT JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = t.CUENTA2 LEFT JOIN stg.CYBER_ACTFIL_REP a ON a.CUENTA = t.CUENTA2 "
+                      "LEFT JOIN stg.CYBER_PHONE_ALTA p ON p.CUENTA = t.CUENTA2 AND p.AREA = t.AREA AND p.TELEFONO = t.TELEFONO "
+                      "WHERE t.ID_CORRIDA = ops.fn_reporte_corrida_asig(@id_corrida)")
+REPORTE_ORIGEN_COR = ("ops.CORREO c JOIN dat.DAT_486 d ON d.CUENTA2 = c.CUENTA2 AND d.CLIENTE = @cliente "
+                      "WHERE c.ID_CORRIDA = ops.fn_reporte_corrida_asig(@id_corrida)")
+SALIDAS_REPORTE = [
+    ("DAT_OPERACION", "REPORTE", 10, REPORTE_ORIGEN_DAT, "d.CUENTA2", ",", "dat_{MMDDAAAA}_{HHMMSS}.csv",
+     "Reporte a Operación: DAT (antes dat_….xls de dat486.prg)", 1, 1, 1),
+    ("TEL_OPERACION", "REPORTE", 20, REPORTE_ORIGEN_TEL, "t.CUENTA2, t.TIPOTEL, t.AREA, t.TELEFONO", ",", "TELEFONOS{MMDDAAAA}_{HHMMSS}.csv",
+     "Reporte a Operación: teléfonos de la última asignación (antes TELEFONOS….xls)", 1, 1, 1),
+    ("CORREO_OPERACION", "REPORTE", 30, REPORTE_ORIGEN_COR, "c.CUENTA2, c.CORREO", ",", "CORREO{MMDDAAAA}_{HHMMSS}.csv",
+     "Reporte a Operación: correos de la última asignación (antes CORREO….xls)", 1, 1, 1),
+]
+CAMPOS_REPORTE = {
+    "DAT_OPERACION": [
+        ("GRUPOCONT_", 0, "TEXTO", "ISNULL(r.GRUPO, '1')"),
+        ("FOLIO", 0, "TEXTO", "LTRIM(d.FOLIO)"),
+        ("CUENTA", 0, "TEXTO", "d.CUENTA2"),
+        ("NOMBRE", 0, "TEXTO", _t("d.NOMBRE1")),
+        ("DIR1", 0, "TEXTO", _t("d.DIRECC1")),
+        ("DIR2", 0, "TEXTO", _t("UPPER(d.DIRECC2)")),
+        ("DIR3", 0, "TEXTO", _t("UPPER(d.DIRECC4)")),
+        ("DIR4", 0, "TEXTO", f"cfg.fn_cp_estado({_CP})"),
+        ("CP", 0, "TEXTO", _CP),
+        ("CORREOS", 0, "TEXTO", "CONCAT(NULLIF(LTRIM(RTRIM(d.CORREO1)), '') + ';', NULLIF(LTRIM(RTRIM(d.CORREO2)), '') + ';')"),
+        ("CLIENTE", 0, "TEXTO", "d.CLIENTE"),
+        ("FE_ASIG", 0, "TEXTO", "CONVERT(CHAR(10), d.FE_ASIG, 101)"),
+        ("ESTATUS", 0, "TEXTO", "r.ESTATUS"),
+        ("SDO_ACT", 0, "IMPORTE", "d.SDO_ACT"),
+        ("CAPITAL", 0, "IMPORTE", "d.CAPITAL"),
+        ("TIPO", 0, "TEXTO", "d.TIPO"),
+        ("FEULT_GSR", 0, "TEXTO", "r.FE_ULT_SR"),
+        ("ULT_CA_SR", 0, "TEXTO", "r.ULT_CA_SR"),
+        ("ULT_CR_SR", 0, "TEXTO", "r.ULT_CR_SR"),
+        ("ABAN_SR", 0, "TEXTO", "r.ABAN_SR"),
+        ("FE_ULT_CR", 0, "TEXTO", "r.FE_ULT_CR"),
+        ("ABAN_CR", 0, "TEXTO", "r.ABAN_CR"),
+        ("TEL1", 0, "TEXTO", "r.TEL1"),
+        ("TEL2", 0, "TEXTO", "r.TEL2"),
+        ("TEL3", 0, "TEXTO", "r.TEL3"),
+        ("ETIQUETA4", 0, "TEXTO", "ISNULL(d.CTA_BANCO, d.CUENTA)"),
+        ("FE_PP", 0, "TEXTO", "r.FE_PP"),
+        ("NVA", 0, "TEXTO", "d.SUB_CTE"),
+        ("ULT_VISITA", 0, "TEXTO", "r.ULT_VISITA"),
+        ("ULT_CARTA", 0, "TEXTO", "r.ULT_CARTA"),
+        ("ULT_SMS", 0, "TEXTO", "r.ULT_SMS"),
+        ("ULT_DISCA", 0, "TEXTO", "r.ULT_DISCA"),
+        ("ULT_MAIL", 0, "TEXTO", "r.ULT_MAIL"),
+        ("SEG_CICLO", 0, "TEXTO", "r.SEG_CICLO"),
+        ("CLASIFICA", 0, "TEXTO", "r.CLASIFICA"),
+        ("PAG_MIN", 0, "TEXTO", _ENTERO_O_DEC.format(x="ISNULL(d.PAG_MIN, 0)")),
+        ("SUB_PRO", 0, "TEXTO", "r.SUB_PRO"),
+        ("LEYENDA", 0, "TEXTO", "d.RFC"),
+        ("SEGMENTO", 0, "TEXTO", "d.SEGMENTO"),
+        ("ETIQUETA2", 0, "TEXTO", "d.RIESGO"),
+        ("SALDO_VEN", 0, "TEXTO", _ENTERO_O_DEC.format(x="ISNULL(d.SDO_VDO, 0)")),
+        ("SALDO1", 0, "IMPORTE", "d.SALDO1"),
+        ("SALDO2", 0, "IMPORTE", "d.SALDO2"),
+        ("SALDO3", 0, "IMPORTE", "d.SALDO3"),
+        ("ULT_HERRA", 0, "TEXTO", "r.ULT_HERRA"),
+        ("CONT_VISIT", 0, "TEXTO", "r.CONT_VISITA"),
+        ("CONT_CARTA", 0, "TEXTO", "r.CONT_CARTA"),
+        ("CONT_SMS", 0, "TEXTO", "r.CONT_SMS"),
+        ("CONT_DIS", 0, "TEXTO", "r.CONT_DIS"),
+        ("CONT_MAIL", 0, "TEXTO", "r.CONT_MAIL"),
+        ("ETIQUETA3", 0, "TEXTO", "d.TRAMO"),
+        ("CUENTA2", 0, "TEXTO", "d.RIESGO"),
+        ("ETIQUETA5", 0, "TEXTO", "r.ETIQUETA_5"),
+        ("ETIQUETA6", 0, "TEXTO", "d.ETIQUETA6"),
+        ("CNT_LS", 0, "TEXTO", "r.CTN_LS"),
+        ("CNT_LE", 0, "TEXTO", "r.CTN_LE"),
+        ("ETIQUETA9", 0, "TEXTO", "d.GARAN"),
+        ("PVS", 0, "TEXTO", "d.PVS"),
+        ("ETIQUETA10", 0, "TEXTO", "r.ETIQUETA10"),
+        ("ETIQUETA12", 0, "TEXTO", "d.REE"),
+        ("ETIQUETA1", 0, "TEXTO", "d.ETIQUETA1"),
+    ],
+    "TEL_OPERACION": [
+        ("CUENTA", 0, "TEXTO", "t.CUENTA2"),
+        ("STATUS", 0, "CONSTANTE", "'A'"),
+        ("LADA", 0, "TEXTO", "t.AREA"),
+        ("TEL", 0, "TEXTO", "t.TELEFONO"),
+        ("NOMBRE", 0, "TEXTO", _t("d.NOMBRE1")),
+        ("FE_ALTA", 0, "TEXTO", "p.FE_ALTA"),
+        ("FOLIO", 0, "TEXTO", "LTRIM(d.FOLIO)"),
+        ("ESTATUS", 0, "TEXTO", "r.ESTATUS"),
+        ("SDO_ACT", 0, "IMPORTE", "d.SDO_ACT"),
+        ("FE_SMS", 0, "TEXTO", "a.FE_SMS"),
+        ("FE_EMAIL", 0, "TEXTO", "a.FE_EMAIL"),
+    ],
+    "CORREO_OPERACION": [
+        ("CUENTA", 0, "TEXTO", "c.CUENTA2"),
+        ("ESTATUS", 0, "CONSTANTE", "'A'"),
+        ("CORREO", 0, "TEXTO", "c.CORREO"),
+        ("NOMBRE", 0, "TEXTO", _t("d.NOMBRE1")),
+    ],
+}
+SALIDAS_ARCHIVO += SALIDAS_REPORTE
+CAMPOS_SALIDA.update(CAMPOS_REPORTE)
 ANCHOS_ESPERADOS = {"GESCAR_SINTEL": 119, "SCBTEL": 137, "GESCAR_NVA": 119, "GESCAR_REA": 119, "GESCAR_RETIRO": 119, "SCBPAG": 104,
                     "SCBPAG_FALTANTES": 104}
 
@@ -989,6 +1104,11 @@ PLANTILLAS = [
      TEXTO_DEVOLUCION, EXTRA_DEVOLUCION + "<p>Se adjunta el archivo de retiros.</p>", "Normal"),
     ("DEVOLUCION_486_AEM", "DEVOLUCION_AEM_486", "Devolucion del cliente BANCO BAJIO {{FECHA}}",
      TEXTO_DEVOLUCION, EXTRA_DEVOLUCION, "Normal"),
+    # Reportes a Operación (antes DO BANJIO de dat486.prg): ZIP con contraseña adjunto
+    ("REPORTES_OPERACION_486", "OPERACION_ASIG_486", "DAT BANCO BAJIO {{FECHA}}",
+     "Se adjuntan los reportes de DAT, teléfonos y correos de Banco Bajío al terminar la {{PROCESO}} del {{FECHA}} (corrida {{CORRIDA}}): "
+     "{{CUENTAS}} cuentas, {{TELEFONOS}} teléfonos y {{CORREOS}} correos.",
+     "<p>El ZIP tiene la contraseña de siempre.</p>", "Normal"),
     # Validaciones
     ("ALERTA_SDO_ACT_CONS_486", "OPERACION_ASIG_486", "EXISTEN CUENTAS NUEVAS DE CONSUMO CON SDO_ACT MENORES O IGUALES A CERO {{FECHA}}",
      "La base maestra de Consumo trae cuentas con saldo actual menor o igual a cero. Reportarlo al banco.",
@@ -1030,6 +1150,7 @@ TITULOS = {'INICIO_ASIG_486': 'Inicio de asignación',
            'CONFIRMACION_ASIG_486': 'Asignación realizada',
            'ALERTA_NUEVAS_486': 'Asignación grande',
            'DEVOLUCION_486': 'Devolución',
+           'REPORTES_OPERACION_486': 'Reportes de DAT, teléfonos y correos',
            'DEVOLUCION_486_AEM': 'Devolución',
            'ALERTA_SDO_ACT_CONS_486': 'Consumo con saldo menor o igual a cero',
            'PAGOS_NEGATIVOS_486': 'Pagos negativos',

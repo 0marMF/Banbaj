@@ -160,6 +160,8 @@ BEGIN
     END
     ELSE
         EXEC ops.sp_exportar_auto @id_corrida;
+    /* Reportes a Operación: DAT, teléfonos y correos en ZIP con contraseña (antes dat486.prg) */
+    EXEC ops.sp_reportes_operacion_auto @id_corrida;
     /* Vistas de usuarios: las cuentas nuevas salen sin datos de CYBER hasta que suben los saldos (se refresca otra vez en el arribo) */
     BEGIN TRY
         EXEC ops.sp_vistas_usuario_refrescar @id_corrida;
@@ -245,6 +247,8 @@ BEGIN
             EXEC ops.sp_log @id_corrida, 'ACT CYBER', 'ERROR', NULL, @msg;
         END CATCH;
     END;
+    /* Reportes a Operación: DAT, teléfonos y correos en ZIP con contraseña (antes dat486.prg) */
+    EXEC ops.sp_reportes_operacion_auto @id_corrida;
     /* Vistas de usuarios (AEM, MIS): bajada de CYBER (DELQMST, RPT_DAT_486_1) y tablas de cada usuario (VISTAS_USUARIO) */
     BEGIN TRY
         EXEC ops.sp_vistas_usuario_refrescar @id_corrida;
