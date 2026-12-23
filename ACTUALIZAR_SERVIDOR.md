@@ -52,6 +52,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 42 | Stores de Banbaj en CYBER: el diagnóstico dice cuál falta y el arribo se detiene antes de tocar CYBER si su store no está | `76_sp_arribo_cyber.sql`, `87_sp_diagnostico.sql` |
 | 43 | SQL Server 2017, segunda parte: RETIRO ARCHIVOS seguía fallando con `string_agg`. Además, los stores de teléfonos de CYBER no compilaban (ORA-00904 "SQLERRM") | `52_sp_exportar.sql`, `66_sp_dba.sql`, `76_sp_arribo_cyber.sql`, `78_sp_automatico.sql`, `80_sp_migracion.sql`, `87_sp_diagnostico.sql`; en CYBER: `cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql` y `JSP_TELEFONOS_DEPURA_486.sql` |
 | 44 | Corrida en silencio: asignación o actualización sin correos a Operación y AEM y/o sin CYBER (`@sin_correos`, `@sin_cyber`) | `01_esquemas_tablas.sql`, `10_funciones.sql`, `20_sp_comunes.sql`, `25_sp_correo.sql`, `60_sp_orquestadores.sql`, `62_sp_controles.sql`, `76_sp_arribo_cyber.sql` y la semilla (parámetro `CORREO_LISTAS_SILENCIO`) |
+| 45 | Reportes a Operación (DAT, teléfonos y correos) al terminar cada asignación y actualización: CSV en ZIP con la contraseña del 50.53, como `dat486.prg` | `01_esquemas_tablas.sql`, `52_sp_exportar.sql`, `56_sp_reportes_operacion.sql` (nuevo), `60_sp_orquestadores.sql` y la semilla |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -737,6 +738,36 @@ Si después se quiere subir a CYBER lo de esa corrida:
 UPDATE ops.CORRIDA SET SIN_CYBER = 0 WHERE ID_CORRIDA = <n>;
 EXEC ops.sp_arribar_cyber <n>, 'TELEFONOS';      -- o 'CORREOS'; en asignación, el arribo automático la toma en su siguiente vuelta
 ```
+
+### 45. Reportes a Operación: DAT, teléfonos y correos
+
+Reemplaza a `dat486.prg`. Al terminar cada **asignación** y cada **actualización**, Banbaj manda a Operación (lista `OPERACION_ASIG_486`) el ZIP **`dat_BANJIO_<MMDDAAAA>_<HHMMSS>.zip`**, con tres archivos:
+
+| Archivo | Columnas | Antes |
+|---|---|---|
+| `dat_<MMDDAAAA>_<HHMMSS>.csv` | Las 61 del DAT (mismos nombres y orden) | `dat_….xls` |
+| `TELEFONOS<MMDDAAAA>_<HHMMSS>.csv` | CUENTA, STATUS, LADA, TEL, NOMBRE, FE_ALTA, FOLIO, ESTATUS, SDO_ACT, FE_SMS, FE_EMAIL | `TELEFONOS….xls` |
+| `CORREO<MMDDAAAA>_<HHMMSS>.csv` | CUENTA, ESTATUS, CORREO, NOMBRE | `CORREO….xls` |
+
+- **Formato:** CSV separado por comas, cada campo entre comillas, con encabezado. Las fechas mantienen su formato: `MM/DD/AAAA` en FE_ASIG, FEULT_GSR y FE_ULT_CR; `DD/MM/AA` en las de gestión, FE_ALTA, FE_SMS y FE_EMAIL. Los importes van con dos decimales.
+- **Contraseña del ZIP:** la misma de hoy, de `agenda.dbo.contra` del 192.168.50.53 (cartera `BAJIO`, primeros 8 caracteres), por el servidor vinculado del 50.53. El usuario de `CYBER_SQL` necesita SELECT en esa tabla.
+- **Datos:**
+  - Lo que tiene Banbaj sale de su base: el DAT, y los teléfonos y correos de la última asignación, que llevan la remesa completa. Solo entran las cuentas que siguen en el DAT.
+  - Lo que solo tiene CYBER se baja en ese momento: gestión y abandono de `RPT_DAT_486_1` (Banbaj no corre `PROC_DAT_486`; lo corre CYBER), último SMS y correo de `ACTFIL`, y la fecha de alta del teléfono de `PHONE`. Para eso hace falta SELECT en `ACTFIL` (ya está en el documento de permisos).
+  - Si no se puede bajar de CYBER, los reportes salen igual, con esas columnas vacías, y la bitácora lo avisa (`REPORTES CYBER`).
+- Los archivos y el ZIP quedan en la carpeta de la corrida (`C:\BANBAJ\486\SALIDA\<fecha>_corrida<n>\`). Ya no se copia el DAT a `L:` ni van promesas ni IP.
+- Con `@sin_correos = 1` el ZIP se genera, pero no se manda. Con `REPORTES_OPERACION = 0` no se generan.
+
+La columna de origen de cada campo está en `cfg.SALIDA` (archivos `DAT_OPERACION`, `TEL_OPERACION` y `CORREO_OPERACION`): `d.` es el DAT de Banbaj y `r.` lo que se bajó de `RPT_DAT_486_1`. Si un campo no cuadra con el reporte anterior, se cambia su `EXPRESION` ahí, sin tocar código.
+
+Para repetirlos a mano (por ejemplo, si falló la contraseña o el correo):
+
+```sql
+EXEC ops.sp_reportes_operacion <corrida>;                 -- genera, escribe, arma el ZIP y lo manda
+EXEC ops.sp_reportes_operacion <corrida>, @enviar = 0;    -- sin correo
+```
+
+**Antes de quitar `dat486.prg`**, compara un reporte nuevo contra el último `.xls`: mismo número de cuentas y los mismos valores en algunas cuentas. Revisa sobre todo las columnas que se tomaron del DAT de Banbaj en lugar de CYBER (ETIQUETA2, ETIQUETA3, ETIQUETA4, LEYENDA, CUENTA2, ETIQUETA9 y ETIQUETA12).
 
 ### Verificación de estos cambios
 

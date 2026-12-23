@@ -22,8 +22,9 @@ Notas generales:
 |---|---|---|---|---|
 | `DELQMST` | Tabla | SELECT | UPDATE | Asignación, actualización, retiro, blanqueo |
 | `UDA1` | Tabla | SELECT | UPDATE | Actualización |
-| `RPT_DAT_486_1` | Tabla | SELECT | — | Vistas de usuarios (AEM y MIS) |
-| `PHONE` | Tabla | SELECT | — | Teléfonos |
+| `RPT_DAT_486_1` | Tabla | SELECT | — | Vistas de usuarios (AEM y MIS) y reporte de DAT a Operación |
+| `ACTFIL` | Tabla | SELECT | — | Reporte de teléfonos a Operación (último SMS y correo) |
+| `PHONE` | Tabla | SELECT | — | Teléfonos y reporte de teléfonos a Operación |
 | `PHONE_G1` | Tabla | SELECT | — | Teléfonos |
 | `PHNVAL` | Tabla | SELECT | — | Ladas válidas |
 | `PMTFIL` | Tabla | SELECT | — | Cuadre de pagos |
@@ -127,10 +128,31 @@ Columnas que se actualizan: `U1PAGMIN`, `U1ARCOD1`, `U1ARCOD3`, `U1ACTASIG`, `U1
 
 ## RPT_DAT_486_1
 
-Solo lectura, en el `left join` de las vistas de usuarios (sección DELQMST): columnas `CUENTA` y `ABAN_SR`. Banbaj no ejecuta `PROC_DAT_486`.
+Solo lectura. Banbaj no ejecuta `PROC_DAT_486`: toma la tabla como esté en ese momento.
 
 ```sql
+-- Vistas de usuarios: en el left join de la sección DELQMST (CUENTA y ABAN_SR)
+
+-- Reporte de DAT a Operación (al terminar cada asignación y actualización): la gestión que solo tiene CYBER
+select CUENTA, to_char(GRUPO), to_char(ESTATUS), to_char(FE_ULT_SR, 'MM/DD/YYYY'), to_char(ULT_CA_SR), to_char(ULT_CR_SR), to_char(ABAN_SR),
+       to_char(FE_ULT_CR, 'MM/DD/YYYY'), to_char(ABAN_CR), to_char(tel1), to_char(tel2), to_char(tel3), to_char(fe_pp),
+       to_char(ULT_VISITA), to_char(ULT_CARTA), to_char(ULT_SMS), to_char(ULT_DISCA), to_char(ULT_MAIL), to_char(SEG_CICLO), to_char(CLASIFICA),
+       to_char(sub_pro), to_char(ult_herra), to_char(CONT_VISITA), to_char(CONT_CARTA), to_char(CONT_SMS), to_char(CONT_DIS), to_char(CONT_MAIL),
+       to_char(ETIQUETA_5), to_char(Ctn_Ls), to_char(Ctn_Le), to_char(etiqueta10)
+from RCVRY.RPT_DAT_486_1;
+
 select count(*) from RCVRY.RPT_DAT_486_1;   -- diagnóstico
+```
+
+## ACTFIL
+
+Solo lectura, para el reporte de teléfonos a Operación: la fecha del último SMS y del último correo de cada cuenta activa (antes `phone.sql`).
+
+```sql
+select ACACCT, to_char(max(case when acrccode = 'SM' then acactdte end), 'DD/MM/RR'), to_char(max(case when acrccode = 'EM' then acactdte end), 'DD/MM/RR')
+from RCVRY.actfil where acacctg = '1' and ACACCODE = 'HR' and acrccode in ('SM', 'EM')
+and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = '1' and DMCOMPANY = '486' and DMSTATUS is null)
+group by ACACCT;
 ```
 
 ## PHONE
@@ -141,6 +163,10 @@ Solo lectura.
 -- Teléfonos activos de las cuentas (bajada)
 select p.PHACCT, p.PHAREACODE, p.PHPHONE from RCVRY.delqmst d join RCVRY.phone p on p.PHACCTG = d.DMACCTG and p.PHACCT = d.DMACCT
 where d.DMACCTG = '1' and d.DMCOMPANY = '486' and p.PHSTATUS = 'A';
+
+-- Fecha de alta de los teléfonos activos (reporte de teléfonos a Operación)
+select phacct, phareacode, phphone, to_char(min(phdate), 'DD/MM/RR') from RCVRY.PHONE
+where phacctg = '1' and phstatus = 'A' and phacct like '486-%' group by phacct, phareacode, phphone;
 
 -- Foto para la depuración por diferencia
 select p.PHACCT, p.PHAREACODE, p.PHPHONE, p.PHSTATUS, p.PHSTCOLLID from RCVRY.phone p
@@ -270,6 +296,16 @@ and ((owner = 'RCVRY' and object_name = 'JSP_CORREOS_486_BANBAJ') or (owner = 'R
 -- Solo si alguno sale INVALID: sus errores de compilación
 select name || ' linea ' || line || ', col ' || position || ': ' || text from all_errors where attribute = 'ERROR' and owner = 'RCVRY' and name = '<store>';
 ```
+
+# Fuera de CYBER: SQL Server 192.168.50.53
+
+No es parte de la base de CYBER, pero lo usa el mismo proceso. El usuario de SQL Server del 192.168.50.53 (credencial `CYBER_SQL` de Banbaj) necesita **SELECT en `agenda.dbo.contra`**, de donde sale la contraseña del ZIP de los reportes a Operación, como hoy:
+
+```sql
+SELECT COUNT(*), MAX(LTRIM(RTRIM(SUBSTRING(contra, 1, 8)))) FROM agenda.dbo.contra WHERE cartera = 'BAJIO';
+```
+
+Además conserva el SELECT que ya tiene en `telbaj`, `telbaj1` y `TENOVA1` (quejas de teléfonos).
 
 # Después de crear el usuario
 
