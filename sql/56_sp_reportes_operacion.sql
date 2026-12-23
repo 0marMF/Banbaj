@@ -189,7 +189,8 @@ BEGIN
     END;
     SET @msg = CONCAT(N'DAT ', ISNULL(@n_dat, 0), N' cuentas · teléfonos ', ISNULL(@n_tel, 0), N' · correos ', ISNULL(@n_cor, 0),
                       N' (de la asignación ', @asig, N') · ZIP: ', @zip, IIF(@enviar = 1, N' · enviado a Operación', N' · sin correo'));
-    EXEC ops.sp_log @id_corrida, 'REPORTES OPERACION', 'OK', ISNULL(@n_dat, 0), @msg;
+    SET @n_dat = ISNULL(@n_dat, 0);
+    EXEC ops.sp_log @id_corrida, 'REPORTES OPERACION', 'OK', @n_dat, @msg;
 END;
 GO
 
