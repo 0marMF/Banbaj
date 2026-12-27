@@ -64,9 +64,19 @@ BEGIN
             SET @msg = CONCAT(N'No existe el servidor vinculado ', @srv, N' para leer la contraseña del ZIP (EXEC cfg.sp_telbaj_conectar crea el del 192.168.50.53).');
             THROW 50561, @msg, 1;
         END;
-        SET @sql = N'SELECT @n = COUNT(*), @c = MAX(LTRIM(RTRIM(SUBSTRING(contra, 1, 8)))) FROM ' + QUOTENAME(@srv) + N'.'
-                 + QUOTENAME(PARSENAME(@tabla, 3)) + N'.' + QUOTENAME(PARSENAME(@tabla, 2)) + N'.' + QUOTENAME(PARSENAME(@tabla, 1)) + N' WHERE cartera = @cartera;';
-        EXEC sp_executesql @sql, N'@cartera NVARCHAR(50), @n INT OUTPUT, @c NVARCHAR(256) OUTPUT', @cartera = @cartera, @n = @n OUTPUT, @c = @clave OUTPUT;
+        IF @cartera LIKE N'%[^A-Za-z0-9_ ]%' THROW 50569, 'REPORTE_CLAVE_CARTERA con caracteres inválidos.', 1;
+        /* OPENQUERY: la consulta corre completa en el 50.53 (sin transacción distribuida) */
+        DECLARE @rq NVARCHAR(1000) = N'SELECT COUNT(*) AS N, MAX(LTRIM(RTRIM(SUBSTRING(contra, 1, 8)))) AS C FROM '
+                 + QUOTENAME(PARSENAME(@tabla, 3)) + N'.' + QUOTENAME(PARSENAME(@tabla, 2)) + N'.' + QUOTENAME(PARSENAME(@tabla, 1))
+                 + N' WHERE cartera = ''' + @cartera + N'''';
+        SET @sql = N'SELECT @n = N, @c = C FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@rq, N'''', N'''''') + N''');';
+        BEGIN TRY
+            EXEC sp_executesql @sql, N'@n INT OUTPUT, @c NVARCHAR(256) OUTPUT', @n = @n OUTPUT, @c = @clave OUTPUT;
+        END TRY
+        BEGIN CATCH
+            SET @msg = CONCAT(N'Contraseña del ZIP (', @tabla, N' en ', @srv, N'): ', ERROR_MESSAGE());
+            THROW 50570, @msg, 1;
+        END CATCH;
     END;
     IF NULLIF(@clave, N'') IS NULL
     BEGIN
@@ -87,7 +97,7 @@ BEGIN
     DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
     DECLARE @srv SYSNAME = ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), N''), N'CYBER'),
             @tab_r NVARCHAR(128) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'CYBER_TABLA_ABANDONO'))), N''), N'RCVRY.RPT_DAT_486_1'),
-            @q NVARCHAR(MAX), @sql NVARCHAR(MAX), @msg NVARCHAR(1000);
+            @q NVARCHAR(MAX), @sql NVARCHAR(MAX), @msg NVARCHAR(1000), @paso NVARCHAR(100) = N'';
     IF @tab_r LIKE N'%[^A-Za-z0-9_.]%' THROW 50563, 'CYBER_TABLA_ABANDONO con caracteres inválidos.', 1;
     IF @cliente LIKE '%[^0-9A-Za-z]%' THROW 50564, 'Cliente inválido.', 1;
     IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
@@ -96,26 +106,36 @@ BEGIN
         THROW 50565, @msg, 1;
     END;
     TRUNCATE TABLE stg.CYBER_RPT_DAT; TRUNCATE TABLE stg.CYBER_ACTFIL_REP; TRUNCATE TABLE stg.CYBER_PHONE_ALTA;
+    BEGIN TRY
 
-    SET @q = N'select CUENTA, to_char(GRUPO), to_char(ESTATUS), to_char(FE_ULT_SR, ''MM/DD/YYYY''), to_char(ULT_CA_SR), to_char(ULT_CR_SR), to_char(ABAN_SR), '
-           + N'to_char(FE_ULT_CR, ''MM/DD/YYYY''), to_char(ABAN_CR), to_char(tel1), to_char(tel2), to_char(tel3), to_char(fe_pp), '
-           + N'to_char(ULT_VISITA), to_char(ULT_CARTA), to_char(ULT_SMS), to_char(ULT_DISCA), to_char(ULT_MAIL), to_char(SEG_CICLO), to_char(CLASIFICA), '
-           + N'to_char(sub_pro), to_char(ult_herra), to_char(CONT_VISITA), to_char(CONT_CARTA), to_char(CONT_SMS), to_char(CONT_DIS), to_char(CONT_MAIL), '
-           + N'to_char(ETIQUETA_5), to_char(Ctn_Ls), to_char(Ctn_Le), to_char(etiqueta10) from ' + @tab_r;
-    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+    SET @q = N'select to_char(CUENTA) c01, to_char(GRUPO) c02, to_char(ESTATUS) c03, to_char(FE_ULT_SR, ''MM/DD/YYYY'') c04, to_char(ULT_CA_SR) c05, '
+           + N'to_char(ULT_CR_SR) c06, to_char(ABAN_SR) c07, to_char(FE_ULT_CR, ''MM/DD/YYYY'') c08, to_char(ABAN_CR) c09, to_char(tel1) c10, to_char(tel2) c11, '
+           + N'to_char(tel3) c12, to_char(fe_pp) c13, to_char(ULT_VISITA) c14, to_char(ULT_CARTA) c15, to_char(ULT_SMS) c16, to_char(ULT_DISCA) c17, '
+           + N'to_char(ULT_MAIL) c18, to_char(SEG_CICLO) c19, to_char(CLASIFICA) c20, to_char(sub_pro) c21, to_char(ult_herra) c22, to_char(CONT_VISITA) c23, '
+           + N'to_char(CONT_CARTA) c24, to_char(CONT_SMS) c25, to_char(CONT_DIS) c26, to_char(CONT_MAIL) c27, to_char(ETIQUETA_5) c28, to_char(Ctn_Ls) c29, '
+           + N'to_char(Ctn_Le) c30, to_char(etiqueta10) c31 from ' + @tab_r;
+    SET @paso = N'gestión de ' + @tab_r;
+    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
-    SET @q = N'select ACACCT, to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR''), to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') '
+    SET @q = N'select ACACCT c01, to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') c02, to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') c03 '
            + N'from RCVRY.actfil where acacctg = ''1'' and ACACCODE = ''HR'' and acrccode in (''SM'', ''EM'') '
            + N'and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null) group by ACACCT';
-    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+    SET @paso = N'último SMS y correo de ACTFIL';
+    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
-    SET @q = N'select phacct, phareacode, phphone, to_char(min(phdate), ''DD/MM/RR'') from RCVRY.PHONE '
+    SET @q = N'select phacct c01, phareacode c02, phphone c03, to_char(min(phdate), ''DD/MM/RR'') c04 from RCVRY.PHONE '
            + N'where phacctg = ''1'' and phstatus = ''A'' and phacct like ''' + @cliente + N'-%'' group by phacct, phareacode, phphone';
-    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) EXEC (N''' + REPLACE(@q, N'''', N'''''') + N''') AT ' + QUOTENAME(@srv) + N';';
+    SET @paso = N'fecha de alta de PHONE';
+    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
+    END TRY
+    BEGIN CATCH
+        SET @msg = CONCAT(N'CYBER (', @paso, N'): ', ERROR_MESSAGE());
+        THROW 50568, @msg, 1;
+    END CATCH;
     /* Una fila por cuenta (si RPT_DAT_486_1 trae repetidas, se queda una) */
     ;WITH x AS (SELECT ROW_NUMBER() OVER (PARTITION BY CUENTA ORDER BY (SELECT NULL)) AS RN FROM stg.CYBER_RPT_DAT) DELETE FROM x WHERE RN > 1;
     SET @msg = CONCAT(N'De CYBER: ', (SELECT COUNT(*) FROM stg.CYBER_RPT_DAT), N' cuentas de ', @tab_r, N' · ',
@@ -208,10 +228,8 @@ BEGIN
         SET @msg = CONCAT(ERROR_MESSAGE(), N' · Para repetirlo: EXEC ops.sp_reportes_operacion ', @id_corrida, N';');
         EXEC ops.sp_log @id_corrida, 'REPORTES OPERACION', 'ERROR', NULL, @msg;
         BEGIN TRY
-            SET @json = (SELECT N'No salieron los reportes a Operación' AS TITULO, ERROR_MESSAGE() AS DETALLE,
-                                CONCAT(N'Revisar el error y repetir: EXEC ops.sp_reportes_operacion ', @id_corrida, N';') AS ACCION
-                         FOR JSON PATH, WITHOUT_ARRAY_WRAPPER);
-            EXEC mail.sp_enviar @plantilla = 'HALLAZGO_486', @id_corrida = @id_corrida, @valores = @json;
+            DECLARE @det NVARCHAR(4000) = ERROR_MESSAGE(), @acc NVARCHAR(4000) = CONCAT(N'Revisar el error y repetir: EXEC ops.sp_reportes_operacion ', @id_corrida, N';');
+            EXEC mail.sp_hallazgo @id_corrida, N'No salieron los reportes a Operación', @det, @acc;
         END TRY
         BEGIN CATCH
         END CATCH;

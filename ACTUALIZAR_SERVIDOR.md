@@ -53,6 +53,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 43 | SQL Server 2017, segunda parte: RETIRO ARCHIVOS seguía fallando con `string_agg`. Además, los stores de teléfonos de CYBER no compilaban (ORA-00904 "SQLERRM") | `52_sp_exportar.sql`, `66_sp_dba.sql`, `76_sp_arribo_cyber.sql`, `78_sp_automatico.sql`, `80_sp_migracion.sql`, `87_sp_diagnostico.sql`; en CYBER: `cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql` y `JSP_TELEFONOS_DEPURA_486.sql` |
 | 44 | Corrida en silencio: asignación o actualización sin correos a Operación y AEM y/o sin CYBER (`@sin_correos`, `@sin_cyber`) | `01_esquemas_tablas.sql`, `10_funciones.sql`, `20_sp_comunes.sql`, `25_sp_correo.sql`, `60_sp_orquestadores.sql`, `62_sp_controles.sql`, `76_sp_arribo_cyber.sql` y la semilla (parámetro `CORREO_LISTAS_SILENCIO`) |
 | 45 | Reportes a Operación (DAT, teléfonos y correos) al terminar cada asignación y actualización: CSV en ZIP con la contraseña del 50.53, como `dat486.prg` | `01_esquemas_tablas.sql`, `52_sp_exportar.sql`, `56_sp_reportes_operacion.sql` (nuevo), `60_sp_orquestadores.sql` y la semilla |
+| 46 | Reportes a Operación: corrige el error de MS DTC (las lecturas a CYBER y al 50.53 ya no piden transacción distribuida) y el correo de hallazgo con `{{TIPO}}` sin llenar | `56_sp_reportes_operacion.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -768,6 +769,18 @@ EXEC ops.sp_reportes_operacion <corrida>, @enviar = 0;    -- sin correo
 ```
 
 **Antes de quitar `dat486.prg`**, compara un reporte nuevo contra el último `.xls`: mismo número de cuentas y los mismos valores en algunas cuentas. Revisa sobre todo las columnas que se tomaron del DAT de Banbaj en lugar de CYBER (ETIQUETA2, ETIQUETA3, ETIQUETA4, LEYENDA, CUENTA2, ETIQUETA9 y ETIQUETA12).
+
+### 46. Reportes a Operación: error de MS DTC
+
+El 27/12, `EXEC ops.sp_reportes_operacion 44;` falló con *"Microsoft Distributed Transaction Coordinator (MS DTC) has stopped this transaction"*. Las bajadas de CYBER se hacían con `INSERT … EXEC (…) AT CYBER`, y eso abre una transacción que el servidor puede convertir en distribuida (MS DTC). Ahora se hacen con `OPENQUERY`, igual que la contraseña del ZIP en el 50.53: la consulta corre completa en el otro servidor y no hay transacción distribuida.
+
+Si algo vuelve a fallar, el mensaje dice en qué paso fue: *"CYBER (último SMS y correo de ACTFIL): …"* o *"Contraseña del ZIP (agenda.dbo.contra en 192.168.50.53): …"*. Además, el correo de hallazgo ya llena su título y su tabla (antes llegaba con `{{TIPO}}`).
+
+Después de instalar `56_sp_reportes_operacion.sql`:
+
+```sql
+EXEC ops.sp_reportes_operacion 44;
+```
 
 ### Verificación de estos cambios
 
