@@ -138,7 +138,8 @@ BEGIN
     END CATCH;
     /* Una fila por cuenta (si RPT_DAT_486_1 trae repetidas, se queda una) */
     ;WITH x AS (SELECT ROW_NUMBER() OVER (PARTITION BY CUENTA ORDER BY (SELECT NULL)) AS RN FROM stg.CYBER_RPT_DAT) DELETE FROM x WHERE RN > 1;
-    SET @msg = CONCAT(N'De CYBER: ', (SELECT COUNT(*) FROM stg.CYBER_RPT_DAT), N' cuentas de ', @tab_r, N' · ',
+    SET @msg = CONCAT(N'De CYBER: ', (SELECT COUNT(*) FROM stg.CYBER_RPT_DAT), N' cuentas de ', @tab_r,
+                      N' (', (SELECT COUNT(*) FROM dat.DAT_486 d JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente), N' cruzan con el DAT) · ',
                       (SELECT COUNT(*) FROM stg.CYBER_ACTFIL_REP), N' con SMS o correo en ACTFIL · ', (SELECT COUNT(*) FROM stg.CYBER_PHONE_ALTA), N' teléfonos activos en PHONE');
     EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'OK', NULL, @msg;
 END;
@@ -163,15 +164,31 @@ BEGIN
     SET @asig = ops.fn_reporte_corrida_asig(@id_corrida);
 
     /* 1. Lo que solo tiene CYBER, al momento */
+    /* Sin lo de CYBER los reportes saldrían con teléfonos, estatus y fechas vacíos: no se generan ni se mandan (sale hallazgo).
+       Con @sin_cyber = 1 (a mano) salen con lo que haya quedado de la última bajada. */
     IF @sin_cyber = 0
     BEGIN
         BEGIN TRY
             EXEC ops.sp_reporte_bajar_cyber @id_corrida;
         END TRY
         BEGIN CATCH
-            SET @msg = CONCAT(N'No se pudo bajar de CYBER la gestión (', ERROR_MESSAGE(), N'): las columnas de CYBER salen con la última bajada o vacías.');
-            EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'AVISO', NULL, @msg;
+            SET @msg = CONCAT(N'No se mandaron los reportes a Operación: no se pudo bajar de CYBER (', ERROR_MESSAGE(), N'). ',
+                              N'Sin eso saldrían sin teléfonos, estatus ni fechas. Corregir y repetir: EXEC ops.sp_reportes_operacion ', @id_corrida, N';');
+            EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'ERROR', NULL, @msg;
+            THROW 50571, @msg, 1;
         END CATCH;
+        DECLARE @n_cyber INT = (SELECT COUNT(*) FROM stg.CYBER_RPT_DAT),
+                @n_cruce INT = (SELECT COUNT(*) FROM dat.DAT_486 d JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente),
+                @n_dat_c INT = (SELECT COUNT(*) FROM dat.DAT_486 WHERE CLIENTE = @cliente);
+        IF @n_cyber = 0 OR (@n_dat_c > 0 AND @n_cruce = 0)
+        BEGIN
+            SET @msg = CONCAT(N'No se mandaron los reportes a Operación: ',
+                              IIF(@n_cyber = 0, N'RPT_DAT_486_1 de CYBER vino vacía',
+                                  CONCAT(N'ninguna de las ', @n_dat_c, N' cuentas del DAT cruza con las ', @n_cyber, N' de RPT_DAT_486_1 (CUENTA de CYBER contra CUENTA2)')),
+                              N'. Revisar y repetir: EXEC ops.sp_reportes_operacion ', @id_corrida, N';');
+            EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'ERROR', NULL, @msg;
+            THROW 50572, @msg, 1;
+        END;
     END;
 
     /* 2. Líneas de los tres reportes */

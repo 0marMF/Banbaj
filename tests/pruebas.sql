@@ -2853,7 +2853,15 @@ GO
 DECLARE @ra INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'OK' AND EXISTS (SELECT 1 FROM ops.TELEFONO t WHERE t.ID_CORRIDA = ops.CORRIDA.ID_CORRIDA)),
         @rexp NVARCHAR(10) = cfg.fn_param('486', 'EXPORTAR_AUTOMATICO'), @rv NVARCHAR(1000), @rclave NVARCHAR(256);
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'EXPORTAR_AUTOMATICO';
-EXEC ops.sp_reportes_operacion @ra, @enviar = 0;
+/* Sin CYBER (en la prueba no hay servidor vinculado) no se generan: error y nada en SALIDA_LINEA */
+DECLARE @rerr INT;
+DELETE FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO IN ('DAT_OPERACION', 'TEL_OPERACION', 'CORREO_OPERACION');
+BEGIN TRY EXEC ops.sp_reportes_operacion @ra, @enviar = 0; END TRY BEGIN CATCH SET @rerr = ERROR_NUMBER(); END CATCH;
+DECLARE @rv0 NVARCHAR(200) = CONCAT(@rerr, '|', (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO = 'DAT_OPERACION'), '|',
+    IIF(EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @ra AND PASO = 'REPORTES CYBER' AND ESTATUS = 'ERROR' AND MENSAJE LIKE N'No se mandaron los reportes a Operación: no se pudo bajar de CYBER%'), 1, 0));
+EXEC pru.sp_igual N'REPORTES OPERACION: sin CYBER no se generan ni se mandan (error y hallazgo)', N'50571|0|1', @rv0;
+/* A mano con @sin_cyber = 1 sí salen */
+EXEC ops.sp_reportes_operacion @ra, @enviar = 0, @sin_cyber = 1;
 SET @rv = CONCAT(
     IIF((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO = 'DAT_OPERACION') = (SELECT COUNT(*) FROM dat.DAT_486 WHERE CLIENTE = '486'), 'dat=ok', 'dat=MAL'), '|',
     IIF((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO = 'TEL_OPERACION')
@@ -2863,8 +2871,7 @@ SET @rv = CONCAT(
     (SELECT MIN((LEN(LINEA) - LEN(REPLACE(LINEA, N'","', N''))) / 3) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO = 'DAT_OPERACION'), '|',
     (SELECT MAX((LEN(LINEA) - LEN(REPLACE(LINEA, N'","', N''))) / 3) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO = 'TEL_OPERACION'), '|',
     (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ra AND ARCHIVO = 'TEL_OPERACION' AND LINEA NOT LIKE N'"486-%","A","%'), '|',
-    (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @ra AND PASO = 'REPORTES OPERACION' AND ESTATUS = 'AVISO' AND MENSAJE LIKE N'%EXPORTAR_AUTOMATICO = 0%'), '|',
-    (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @ra AND PASO = 'REPORTES CYBER' AND ESTATUS = 'AVISO'));
+    (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @ra AND PASO = 'REPORTES OPERACION' AND ESTATUS = 'AVISO' AND MENSAJE LIKE N'%EXPORTAR_AUTOMATICO = 0%'));
 UPDATE cfg.PARAMETRO SET VALOR = @rexp WHERE CLIENTE = '486' AND CLAVE = 'EXPORTAR_AUTOMATICO';
 CREATE TABLE #reporte_clave (CLAVE NVARCHAR(100));
 INSERT INTO #reporte_clave VALUES (N'Bj2026xyZZZ');
@@ -2872,7 +2879,7 @@ EXEC ops.sp_reporte_clave_zip '486', @rclave OUTPUT;
 SET @rv = CONCAT(@rv, '|', @rclave);
 DROP TABLE #reporte_clave;
 EXEC pru.sp_igual N'REPORTES OPERACION: DAT, teléfonos y correos en CSV (61, 11 y 4 columnas) y contraseña del ZIP (8 caracteres)',
-     N'dat=ok|tel=ok|cor=ok|60|10|0|1|1|Bj2026xy', @rv;
+     N'dat=ok|tel=ok|cor=ok|60|10|0|1|Bj2026xy', @rv;
 GO
 
 
