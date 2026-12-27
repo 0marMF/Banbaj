@@ -54,6 +54,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 44 | Corrida en silencio: asignación o actualización sin correos a Operación y AEM y/o sin CYBER (`@sin_correos`, `@sin_cyber`) | `01_esquemas_tablas.sql`, `10_funciones.sql`, `20_sp_comunes.sql`, `25_sp_correo.sql`, `60_sp_orquestadores.sql`, `62_sp_controles.sql`, `76_sp_arribo_cyber.sql` y la semilla (parámetro `CORREO_LISTAS_SILENCIO`) |
 | 45 | Reportes a Operación (DAT, teléfonos y correos) al terminar cada asignación y actualización: CSV en ZIP con la contraseña del 50.53, como `dat486.prg` | `01_esquemas_tablas.sql`, `52_sp_exportar.sql`, `56_sp_reportes_operacion.sql` (nuevo), `60_sp_orquestadores.sql` y la semilla |
 | 46 | Reportes a Operación: corrige el error de MS DTC (las lecturas a CYBER y al 50.53 ya no piden transacción distribuida) y el correo de hallazgo con `{{TIPO}}` sin llenar | `56_sp_reportes_operacion.sql` |
+| 47 | Reportes a Operación: si no se puede bajar de CYBER no se mandan (antes salían sin teléfonos, estatus ni fechas); consulta para validarlo | `56_sp_reportes_operacion.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -781,6 +782,47 @@ Después de instalar `56_sp_reportes_operacion.sql`:
 ```sql
 EXEC ops.sp_reportes_operacion 44;
 ```
+
+### 47. Reportes a Operación: validar lo que viene de CYBER
+
+En el reporte de la corrida 44, el de teléfonos salió sin ESTATUS, FE_ALTA, FE_SMS ni FE_EMAIL, y el DAT sin TEL1-3, estatus ni fechas de gestión. Esas columnas vienen de CYBER (`RPT_DAT_486_1`, `ACTFIL` y `PHONE`), y que salgan todas vacías indica que **la bajada de CYBER falló**. Antes, en ese caso, los reportes se generaban y se mandaban igual, con esas columnas vacías, y solo quedaba un aviso en la bitácora.
+
+**Ahora:** si la bajada de CYBER falla, si `RPT_DAT_486_1` viene vacía o si ninguna cuenta del DAT cruza con ella, los reportes **no se generan ni se mandan**. La bitácora queda con `REPORTES CYBER` en ERROR y el motivo, y llega un correo de hallazgo al equipo de Asignaciones. Cuando sale bien, la bitácora dice cuántas cuentas bajaron y cuántas cruzan con el DAT. A mano, `EXEC ops.sp_reportes_operacion <corrida>, @sin_cyber = 1;` los genera sin bajar de CYBER (con lo que haya quedado de la última bajada).
+
+**Validación** (después de instalar `56_sp_reportes_operacion.sql`):
+
+```sql
+USE [BNABAJ_486];
+
+-- 1. Repetir los reportes de la corrida 44 (o la última)
+EXEC ops.sp_reportes_operacion 44;
+
+-- 2. Qué pasó con la bajada de CYBER y con los reportes
+SELECT FECHA, PASO, ESTATUS, MENSAJE FROM ops.BITACORA
+WHERE ID_CORRIDA = 44 AND PASO IN ('REPORTES CYBER', 'REPORTES OPERACION') ORDER BY ID;
+
+-- 3. Cuánto se bajó de CYBER
+SELECT (SELECT COUNT(*) FROM stg.CYBER_RPT_DAT)    AS RPT_DAT,
+       (SELECT COUNT(*) FROM stg.CYBER_ACTFIL_REP) AS ACTFIL,
+       (SELECT COUNT(*) FROM stg.CYBER_PHONE_ALTA) AS PHONE;
+
+-- 4. Cruce con el DAT: cuántas cuentas del DAT tienen gestión de CYBER
+SELECT COUNT(*) AS CUENTAS_DAT, COUNT(r.CUENTA) AS CON_GESTION_CYBER
+FROM dat.DAT_486 d LEFT JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = '486';
+
+-- 5. Muestra de cómo vienen las cuentas de los dos lados (si el cruce sale en 0)
+SELECT TOP 5 '[' + CUENTA + ']' AS CUENTA_CYBER FROM stg.CYBER_RPT_DAT;
+SELECT TOP 5 '[' + CUENTA2 + ']' AS CUENTA2_DAT FROM dat.DAT_486 WHERE CLIENTE = '486';
+```
+
+Cómo leerlo:
+
+| Resultado | Qué significa | Qué hacer |
+|---|---|---|
+| `REPORTES CYBER` en ERROR con *"CYBER (gestión de RCVRY.RPT_DAT_486_1)"*, *"(último SMS y correo de ACTFIL)"* o *"(fecha de alta de PHONE)"* | Falló esa consulta; el error de Oracle viene en el mensaje | `ORA-00942` o `ORA-01031`: falta el permiso SELECT en esa tabla (documento de permisos). Otro error: mándamelo |
+| *"RPT_DAT_486_1 de CYBER vino vacía"* | CYBER no ha corrido `PROC_DAT_486` o la tabla está vacía | Esperar a que CYBER la llene y repetir |
+| *"ninguna de las N cuentas del DAT cruza…"* o paso 4 con `CON_GESTION_CYBER` en 0 | Las cuentas no vienen igual de los dos lados | Mándame el resultado del paso 5 |
+| `REPORTES CYBER` en OK y `REPORTES OPERACION` en OK | Bajó bien y se mandó el ZIP | Abrir el ZIP y revisar que TEL1-3, ESTATUS y las fechas vengan llenos |
 
 ### Verificación de estos cambios
 
