@@ -750,8 +750,7 @@ PARAMETROS = [
     ("CAMPOS_ACTUALIZA_EXISTENTES",
      "TEL1,TEL2,TEL3,TEL4,TEL5,TEL6,TEL7,TEL8,TEL9,TEL10,TEL11,TEL12,TEL13,CORREO1,CORREO2,"
      "DIRECC1,DIRECC2,DIRECC3,DIRECC4,DIRECC5,ESTADO,PVS,ETIQUETA1,SALDO1,SALDO2,SALDO3,ETIQUETA6",
-     "Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6: la elegibilidad a REE cambia con cada base. TRAMO no va: se queda el de la asignación de la cuenta (SEG_CICLO de Operación; correo ACTUALIZACION DE ETIQUETA del 29/12/2026); ver ASIG_TRAMO_INICIO_MES"),
-    ("ASIG_TRAMO_INICIO_MES", "1", "1 = en la primera asignación del mes de un segmento, junto con FE_ASIG y FE_REC, las cuentas existentes toman el TRAMO de esa base (nueva fecha de asignación); 0 = el TRAMO no cambia nunca después del alta"),
+     "Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6: la elegibilidad a REE cambia con cada base. TRAMO no va nunca: se queda el de la base con que entró la cuenta (SEG_CICLO de Operación; correo ACTUALIZACION DE ETIQUETA del 29/12/2026). El que cambia es SEG, con los saldos"),
 ]
 
 CP_ESTADO = [("01000", "19999", "CDMX"), ("20000", "20999", "AGS"), ("21000", "22999", "BC"), ("23000", "23999", "BCS"),

@@ -309,7 +309,7 @@ DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @fm;
 DECLARE @fm_reseed INT = @fm - 1;
 DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @fm_reseed) WITH NO_INFOMSGS;
 UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT, TRAMO = a.TRAMO FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.RIESGO = '1000000001';
-EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva fechas y TRAMO (SEG_CICLO); la primera del mes siguiente refresca los dos', N'20261001:60-89|20261201:90+', @rs_fm;
+EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca; TRAMO (SEG_CICLO) no cambia nunca', N'20261001:60-89|20261201:60-89', @rs_fm;
 /* Cada base maestra lleva su propio "primero de mes": TDC ya tuvo su primera asignación de diciembre
    y Consumo no; una asignación con ambas solo refresca las fechas de Consumo */
 DECLARE @sg1 INT, @sg2 INT, @rs_sg NVARCHAR(200);
