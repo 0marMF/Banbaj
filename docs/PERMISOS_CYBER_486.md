@@ -9,12 +9,16 @@ Banbaj 486 (asignación y actualización de Banco Bajío en SQL Server) se conec
 
 **El administrador decide cómo dar los permisos** (GRANT directo, rol, sinónimos, store intermedio, etc.). Aquí solo está lo que Banbaj necesita poder hacer.
 
+**Pendiente con el usuario actual (revisión del 28/12/2026):** con el usuario que nos dieron, la consulta a **`RCVRY.ACTFIL`** da error de permisos. Falta **SELECT en `ACTFIL`** (último SMS y último correo para el reporte de teléfonos a Operación). Mientras tanto, Banbaj sigue intentando esa consulta y, si falla, manda el reporte con FE_SMS y FE_EMAIL vacíos. Se pide generar el usuario nuevo con todos los permisos de este documento.
+
 Notas generales:
 
 - Todo está en el esquema **`RCVRY`**. Banbaj escribe los nombres con el esquema (`RCVRY.DELQMST`), así que no necesita sinónimos.
 - El usuario solo necesita conectarse (`CREATE SESSION`). Banbaj **no crea, modifica ni borra** tablas, columnas ni stores de CYBER.
 - Banbaj **no usa** los stores de producción `JSP_CORREOS_486` ni `JSP_TELEFONOS_REMESA_486`. Usa tres stores nuevos propios (ver abajo), que el administrador ya instaló.
 - Las escrituras van en bloques de 200 sentencias, cada bloque con su `COMMIT`.
+- Las lecturas para los reportes a Operación van por `OPENQUERY` (la consulta corre completa en CYBER, sin transacción distribuida). Cada columna se pide como `cast(… as varchar2(400))`.
+- Banbaj tiene configurable de qué tabla toma cada dato de CYBER (tabla `cfg.CYBER_BAJADA`). Si CYBER crea una tabla nueva con todo lo que hoy se toma de `RPT_DAT_486_1`, `ACTFIL` y `PHONE`, solo hay que darnos SELECT en esa tabla; los permisos de las otras se pueden revisar después.
 
 # Resumen
 
@@ -72,6 +76,10 @@ where d.DMACCTG = '1' and d.DMCOMPANY = '486' and d.DMSTATUS is null;
 select d.dmacct, d.DMACRC2, r.ABAN_SR
 from RCVRY.delqmst d left join RCVRY.RPT_DAT_486_1 r on r.CUENTA = d.dmacct
 where d.dmacctg = '1' and d.dmcompany = '486' and d.dmstatus is null;
+
+-- Estatus para los reportes a Operación (DMACRC2; aquí se reflejan las actualizaciones)
+select cast(to_char(DMACCT) as varchar2(400)) C01, cast(to_char(DMACRC2) as varchar2(400)) C02
+from RCVRY.delqmst where DMACCTG = '1' and DMCOMPANY = '486' and DMSTATUS is null;
 
 -- Diagnóstico
 select count(*) from RCVRY.delqmst where dmacctg = '1' and dmcompany = '486' and dmstatus is null;
@@ -134,11 +142,11 @@ Solo lectura. Banbaj no ejecuta `PROC_DAT_486`: toma la tabla como esté en ese 
 -- Vistas de usuarios: en el left join de la sección DELQMST (CUENTA y ABAN_SR)
 
 -- Reporte de DAT a Operación (al terminar cada asignación y actualización): la gestión que solo tiene CYBER
-select CUENTA, to_char(GRUPO), to_char(ESTATUS), to_char(FE_ULT_SR, 'MM/DD/YYYY'), to_char(ULT_CA_SR), to_char(ULT_CR_SR), to_char(ABAN_SR),
-       to_char(FE_ULT_CR, 'MM/DD/YYYY'), to_char(ABAN_CR), to_char(tel1), to_char(tel2), to_char(tel3), to_char(fe_pp),
-       to_char(ULT_VISITA), to_char(ULT_CARTA), to_char(ULT_SMS), to_char(ULT_DISCA), to_char(ULT_MAIL), to_char(SEG_CICLO), to_char(CLASIFICA),
-       to_char(sub_pro), to_char(ult_herra), to_char(CONT_VISITA), to_char(CONT_CARTA), to_char(CONT_SMS), to_char(CONT_DIS), to_char(CONT_MAIL),
-       to_char(ETIQUETA_5), to_char(Ctn_Ls), to_char(Ctn_Le), to_char(etiqueta10)
+select cast(to_char(CUENTA) as varchar2(400)) C01, cast(to_char(GRUPO) as varchar2(400)) C02, cast(to_char(ESTATUS) as varchar2(400)) C03,
+       cast(to_char(FE_ULT_SR, 'MM/DD/YYYY') as varchar2(400)) C04, cast(to_char(ULT_CA_SR) as varchar2(400)) C05, cast(to_char(ULT_CR_SR) as varchar2(400)) C06,
+       cast(to_char(ABAN_SR) as varchar2(400)) C07, cast(to_char(FE_ULT_CR, 'MM/DD/YYYY') as varchar2(400)) C08, cast(to_char(ABAN_CR) as varchar2(400)) C09,
+       ... (tel1, tel2, tel3, fe_pp, ULT_VISITA, ULT_CARTA, ULT_SMS, ULT_DISCA, ULT_MAIL, SEG_CICLO, CLASIFICA, sub_pro, ult_herra,
+            CONT_VISITA, CONT_CARTA, CONT_SMS, CONT_DIS, CONT_MAIL, ETIQUETA_5, Ctn_Ls, Ctn_Le, etiqueta10, cada una igual) ...
 from RCVRY.RPT_DAT_486_1;
 
 select count(*) from RCVRY.RPT_DAT_486_1;   -- diagnóstico
@@ -146,10 +154,12 @@ select count(*) from RCVRY.RPT_DAT_486_1;   -- diagnóstico
 
 ## ACTFIL
 
-Solo lectura, para el reporte de teléfonos a Operación: la fecha del último SMS y del último correo de cada cuenta activa (antes `phone.sql`).
+Solo lectura, para el reporte de teléfonos a Operación: la fecha del último SMS y del último correo de cada cuenta activa (antes `phone.sql`). **Hoy falta este permiso** (ver arriba).
 
 ```sql
-select ACACCT, to_char(max(case when acrccode = 'SM' then acactdte end), 'DD/MM/RR'), to_char(max(case when acrccode = 'EM' then acactdte end), 'DD/MM/RR')
+select cast(to_char(ACACCT) as varchar2(400)) C01,
+       cast(to_char(max(case when acrccode = 'SM' then acactdte end), 'DD/MM/RR') as varchar2(400)) C02,
+       cast(to_char(max(case when acrccode = 'EM' then acactdte end), 'DD/MM/RR') as varchar2(400)) C03
 from RCVRY.actfil where acacctg = '1' and ACACCODE = 'HR' and acrccode in ('SM', 'EM')
 and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = '1' and DMCOMPANY = '486' and DMSTATUS is null)
 group by ACACCT;
@@ -165,7 +175,8 @@ select p.PHACCT, p.PHAREACODE, p.PHPHONE from RCVRY.delqmst d join RCVRY.phone p
 where d.DMACCTG = '1' and d.DMCOMPANY = '486' and p.PHSTATUS = 'A';
 
 -- Fecha de alta de los teléfonos activos (reporte de teléfonos a Operación)
-select phacct, phareacode, phphone, to_char(min(phdate), 'DD/MM/RR') from RCVRY.PHONE
+select cast(to_char(phacct) as varchar2(400)) C01, cast(to_char(phareacode) as varchar2(400)) C02, cast(to_char(phphone) as varchar2(400)) C03,
+       cast(to_char(min(phdate), 'DD/MM/RR') as varchar2(400)) C04 from RCVRY.PHONE
 where phacctg = '1' and phstatus = 'A' and phacct like '486-%' group by phacct, phareacode, phphone;
 
 -- Foto para la depuración por diferencia

@@ -58,6 +58,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 48 | Reportes a Operación: la bajada de `RPT_DAT_486_1` fallaba con "String or binary data would be truncated"; teléfonos y ETIQUETA5 del DAT de Banbaj y ESTATUS de DELQMST | `01_esquemas_tablas.sql`, `56_sp_reportes_operacion.sql` y la semilla |
 | 49 | El equipo de Asignaciones va en copia oculta en todos los correos que salen a otras listas | `25_sp_correo.sql` y la semilla (parámetro `CORREO_CCO_EQUIPO`) |
 | 50 | Reportes a Operación: error con `c03` en la bajada de ACTFIL (consultas en desorden) | `56_sp_reportes_operacion.sql` |
+| 51 | Bajadas de CYBER de los reportes configurables (`cfg.CYBER_BAJADA`): de qué tabla y con qué consulta; ACTFIL opcional mientras no haya permiso | `01_esquemas_tablas.sql`, `56_sp_reportes_operacion.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -876,6 +877,44 @@ Instalar `56_sp_reportes_operacion.sql` y repetir la validación del punto 47:
 ```sql
 EXEC ops.sp_reportes_operacion 47;
 ```
+
+### 51. De qué tabla de CYBER se bajan los datos (configurable)
+
+Lo que los reportes a Operación bajan de CYBER (lo que no tenemos en el DAT) ya no está fijo en el código: está en la tabla **`cfg.CYBER_BAJADA`**, una fila por bajada:
+
+| BAJADA | Tabla de CYBER hoy | Va a | Obligatoria |
+|---|---|---|---|
+| `GESTION` | `RPT_DAT_486_1` (fechas, últimas gestiones, contadores, abandono) | `stg.CYBER_RPT_DAT` (columnas `r.` de los reportes) | Sí |
+| `ESTATUS` | `DELQMST` (`DMACRC2`) | `stg.CYBER_ESTATUS_REP` (`e.ESTATUS`) | Sí |
+| `SMS_CORREO` | `ACTFIL` (último SMS y correo) | `stg.CYBER_ACTFIL_REP` (`a.FE_SMS`, `a.FE_EMAIL`) | **No** |
+| `ALTA_TELEFONO` | `PHONE` (fecha de alta) | `stg.CYBER_PHONE_ALTA` (`p.FE_ALTA`) | Sí |
+
+- **Obligatoria = Sí:** si falla, los reportes no salen y llega el hallazgo.
+- **Obligatoria = No:** si falla, se avisa en la bitácora (`REPORTES CYBER` en AVISO, *"CYBER (SMS_CORREO, opcional): ORA-01031…"*) y los reportes salen con esas columnas vacías.
+
+`SMS_CORREO` va como opcional porque hoy el usuario de CYBER no tiene permiso en `ACTFIL`. Se sigue intentando en cada corrida, así que en cuanto den el permiso empieza a llenarse solo.
+
+**Cuando CYBER cree la tabla nueva**, basta con cambiar la consulta, sin tocar código:
+
+```sql
+SELECT BAJADA, ORDEN, DESTINO, OBLIGATORIA, ACTIVO, CONSULTA FROM cfg.CYBER_BAJADA WHERE CLIENTE = '486' ORDER BY ORDEN;
+
+UPDATE cfg.CYBER_BAJADA SET CONSULTA = N'select cast(to_char(CUENTA) as varchar2(400)) C01, … from RCVRY.<TABLA_NUEVA>'
+WHERE CLIENTE = '486' AND BAJADA = 'GESTION';
+```
+
+Reglas de la consulta (Oracle):
+
+- Devuelve las columnas de la tabla destino **en su orden**, con alias `C01`, `C02`, …
+- Cada columna como `cast(… as varchar2(400))`.
+- `{CLIENTE}` se cambia por 486.
+- Si una bajada ya no hace falta: `ACTIVO = 0`.
+
+Reinstalar el script no pisa lo que se cambie en el servidor: las filas solo se crean si no existen.
+
+**Permisos:** el documento "Permisos en CYBER Banbaj 486" ya marca como pendiente el SELECT en `ACTFIL` y trae las consultas tal como van ahora, para que CYBER genere el usuario nuevo con todos los permisos.
+
+Instalar `01_esquemas_tablas.sql` y `56_sp_reportes_operacion.sql` y repetir la validación del punto 47 con la corrida 47 (`EXEC ops.sp_reportes_operacion 47;`). Lo esperado ahora es `REPORTES CYBER` en AVISO solo por `SMS_CORREO`, y `REPORTES OPERACION` en OK.
 
 ### Verificación de estos cambios
 
