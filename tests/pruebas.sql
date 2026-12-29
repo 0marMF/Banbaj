@@ -288,16 +288,18 @@ EXEC pru.sp_igual N'ASIG: primera asignación del mes pone FE_REC y FE_ASIG del 
      N'1000000001:20261102:20261102:20261202,20000001:20261102:20261102:20261202|1', @rs_fm;
 /* Otra asignación de TDC el mismo mes no las toca; la primera del mes siguiente sí */
 DECLARE @fm INT;
-DECLARE @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT);
-INSERT INTO @fm_ant SELECT FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT FROM dat.DAT_486 WHERE RIESGO = '1000000001';
+DECLARE @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT, TRAMO VARCHAR(20));
+INSERT INTO @fm_ant SELECT FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT, TRAMO FROM dat.DAT_486 WHERE RIESGO = '1000000001';
+UPDATE dat.DAT_486 SET TRAMO = '60-89' WHERE RIESGO = '1000000001';
 UPDATE dat.DAT_486 SET FE_REC = '2026-10-01', FE_ASIG = '2026-10-01' WHERE RIESGO = '1000000001';
 EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2026-11-20', NULL, @fm OUTPUT;
-INSERT INTO stg.LAYOUT_486 SELECT d.*, @fm, 'MAESTRA_TDC', 0 FROM dat.DAT_486 d WHERE d.RIESGO = '1000000001';   -- igual al DAT: solo cambian las fechas
+INSERT INTO stg.LAYOUT_486 SELECT d.*, @fm, 'MAESTRA_TDC', 0 FROM dat.DAT_486 d WHERE d.RIESGO = '1000000001';   -- igual al DAT, salvo el tramo
+UPDATE stg.LAYOUT_486 SET TRAMO = '90+' WHERE ID_CORRIDA = @fm;   -- la base nueva trae otro tramo: no debe cambiar (SEG_CICLO, correo del 29/12)
 EXEC ops.sp_asig_existentes @fm;
-SET @rs_fm = (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE RIESGO = '1000000001');
+SET @rs_fm = (SELECT CONCAT(CONVERT(CHAR(8), FE_REC, 112), ':', TRAMO) FROM dat.DAT_486 WHERE RIESGO = '1000000001');
 UPDATE ops.CORRIDA SET FECHA_PROCESO = '2026-12-01' WHERE ID_CORRIDA = @fm;
 EXEC ops.sp_asig_existentes @fm;
-SET @rs_fm = CONCAT(@rs_fm, '|', (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE RIESGO = '1000000001'));
+SET @rs_fm = CONCAT(@rs_fm, '|', (SELECT CONCAT(CONVERT(CHAR(8), FE_REC, 112), ':', TRAMO) FROM dat.DAT_486 WHERE RIESGO = '1000000001'));
 DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @fm;
 /* La corrida de prueba no debe quedar como corrida posterior (retroceso, correos): se borra */
 DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @fm;
@@ -306,8 +308,8 @@ DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @fm;
 /* Las pruebas siguientes usan IDs de corrida fijos: se devuelve el identity al valor previo */
 DECLARE @fm_reseed INT = @fm - 1;
 DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @fm_reseed) WITH NO_INFOMSGS;
-UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.RIESGO = '1000000001';
-EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca', N'20261001|20261201', @rs_fm;
+UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT, TRAMO = a.TRAMO FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.RIESGO = '1000000001';
+EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva fechas y TRAMO (SEG_CICLO); la primera del mes siguiente refresca los dos', N'20261001:60-89|20261201:90+', @rs_fm;
 /* Cada base maestra lleva su propio "primero de mes": TDC ya tuvo su primera asignación de diciembre
    y Consumo no; una asignación con ambas solo refresca las fechas de Consumo */
 DECLARE @sg1 INT, @sg2 INT, @rs_sg NVARCHAR(200);

@@ -337,13 +337,17 @@ BEGIN
                             AND ISNULL(d.ID_CORRIDA_ALTA, 0) <> @id_corrida);
         IF EXISTS (SELECT 1 FROM @primeros)
         BEGIN
+            /* TRAMO (SEG_CICLO de Operación) es el de la fecha de asignación: fuera de aquí y del alta no cambia */
+            DECLARE @tramo_mes BIT = IIF(ISNULL(cfg.fn_param(@cliente, 'ASIG_TRAMO_INICIO_MES'), N'1') = N'1', 1, 0);
             UPDATE d
             SET d.FE_ASIG = @fecha, d.FE_REC = @fecha, d.FE_REG = DATEADD(DAY, @dias_reg, @fecha),
+                d.TRAMO = IIF(@tramo_mes = 1, l.TRAMO, d.TRAMO),
                 d.ID_CORRIDA_ULT = @id_corrida, d.FE_ULT_ACT = SYSDATETIME()
             FROM dat.DAT_486 d
             JOIN stg.LAYOUT_486 l ON l.RIESGO = d.RIESGO AND l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1
             JOIN @primeros p ON p.SEGMENTO2 = l.SEGMENTO2
-            WHERE d.FE_ASIG IS NULL OR d.FE_ASIG <> @fecha OR d.FE_REC IS NULL OR d.FE_REC <> @fecha;
+            WHERE d.FE_ASIG IS NULL OR d.FE_ASIG <> @fecha OR d.FE_REC IS NULL OR d.FE_REC <> @fecha
+               OR (@tramo_mes = 1 AND ISNULL(d.TRAMO, '') <> ISNULL(l.TRAMO, ''));
             SET @n = @@ROWCOUNT;
             SELECT @segs = STRING_AGG(CAST(SEGMENTO2 AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY SEGMENTO2) FROM @primeros;
             SET @sql = CONCAT(N'Primera asignación del mes (', @segs, N'): ', @n, N' cuentas existentes de la base quedan con fecha de recepción y de asignación ',

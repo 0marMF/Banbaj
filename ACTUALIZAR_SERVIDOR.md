@@ -59,6 +59,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 49 | El equipo de Asignaciones va en copia oculta en todos los correos que salen a otras listas | `25_sp_correo.sql` y la semilla (parámetro `CORREO_CCO_EQUIPO`) |
 | 50 | Reportes a Operación: error con `c03` en la bajada de ACTFIL (consultas en desorden) | `56_sp_reportes_operacion.sql` |
 | 51 | Bajadas de CYBER de los reportes configurables (`cfg.CYBER_BAJADA`): de qué tabla y con qué consulta; ACTFIL opcional mientras no haya permiso | `01_esquemas_tablas.sql`, `56_sp_reportes_operacion.sql` |
+| 52 | SEG_CICLO (`TRAMO`) ya no se actualiza en cada asignación: se queda el de la fecha de asignación; script para regresar las cuentas ya cambiadas | `30_sp_asignacion.sql`, `90_semilla_486.sql`, `instalacion/14_restaurar_tramo_inicial.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -915,6 +916,37 @@ Reinstalar el script no pisa lo que se cambie en el servidor: las filas solo se 
 **Permisos:** el documento "Permisos en CYBER Banbaj 486" ya marca como pendiente el SELECT en `ACTFIL` y trae las consultas tal como van ahora, para que CYBER genere el usuario nuevo con todos los permisos.
 
 Instalar `01_esquemas_tablas.sql` y `56_sp_reportes_operacion.sql` y repetir la validación del punto 47 con la corrida 47 (`EXEC ops.sp_reportes_operacion 47;`). Lo esperado ahora es `REPORTES CYBER` en AVISO solo por `SMS_CORREO`, y `REPORTES OPERACION` en OK.
+
+### 52. SEG_CICLO se queda con el tramo de la fecha de asignación
+
+Correo "ACTUALIZACION DE ETIQUETA" (29/12/2026): el crédito 1000314026 se asignó el 02/12/2026 con tramo **60-89** y el DAT ya mostraba SEG_CICLO **90+**. SEG_CICLO no debe cambiar.
+
+**Por qué pasaba:** SEG_CICLO es el campo `TRAMO` del DAT (sale de la columna "Tramo" de la base maestra y va a CYBER en el SCBSDOS como `U1ESTRATG2`). `TRAMO` estaba en el parámetro `CAMPOS_ACTUALIZA_EXISTENTES`, así que cada asignación (cada goteo) le ponía a las cuentas que ya estaban el tramo de la base del día.
+
+No hay que confundirlo con `SEG` (ETIQUETA3), el tramo diario de los archivos de saldos. Ese sí cambia en cada actualización y así se queda.
+
+**Qué cambia:**
+
+- `TRAMO` sale de `CAMPOS_ACTUALIZA_EXISTENTES`. En una asignación normal las cuentas existentes conservan su tramo.
+- Las cuentas nuevas (alta o goteo) toman el tramo de su base, como antes.
+- En la **primera asignación del mes** de cada segmento, las cuentas existentes ya recibían fecha de asignación nueva (`FE_ASIG`, `FE_REC`, paso `ASIG FECHAS MES`). Ahora toman también el tramo de esa base, porque esa pasa a ser su fecha de asignación. Lo controla el parámetro nuevo `ASIG_TRAMO_INICIO_MES` (1 = así; 0 = el tramo no cambia nunca después del alta).
+
+**Instalar:** `30_sp_asignacion.sql` y la semilla `90_semilla_486.sql`.
+
+**Regresar las cuentas que ya se cambiaron:** `sql/instalacion/14_restaurar_tramo_inicial.sql`.
+
+- Toma el tramo correcto del SCBSDOS que generó la asignación del día de la `FE_ASIG` de cada cuenta (`ops.SALIDA_LINEA`, campo `U1ESTRATG2`).
+- Solo alcanza las cuentas cuya fecha de asignación esté dentro de los últimos `RETENCION_SALIDAS_DIAS` (90). Las demás no se tocan y se listan aparte por segmento y fecha.
+
+1. Córrelo tal cual. Muestra cuántas cuentas cambiarían, el detalle (tramo de ahora contra tramo de la asignación) y las que no se pueden revisar.
+2. Revisa el crédito 1000314026: debe salir con `TRAMO_AHORA` 90+ y `TRAMO_ASIGNACION` 60-89.
+3. Córrelo con `@confirmar = 1` y `@rehacer_scbsdos = 1`. Corrige el DAT (queda en el log del DAT con tu usuario) y genera un SCBSDOS fuera de proceso para subir a CYBER el tramo correcto.
+
+Para revisar una cuenta después:
+
+```sql
+SELECT RIESGO, CUENTA2, FE_ASIG, TRAMO AS SEG_CICLO, SEG AS ETIQUETA3 FROM dat.DAT_486 WHERE RIESGO = '1000314026';
+```
 
 ### Verificación de estos cambios
 
