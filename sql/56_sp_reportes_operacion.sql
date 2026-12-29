@@ -115,20 +115,20 @@ BEGIN
            + N'to_char(CONT_CARTA) c24, to_char(CONT_SMS) c25, to_char(CONT_DIS) c26, to_char(CONT_MAIL) c27, to_char(ETIQUETA_5) c28, to_char(Ctn_Ls) c29, '
            + N'to_char(Ctn_Le) c30, to_char(etiqueta10) c31 from ' + @tab_r;
     SET @paso = N'gestión de ' + @tab_r;
-    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400), LEFT(c04, 400), LEFT(c05, 400), LEFT(c06, 400), LEFT(c07, 400), LEFT(c08, 400), LEFT(c09, 400), LEFT(c10, 400), LEFT(c11, 400), LEFT(c12, 400), LEFT(c13, 400), LEFT(c14, 400), LEFT(c15, 400), LEFT(c16, 400), LEFT(c17, 400), LEFT(c18, 400), LEFT(c19, 400), LEFT(c20, 400), LEFT(c21, 400), LEFT(c22, 400), LEFT(c23, 400), LEFT(c24, 400), LEFT(c25, 400), LEFT(c26, 400), LEFT(c27, 400), LEFT(c28, 400), LEFT(c29, 400), LEFT(c30, 400), LEFT(c31, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
-    SET @q = N'select ACACCT c01, to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') c02, to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') c03 '
+    SET @q = N'select to_char(ACACCT) c01, to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') c02, to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') c03 '
            + N'from RCVRY.actfil where acacctg = ''1'' and ACACCODE = ''HR'' and acrccode in (''SM'', ''EM'') '
            + N'and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null) group by ACACCT';
     SET @paso = N'último SMS y correo de ACTFIL';
-    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
-    SET @q = N'select phacct c01, phareacode c02, phphone c03, to_char(min(phdate), ''DD/MM/RR'') c04 from RCVRY.PHONE '
+    SET @q = N'select to_char(phacct) c01, to_char(phareacode) c02, to_char(phphone) c03, to_char(min(phdate), ''DD/MM/RR'') c04 from RCVRY.PHONE '
            + N'where phacctg = ''1'' and phstatus = ''A'' and phacct like ''' + @cliente + N'-%'' group by phacct, phareacode, phphone';
     SET @paso = N'fecha de alta de PHONE';
-    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) SELECT * FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400), LEFT(c04, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
     END TRY

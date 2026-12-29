@@ -55,6 +55,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 45 | Reportes a Operación (DAT, teléfonos y correos) al terminar cada asignación y actualización: CSV en ZIP con la contraseña del 50.53, como `dat486.prg` | `01_esquemas_tablas.sql`, `52_sp_exportar.sql`, `56_sp_reportes_operacion.sql` (nuevo), `60_sp_orquestadores.sql` y la semilla |
 | 46 | Reportes a Operación: corrige el error de MS DTC (las lecturas a CYBER y al 50.53 ya no piden transacción distribuida) y el correo de hallazgo con `{{TIPO}}` sin llenar | `56_sp_reportes_operacion.sql` |
 | 47 | Reportes a Operación: si no se puede bajar de CYBER no se mandan (antes salían sin teléfonos, estatus ni fechas); consulta para validarlo | `56_sp_reportes_operacion.sql` |
+| 48 | Reportes a Operación: la bajada de `RPT_DAT_486_1` fallaba con "String or binary data would be truncated" | `01_esquemas_tablas.sql`, `56_sp_reportes_operacion.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -823,6 +824,20 @@ Cómo leerlo:
 | *"RPT_DAT_486_1 de CYBER vino vacía"* | CYBER no ha corrido `PROC_DAT_486` o la tabla está vacía | Esperar a que CYBER la llene y repetir |
 | *"ninguna de las N cuentas del DAT cruza…"* o paso 4 con `CON_GESTION_CYBER` en 0 | Las cuentas no vienen igual de los dos lados | Mándame el resultado del paso 5 |
 | `REPORTES CYBER` en OK y `REPORTES OPERACION` en OK | Bajó bien y se mandó el ZIP | Abrir el ZIP y revisar que TEL1-3, ESTATUS y las fechas vengan llenos |
+
+### 48. Reportes a Operación: "String or binary data would be truncated"
+
+La validación del 28/12 (corrida 47) dio `REPORTES CYBER` en ERROR: *"CYBER (gestión de RCVRY.RPT_DAT_486_1): String or binary data would be truncated"*. Algún campo de `RPT_DAT_486_1` venía más largo que su columna en `stg.CYBER_RPT_DAT`. Por eso los conteos salieron en 0 y el cruce en 0 de 6,833. La conexión y el permiso sí funcionaron: el error es de nuestro lado.
+
+Ahora las tres tablas de la bajada tienen todas sus columnas en `NVARCHAR(400)`, y la bajada recorta a 400 cualquier valor más largo, así que ya no puede fallar por largo. Las cuentas de la muestra (`486-101904`…) tienen el mismo formato que `CUENTA2`, así que el cruce debe salir bien.
+
+Instalar `01_esquemas_tablas.sql` (agranda las columnas) y `56_sp_reportes_operacion.sql`, y repetir la validación del punto 47 con la corrida 47:
+
+```sql
+EXEC ops.sp_reportes_operacion 47;
+```
+
+Ojo: el ZIP que salió el 28/12 a las 15:51 se mandó a Operación sin las columnas de CYBER. Esa corrida usaba todavía la versión anterior, que mandaba aunque fallara la bajada. Al repetirlo sale completo.
 
 ### Verificación de estos cambios
 
