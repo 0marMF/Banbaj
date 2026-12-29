@@ -57,6 +57,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 47 | Reportes a Operación: si no se puede bajar de CYBER no se mandan (antes salían sin teléfonos, estatus ni fechas); consulta para validarlo | `56_sp_reportes_operacion.sql` |
 | 48 | Reportes a Operación: la bajada de `RPT_DAT_486_1` fallaba con "String or binary data would be truncated"; teléfonos y ETIQUETA5 del DAT de Banbaj y ESTATUS de DELQMST | `01_esquemas_tablas.sql`, `56_sp_reportes_operacion.sql` y la semilla |
 | 49 | El equipo de Asignaciones va en copia oculta en todos los correos que salen a otras listas | `25_sp_correo.sql` y la semilla (parámetro `CORREO_CCO_EQUIPO`) |
+| 50 | Reportes a Operación: error con `c03` en la bajada de ACTFIL (consultas en desorden) | `56_sp_reportes_operacion.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -860,6 +861,20 @@ Para comprobarlo después del siguiente proceso:
 
 ```sql
 SELECT TOP 10 FECHA, PLANTILLA, PARA, CCO, ESTATUS FROM mail.ENVIO ORDER BY ID DESC;
+```
+
+### 50. Reportes a Operación: error con "c03"
+
+Después de instalar el punto 48, la bajada falló con un error sobre la columna `c03`. Era un error mío al agregar la consulta del estatus de `DELQMST`: quedó entre la consulta de `ACTFIL` y su uso, así que el paso de `ACTFIL` corría la consulta de `DELQMST` (2 columnas) y pedía una tercera, `c03`. Ya están en orden.
+
+Que el error ya fuera ese indica que la bajada de la gestión de `RPT_DAT_486_1` (el primer paso) **ya funcionó** con las columnas más grandes.
+
+Aprovechando el cambio, cada columna de las cuatro consultas va ahora con largo fijo (`cast(… as varchar2(400))`). Así el proveedor de Oracle no reporta un tamaño distinto al preparar y al ejecutar, otro error común con `OPENQUERY`.
+
+Instalar `56_sp_reportes_operacion.sql` y repetir la validación del punto 47:
+
+```sql
+EXEC ops.sp_reportes_operacion 47;
 ```
 
 ### Verificación de estos cambios

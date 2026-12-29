@@ -108,33 +108,39 @@ BEGIN
     TRUNCATE TABLE stg.CYBER_RPT_DAT; TRUNCATE TABLE stg.CYBER_ACTFIL_REP; TRUNCATE TABLE stg.CYBER_PHONE_ALTA; TRUNCATE TABLE stg.CYBER_ESTATUS_REP;
     BEGIN TRY
 
-    SET @q = N'select to_char(CUENTA) c01, to_char(GRUPO) c02, to_char(ESTATUS) c03, to_char(FE_ULT_SR, ''MM/DD/YYYY'') c04, to_char(ULT_CA_SR) c05, '
-           + N'to_char(ULT_CR_SR) c06, to_char(ABAN_SR) c07, to_char(FE_ULT_CR, ''MM/DD/YYYY'') c08, to_char(ABAN_CR) c09, to_char(tel1) c10, to_char(tel2) c11, '
-           + N'to_char(tel3) c12, to_char(fe_pp) c13, to_char(ULT_VISITA) c14, to_char(ULT_CARTA) c15, to_char(ULT_SMS) c16, to_char(ULT_DISCA) c17, '
-           + N'to_char(ULT_MAIL) c18, to_char(SEG_CICLO) c19, to_char(CLASIFICA) c20, to_char(sub_pro) c21, to_char(ult_herra) c22, to_char(CONT_VISITA) c23, '
-           + N'to_char(CONT_CARTA) c24, to_char(CONT_SMS) c25, to_char(CONT_DIS) c26, to_char(CONT_MAIL) c27, to_char(ETIQUETA_5) c28, to_char(Ctn_Ls) c29, '
-           + N'to_char(Ctn_Le) c30, to_char(etiqueta10) c31 from ' + @tab_r;
+    SET @q = N'select cast(to_char(CUENTA) as varchar2(400)) C01, cast(to_char(GRUPO) as varchar2(400)) C02, cast(to_char(ESTATUS) as varchar2(400)) C03, cast(to_char(FE_ULT_SR, ''MM/DD/YYYY'') as varchar2(400)) C04, '
+           + N'cast(to_char(ULT_CA_SR) as varchar2(400)) C05, cast(to_char(ULT_CR_SR) as varchar2(400)) C06, cast(to_char(ABAN_SR) as varchar2(400)) C07, cast(to_char(FE_ULT_CR, ''MM/DD/YYYY'') as varchar2(400)) C08, '
+           + N'cast(to_char(ABAN_CR) as varchar2(400)) C09, cast(to_char(tel1) as varchar2(400)) C10, cast(to_char(tel2) as varchar2(400)) C11, cast(to_char(tel3) as varchar2(400)) C12, '
+           + N'cast(to_char(fe_pp) as varchar2(400)) C13, cast(to_char(ULT_VISITA) as varchar2(400)) C14, cast(to_char(ULT_CARTA) as varchar2(400)) C15, cast(to_char(ULT_SMS) as varchar2(400)) C16, '
+           + N'cast(to_char(ULT_DISCA) as varchar2(400)) C17, cast(to_char(ULT_MAIL) as varchar2(400)) C18, cast(to_char(SEG_CICLO) as varchar2(400)) C19, cast(to_char(CLASIFICA) as varchar2(400)) C20, '
+           + N'cast(to_char(sub_pro) as varchar2(400)) C21, cast(to_char(ult_herra) as varchar2(400)) C22, cast(to_char(CONT_VISITA) as varchar2(400)) C23, cast(to_char(CONT_CARTA) as varchar2(400)) C24, '
+           + N'cast(to_char(CONT_SMS) as varchar2(400)) C25, cast(to_char(CONT_DIS) as varchar2(400)) C26, cast(to_char(CONT_MAIL) as varchar2(400)) C27, cast(to_char(ETIQUETA_5) as varchar2(400)) C28, '
+           + N'cast(to_char(Ctn_Ls) as varchar2(400)) C29, cast(to_char(Ctn_Le) as varchar2(400)) C30, cast(to_char(etiqueta10) as varchar2(400)) C31 from ' + @tab_r;
     SET @paso = N'gestión de ' + @tab_r;
-    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400), LEFT(c04, 400), LEFT(c05, 400), LEFT(c06, 400), LEFT(c07, 400), LEFT(c08, 400), LEFT(c09, 400), LEFT(c10, 400), LEFT(c11, 400), LEFT(c12, 400), LEFT(c13, 400), LEFT(c14, 400), LEFT(c15, 400), LEFT(c16, 400), LEFT(c17, 400), LEFT(c18, 400), LEFT(c19, 400), LEFT(c20, 400), LEFT(c21, 400), LEFT(c22, 400), LEFT(c23, 400), LEFT(c24, 400), LEFT(c25, 400), LEFT(c26, 400), LEFT(c27, 400), LEFT(c28, 400), LEFT(c29, 400), LEFT(c30, 400), LEFT(c31, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT SELECT LEFT(C01, 400), LEFT(C02, 400), LEFT(C03, 400), LEFT(C04, 400), LEFT(C05, 400), LEFT(C06, 400), LEFT(C07, 400), LEFT(C08, 400), LEFT(C09, 400), LEFT(C10, 400), LEFT(C11, 400), LEFT(C12, 400), LEFT(C13, 400), LEFT(C14, 400), LEFT(C15, 400), LEFT(C16, 400), LEFT(C17, 400), LEFT(C18, 400), LEFT(C19, 400), LEFT(C20, 400), LEFT(C21, 400), LEFT(C22, 400), LEFT(C23, 400), LEFT(C24, 400), LEFT(C25, 400), LEFT(C26, 400), LEFT(C27, 400), LEFT(C28, 400), LEFT(C29, 400), LEFT(C30, 400), LEFT(C31, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
-    SET @q = N'select to_char(ACACCT) c01, to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') c02, to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') c03 '
+    /* Cada columna va como cast(... as varchar2(400)): sin largo fijo, OraOLEDB reporta un tamaño al preparar y otro al ejecutar
+       ("returned inconsistent metadata for a column ... C03") */
+    /* Estatus de DELQMST (ahí se reflejan las actualizaciones; RPT_DAT_486_1 puede ir atrasada) */
+    SET @q = N'select cast(to_char(DMACCT) as varchar2(400)) C01, cast(to_char(DMACRC2) as varchar2(400)) C02 from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null';
+    SET @paso = N'estatus de DELQMST';
+    SET @sql = N'INSERT INTO stg.CYBER_ESTATUS_REP (CUENTA, ESTATUS) SELECT LEFT(C01, 400), LEFT(C02, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    EXEC (@sql);
+
+    SET @q = N'select cast(to_char(ACACCT) as varchar2(400)) C01, cast(to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') as varchar2(400)) C02, '
+           + N'cast(to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') as varchar2(400)) C03 '
            + N'from RCVRY.actfil where acacctg = ''1'' and ACACCODE = ''HR'' and acrccode in (''SM'', ''EM'') '
            + N'and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null) group by ACACCT';
-    /* Estatus de DELQMST (ahí se reflejan las actualizaciones; RPT_DAT_486_1 puede ir atrasada) */
-    SET @q = N'select to_char(DMACCT) c01, to_char(DMACRC2) c02 from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null';
-    SET @paso = N'estatus de DELQMST';
-    SET @sql = N'INSERT INTO stg.CYBER_ESTATUS_REP (CUENTA, ESTATUS) SELECT LEFT(c01, 400), LEFT(c02, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
-    EXEC (@sql);
-
     SET @paso = N'último SMS y correo de ACTFIL';
-    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT LEFT(C01, 400), LEFT(C02, 400), LEFT(C03, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
-    SET @q = N'select to_char(phacct) c01, to_char(phareacode) c02, to_char(phphone) c03, to_char(min(phdate), ''DD/MM/RR'') c04 from RCVRY.PHONE '
+    SET @q = N'select cast(to_char(phacct) as varchar2(400)) C01, cast(to_char(phareacode) as varchar2(400)) C02, cast(to_char(phphone) as varchar2(400)) C03, '
+           + N'cast(to_char(min(phdate), ''DD/MM/RR'') as varchar2(400)) C04 from RCVRY.PHONE '
            + N'where phacctg = ''1'' and phstatus = ''A'' and phacct like ''' + @cliente + N'-%'' group by phacct, phareacode, phphone';
     SET @paso = N'fecha de alta de PHONE';
-    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400), LEFT(c04, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) SELECT LEFT(C01, 400), LEFT(C02, 400), LEFT(C03, 400), LEFT(C04, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
 
     END TRY
