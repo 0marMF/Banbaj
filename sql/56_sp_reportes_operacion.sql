@@ -88,7 +88,30 @@ BEGIN
 END;
 GO
 
-/* Lo que solo tiene CYBER, al momento: gestión (RPT_DAT_486_1), último SMS y correo (ACTFIL, como phone.sql) y fecha de alta de PHONE */
+/* Bajadas de CYBER para los reportes a Operación: configurables en cfg.CYBER_BAJADA (de qué tabla y con qué consulta).
+   Cuando CYBER cree una sola tabla con todo lo que nos falta, basta con cambiar CONSULTA (UPDATE), sin tocar código.
+   Reglas de CONSULTA (Oracle):
+     - devuelve las columnas de DESTINO en su orden, con alias C01, C02, … (C01 = 1ª columna de la tabla destino);
+     - cada columna como cast(… as varchar2(400)): sin largo fijo OraOLEDB puede fallar con "inconsistent metadata";
+     - {CLIENTE} se cambia por el cliente (486).
+   OBLIGATORIA = 1: si falla, no salen los reportes. 0: se avisa en la bitácora y se sigue (esas columnas salen vacías).
+   Las filas se crean solo si no existen: un cambio hecho en el servidor no se pierde al reinstalar. */
+IF NOT EXISTS (SELECT 1 FROM cfg.CYBER_BAJADA WHERE CLIENTE = '486' AND BAJADA = 'GESTION')
+    INSERT INTO cfg.CYBER_BAJADA (CLIENTE, USO, BAJADA, ORDEN, DESTINO, OBLIGATORIA, DESCRIPCION, CONSULTA) VALUES ('486', 'REPORTES', 'GESTION', 10, 'stg.CYBER_RPT_DAT', 1,
+        N'Gestión, abandono, últimas gestiones y contadores (columnas r. de los reportes)', N'select cast(to_char(CUENTA) as varchar2(400)) C01, cast(to_char(GRUPO) as varchar2(400)) C02, cast(to_char(ESTATUS) as varchar2(400)) C03, cast(to_char(FE_ULT_SR, ''MM/DD/YYYY'') as varchar2(400)) C04, cast(to_char(ULT_CA_SR) as varchar2(400)) C05, cast(to_char(ULT_CR_SR) as varchar2(400)) C06, cast(to_char(ABAN_SR) as varchar2(400)) C07, cast(to_char(FE_ULT_CR, ''MM/DD/YYYY'') as varchar2(400)) C08, cast(to_char(ABAN_CR) as varchar2(400)) C09, cast(to_char(tel1) as varchar2(400)) C10, cast(to_char(tel2) as varchar2(400)) C11, cast(to_char(tel3) as varchar2(400)) C12, cast(to_char(fe_pp) as varchar2(400)) C13, cast(to_char(ULT_VISITA) as varchar2(400)) C14, cast(to_char(ULT_CARTA) as varchar2(400)) C15, cast(to_char(ULT_SMS) as varchar2(400)) C16, cast(to_char(ULT_DISCA) as varchar2(400)) C17, cast(to_char(ULT_MAIL) as varchar2(400)) C18, cast(to_char(SEG_CICLO) as varchar2(400)) C19, cast(to_char(CLASIFICA) as varchar2(400)) C20, cast(to_char(sub_pro) as varchar2(400)) C21, cast(to_char(ult_herra) as varchar2(400)) C22, cast(to_char(CONT_VISITA) as varchar2(400)) C23, cast(to_char(CONT_CARTA) as varchar2(400)) C24, cast(to_char(CONT_SMS) as varchar2(400)) C25, cast(to_char(CONT_DIS) as varchar2(400)) C26, cast(to_char(CONT_MAIL) as varchar2(400)) C27, cast(to_char(ETIQUETA_5) as varchar2(400)) C28, cast(to_char(Ctn_Ls) as varchar2(400)) C29, cast(to_char(Ctn_Le) as varchar2(400)) C30, cast(to_char(etiqueta10) as varchar2(400)) C31 from RCVRY.RPT_DAT_486_1');
+IF NOT EXISTS (SELECT 1 FROM cfg.CYBER_BAJADA WHERE CLIENTE = '486' AND BAJADA = 'ESTATUS')
+    INSERT INTO cfg.CYBER_BAJADA (CLIENTE, USO, BAJADA, ORDEN, DESTINO, OBLIGATORIA, DESCRIPCION, CONSULTA) VALUES ('486', 'REPORTES', 'ESTATUS', 20, 'stg.CYBER_ESTATUS_REP', 1,
+        N'Estatus de la cuenta (DMACRC2 de DELQMST, donde se reflejan las actualizaciones; columna e.ESTATUS)', N'select cast(to_char(DMACCT) as varchar2(400)) C01, cast(to_char(DMACRC2) as varchar2(400)) C02 from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''{CLIENTE}'' and DMSTATUS is null');
+IF NOT EXISTS (SELECT 1 FROM cfg.CYBER_BAJADA WHERE CLIENTE = '486' AND BAJADA = 'SMS_CORREO')
+    INSERT INTO cfg.CYBER_BAJADA (CLIENTE, USO, BAJADA, ORDEN, DESTINO, OBLIGATORIA, DESCRIPCION, CONSULTA) VALUES ('486', 'REPORTES', 'SMS_CORREO', 30, 'stg.CYBER_ACTFIL_REP', 0,
+        N'Último SMS y último correo (ACTFIL, como phone.sql; columnas a.). Opcional mientras el usuario de CYBER no tenga SELECT en ACTFIL', N'select cast(to_char(ACACCT) as varchar2(400)) C01, cast(to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') as varchar2(400)) C02, cast(to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') as varchar2(400)) C03 from RCVRY.actfil where acacctg = ''1'' and ACACCODE = ''HR'' and acrccode in (''SM'', ''EM'') and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = ''1'' and DMCOMPANY = ''{CLIENTE}'' and DMSTATUS is null) group by ACACCT');
+IF NOT EXISTS (SELECT 1 FROM cfg.CYBER_BAJADA WHERE CLIENTE = '486' AND BAJADA = 'ALTA_TELEFONO')
+    INSERT INTO cfg.CYBER_BAJADA (CLIENTE, USO, BAJADA, ORDEN, DESTINO, OBLIGATORIA, DESCRIPCION, CONSULTA) VALUES ('486', 'REPORTES', 'ALTA_TELEFONO', 40, 'stg.CYBER_PHONE_ALTA', 1,
+        N'Fecha de alta de cada teléfono activo (PHONE; columna p.FE_ALTA)', N'select cast(to_char(phacct) as varchar2(400)) C01, cast(to_char(phareacode) as varchar2(400)) C02, cast(to_char(phphone) as varchar2(400)) C03, cast(to_char(min(phdate), ''DD/MM/RR'') as varchar2(400)) C04 from RCVRY.PHONE where phacctg = ''1'' and phstatus = ''A'' and phacct like ''{CLIENTE}-%'' group by phacct, phareacode, phphone');
+GO
+
+/* Corre las bajadas de cfg.CYBER_BAJADA (USO = 'REPORTES', ACTIVO = 1) en su orden.
+   Prueba: si existe #cyber_bajada_prueba (BAJADA, ERROR) se simula cada una (ERROR NULL = bien, sin renglones) sin consultar CYBER. */
 CREATE OR ALTER PROCEDURE ops.sp_reporte_bajar_cyber
     @id_corrida INT
 AS
@@ -96,64 +119,84 @@ BEGIN
     SET NOCOUNT ON;
     DECLARE @cliente VARCHAR(10) = (SELECT CLIENTE FROM ops.CORRIDA WHERE ID_CORRIDA = @id_corrida);
     DECLARE @srv SYSNAME = ISNULL(NULLIF(cfg.fn_param(@cliente, 'CYBER_LINKED_SERVER'), N''), N'CYBER'),
-            @tab_r NVARCHAR(128) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(@cliente, 'CYBER_TABLA_ABANDONO'))), N''), N'RCVRY.RPT_DAT_486_1'),
-            @q NVARCHAR(MAX), @sql NVARCHAR(MAX), @msg NVARCHAR(1000), @paso NVARCHAR(100) = N'';
-    IF @tab_r LIKE N'%[^A-Za-z0-9_.]%' THROW 50563, 'CYBER_TABLA_ABANDONO con caracteres inválidos.', 1;
+            @bajada VARCHAR(30), @destino NVARCHAR(128), @consulta NVARCHAR(MAX), @oblig BIT, @cols NVARCHAR(MAX), @sel NVARCHAR(MAX),
+            @sql NVARCHAR(MAX), @msg NVARCHAR(2000), @resumen NVARCHAR(2000) = N'', @avisos NVARCHAR(2000) = N'', @n INT, @err NVARCHAR(2000),
+            @prueba BIT = IIF(OBJECT_ID('tempdb..#cyber_bajada_prueba') IS NULL, 0, 1);
     IF @cliente LIKE '%[^0-9A-Za-z]%' THROW 50564, 'Cliente inválido.', 1;
-    IF NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
+    IF @prueba = 0 AND NOT EXISTS (SELECT 1 FROM sys.servers WHERE name = @srv)
     BEGIN
         SET @msg = CONCAT(N'No existe el servidor vinculado ', @srv, N'.');
         THROW 50565, @msg, 1;
     END;
-    TRUNCATE TABLE stg.CYBER_RPT_DAT; TRUNCATE TABLE stg.CYBER_ACTFIL_REP; TRUNCATE TABLE stg.CYBER_PHONE_ALTA; TRUNCATE TABLE stg.CYBER_ESTATUS_REP;
-    BEGIN TRY
+    IF NOT EXISTS (SELECT 1 FROM cfg.CYBER_BAJADA WHERE CLIENTE = @cliente AND USO = 'REPORTES' AND ACTIVO = 1)
+        THROW 50573, 'No hay bajadas de CYBER configuradas (cfg.CYBER_BAJADA, USO = REPORTES).', 1;
 
-    SET @q = N'select cast(to_char(CUENTA) as varchar2(400)) C01, cast(to_char(GRUPO) as varchar2(400)) C02, cast(to_char(ESTATUS) as varchar2(400)) C03, cast(to_char(FE_ULT_SR, ''MM/DD/YYYY'') as varchar2(400)) C04, '
-           + N'cast(to_char(ULT_CA_SR) as varchar2(400)) C05, cast(to_char(ULT_CR_SR) as varchar2(400)) C06, cast(to_char(ABAN_SR) as varchar2(400)) C07, cast(to_char(FE_ULT_CR, ''MM/DD/YYYY'') as varchar2(400)) C08, '
-           + N'cast(to_char(ABAN_CR) as varchar2(400)) C09, cast(to_char(tel1) as varchar2(400)) C10, cast(to_char(tel2) as varchar2(400)) C11, cast(to_char(tel3) as varchar2(400)) C12, '
-           + N'cast(to_char(fe_pp) as varchar2(400)) C13, cast(to_char(ULT_VISITA) as varchar2(400)) C14, cast(to_char(ULT_CARTA) as varchar2(400)) C15, cast(to_char(ULT_SMS) as varchar2(400)) C16, '
-           + N'cast(to_char(ULT_DISCA) as varchar2(400)) C17, cast(to_char(ULT_MAIL) as varchar2(400)) C18, cast(to_char(SEG_CICLO) as varchar2(400)) C19, cast(to_char(CLASIFICA) as varchar2(400)) C20, '
-           + N'cast(to_char(sub_pro) as varchar2(400)) C21, cast(to_char(ult_herra) as varchar2(400)) C22, cast(to_char(CONT_VISITA) as varchar2(400)) C23, cast(to_char(CONT_CARTA) as varchar2(400)) C24, '
-           + N'cast(to_char(CONT_SMS) as varchar2(400)) C25, cast(to_char(CONT_DIS) as varchar2(400)) C26, cast(to_char(CONT_MAIL) as varchar2(400)) C27, cast(to_char(ETIQUETA_5) as varchar2(400)) C28, '
-           + N'cast(to_char(Ctn_Ls) as varchar2(400)) C29, cast(to_char(Ctn_Le) as varchar2(400)) C30, cast(to_char(etiqueta10) as varchar2(400)) C31 from ' + @tab_r;
-    SET @paso = N'gestión de ' + @tab_r;
-    SET @sql = N'INSERT INTO stg.CYBER_RPT_DAT SELECT LEFT(C01, 400), LEFT(C02, 400), LEFT(C03, 400), LEFT(C04, 400), LEFT(C05, 400), LEFT(C06, 400), LEFT(C07, 400), LEFT(C08, 400), LEFT(C09, 400), LEFT(C10, 400), LEFT(C11, 400), LEFT(C12, 400), LEFT(C13, 400), LEFT(C14, 400), LEFT(C15, 400), LEFT(C16, 400), LEFT(C17, 400), LEFT(C18, 400), LEFT(C19, 400), LEFT(C20, 400), LEFT(C21, 400), LEFT(C22, 400), LEFT(C23, 400), LEFT(C24, 400), LEFT(C25, 400), LEFT(C26, 400), LEFT(C27, 400), LEFT(C28, 400), LEFT(C29, 400), LEFT(C30, 400), LEFT(C31, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
-    EXEC (@sql);
+    DECLARE b CURSOR LOCAL FAST_FORWARD FOR
+        SELECT BAJADA, DESTINO, CONSULTA, OBLIGATORIA FROM cfg.CYBER_BAJADA WHERE CLIENTE = @cliente AND USO = 'REPORTES' AND ACTIVO = 1 ORDER BY ORDEN;
+    OPEN b; FETCH NEXT FROM b INTO @bajada, @destino, @consulta, @oblig;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        /* Solo tablas de bajada de CYBER en stg */
+        IF ISNULL(PARSENAME(@destino, 2), N'') <> N'stg' OR PARSENAME(@destino, 1) NOT LIKE N'CYBER[_]%' OR OBJECT_ID(@destino) IS NULL
+        BEGIN
+            CLOSE b; DEALLOCATE b;
+            SET @msg = CONCAT(N'cfg.CYBER_BAJADA ', @bajada, N': DESTINO debe ser una tabla stg.CYBER_… existente (', @destino, N').');
+            THROW 50574, @msg, 1;
+        END;
+        SET @destino = N'stg.' + QUOTENAME(PARSENAME(@destino, 1));
+        SELECT @cols = STRING_AGG(CAST(QUOTENAME(name) AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY column_id),
+               @sel  = STRING_AGG(CAST(CONCAT(N'LEFT(C', RIGHT(CONCAT(N'0', ROW_NUMBER_ID), 2), N', 400)') AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY column_id)
+        FROM (SELECT name, column_id, ROW_NUMBER() OVER (ORDER BY column_id) AS ROW_NUMBER_ID FROM sys.columns WHERE object_id = OBJECT_ID(@destino)) x;
+        SET @consulta = REPLACE(@consulta, N'{CLIENTE}', @cliente);
+        IF LEN(@consulta) > 7900
+        BEGIN
+            CLOSE b; DEALLOCATE b;
+            SET @msg = CONCAT(N'cfg.CYBER_BAJADA ', @bajada, N': la consulta pasa de 7900 caracteres (límite de OPENQUERY).');
+            THROW 50576, @msg, 1;
+        END;
+        SET @err = NULL;
+        SET @sql = N'TRUNCATE TABLE ' + @destino + N';';
+        EXEC (@sql);
+        BEGIN TRY
+            IF @prueba = 1
+            BEGIN
+                SET @err = (SELECT TOP (1) ERROR FROM #cyber_bajada_prueba WHERE BAJADA = @bajada);
+                IF @err IS NOT NULL THROW 50575, @err, 1;
+            END
+            ELSE
+            BEGIN
+                SET @sql = N'INSERT INTO ' + @destino + N' (' + @cols + N') SELECT ' + @sel + N' FROM OPENQUERY(' + QUOTENAME(@srv) + N', '''
+                         + REPLACE(@consulta, N'''', N'''''') + N''');';
+                EXEC (@sql);
+            END;
+            SET @sql = N'SELECT @n = COUNT(*) FROM ' + @destino + N';';
+            EXEC sp_executesql @sql, N'@n INT OUTPUT', @n = @n OUTPUT;
+            SET @resumen = CONCAT(@resumen, IIF(@resumen = N'', N'', N' · '), @bajada, N' ', @n);
+        END TRY
+        BEGIN CATCH
+            SET @err = ERROR_MESSAGE();
+            IF @oblig = 1
+            BEGIN
+                CLOSE b; DEALLOCATE b;
+                SET @msg = CONCAT(N'CYBER (', @bajada, N'): ', @err);
+                THROW 50568, @msg, 1;
+            END;
+            SET @msg = CONCAT(N'CYBER (', @bajada, N', opcional): ', @err, N' · Los reportes salen con esas columnas vacías.');
+            EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'AVISO', NULL, @msg;
+            SET @avisos = CONCAT(@avisos, IIF(@avisos = N'', N'', N', '), @bajada);
+        END CATCH;
+        FETCH NEXT FROM b INTO @bajada, @destino, @consulta, @oblig;
+    END;
+    CLOSE b; DEALLOCATE b;
 
-    /* Cada columna va como cast(... as varchar2(400)): sin largo fijo, OraOLEDB reporta un tamaño al preparar y otro al ejecutar
-       ("returned inconsistent metadata for a column ... C03") */
-    /* Estatus de DELQMST (ahí se reflejan las actualizaciones; RPT_DAT_486_1 puede ir atrasada) */
-    SET @q = N'select cast(to_char(DMACCT) as varchar2(400)) C01, cast(to_char(DMACRC2) as varchar2(400)) C02 from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null';
-    SET @paso = N'estatus de DELQMST';
-    SET @sql = N'INSERT INTO stg.CYBER_ESTATUS_REP (CUENTA, ESTATUS) SELECT LEFT(C01, 400), LEFT(C02, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
-    EXEC (@sql);
-
-    SET @q = N'select cast(to_char(ACACCT) as varchar2(400)) C01, cast(to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') as varchar2(400)) C02, '
-           + N'cast(to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') as varchar2(400)) C03 '
-           + N'from RCVRY.actfil where acacctg = ''1'' and ACACCODE = ''HR'' and acrccode in (''SM'', ''EM'') '
-           + N'and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null) group by ACACCT';
-    SET @paso = N'último SMS y correo de ACTFIL';
-    SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT LEFT(C01, 400), LEFT(C02, 400), LEFT(C03, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
-    EXEC (@sql);
-
-    SET @q = N'select cast(to_char(phacct) as varchar2(400)) C01, cast(to_char(phareacode) as varchar2(400)) C02, cast(to_char(phphone) as varchar2(400)) C03, '
-           + N'cast(to_char(min(phdate), ''DD/MM/RR'') as varchar2(400)) C04 from RCVRY.PHONE '
-           + N'where phacctg = ''1'' and phstatus = ''A'' and phacct like ''' + @cliente + N'-%'' group by phacct, phareacode, phphone';
-    SET @paso = N'fecha de alta de PHONE';
-    SET @sql = N'INSERT INTO stg.CYBER_PHONE_ALTA (CUENTA, AREA, TELEFONO, FE_ALTA) SELECT LEFT(C01, 400), LEFT(C02, 400), LEFT(C03, 400), LEFT(C04, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
-    EXEC (@sql);
-
-    END TRY
-    BEGIN CATCH
-        SET @msg = CONCAT(N'CYBER (', @paso, N'): ', ERROR_MESSAGE());
-        THROW 50568, @msg, 1;
-    END CATCH;
-    /* Una fila por cuenta (si RPT_DAT_486_1 trae repetidas, se queda una) */
+    /* Una fila por cuenta en la gestión (si la tabla de CYBER trae repetidas, se queda una) */
     ;WITH x AS (SELECT ROW_NUMBER() OVER (PARTITION BY CUENTA ORDER BY (SELECT NULL)) AS RN FROM stg.CYBER_RPT_DAT) DELETE FROM x WHERE RN > 1;
-    SET @msg = CONCAT(N'De CYBER: ', (SELECT COUNT(*) FROM stg.CYBER_RPT_DAT), N' cuentas de ', @tab_r,
-                      N' (', (SELECT COUNT(*) FROM dat.DAT_486 d JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente), N' cruzan con el DAT) · ',
-                      (SELECT COUNT(*) FROM stg.CYBER_ACTFIL_REP), N' con SMS o correo en ACTFIL · ', (SELECT COUNT(*) FROM stg.CYBER_PHONE_ALTA), N' teléfonos activos en PHONE');
-    EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'OK', NULL, @msg;
+    SET @msg = CONCAT(N'De CYBER: ', @resumen, N' · ', (SELECT COUNT(*) FROM dat.DAT_486 d JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente),
+                      N' cuentas del DAT cruzan con la gestión', IIF(@avisos = N'', N'', CONCAT(N' · sin: ', @avisos)));
+    IF @avisos = N''
+        EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'OK', NULL, @msg;
+    ELSE
+        EXEC ops.sp_log @id_corrida, 'REPORTES CYBER', 'AVISO', NULL, @msg;
 END;
 GO
 
