@@ -105,6 +105,18 @@ BEGIN
         CLOSE val; DEALLOCATE val;
     END;
 
+    /* El equipo de Asignaciones va en copia oculta en todo correo que sale a otras listas (parámetro CORREO_CCO_EQUIPO, una lista) */
+    DECLARE @lista_eq NVARCHAR(50) = ISNULL(NULLIF(LTRIM(RTRIM(cfg.fn_param(ISNULL(@cliente, '486'), 'CORREO_CCO_EQUIPO'))), N''), N'ASIGNACIONES_486');
+    IF @lista_eq <> N'-' AND @lista <> @lista_eq
+    BEGIN
+        DECLARE @eq NVARCHAR(MAX) = (SELECT CONCAT(PARA, N';', CC, N';', CCO) FROM mail.v_LISTA_RESUELTA WHERE LISTA = @lista_eq);
+        DECLARE @ya NVARCHAR(MAX) = N';' + REPLACE(LOWER(CONCAT(@para, N';', @cc, N';', @cco)), N' ', N'') + N';';
+        SET @eq = (SELECT STRING_AGG(CAST(x AS NVARCHAR(MAX)), N';')
+                   FROM (SELECT DISTINCT LTRIM(RTRIM(value)) AS x FROM STRING_SPLIT(@eq, N';') WHERE LTRIM(RTRIM(value)) <> N'') d
+                   WHERE CHARINDEX(N';' + LOWER(x) + N';', @ya) = 0);
+        IF @eq IS NOT NULL SET @cco = CONCAT(NULLIF(@cco, N'') + N';', @eq);
+    END;
+
     /* Pruebas de entorno: con CORREO_PRUEBA_PARA todo correo va solo a esa dirección, con [PRUEBA] en el asunto */
     DECLARE @redir NVARCHAR(400) = NULLIF(LTRIM(RTRIM(cfg.fn_param(ISNULL(@cliente, '486'), 'CORREO_PRUEBA_PARA'))), N'');
     IF @redir IS NOT NULL

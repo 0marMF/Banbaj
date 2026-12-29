@@ -729,6 +729,7 @@ PARAMETROS = [
     ("REPORTE_CLAVE_SERVIDOR", "", "Servidor vinculado de donde sale la contraseña del ZIP de los reportes a Operación; vacío = TELBAJ_LINKED_SERVER (192.168.50.53)"),
     ("REPORTE_CLAVE_TABLA", "agenda.dbo.contra", "Tabla (base.esquema.tabla) con la contraseña del ZIP de los reportes a Operación (columnas cartera y contra; se toman los primeros 8 caracteres)"),
     ("REPORTE_CLAVE_CARTERA", "BAJIO", "Cartera de la contraseña del ZIP de los reportes a Operación en REPORTE_CLAVE_TABLA"),
+    ("CORREO_CCO_EQUIPO", "ASIGNACIONES_486", "Lista que va en copia oculta en todo correo que sale a otras listas (Operación, AEM, devoluciones…); - = nadie"),
     ("CORREO_LISTAS_SILENCIO", "OPERACION_ASIG_486,DEVOLUCION_OPERACION_486,DEVOLUCION_AEM_486,AEM_486", "Listas que no reciben correo en una corrida en silencio (sp_asignacion_486 / sp_actualizacion_486 con @sin_correos = 1); las demás (Asignaciones) sí"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
     ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
@@ -889,16 +890,19 @@ CAMPOS_SALIDA["SCBPAG_FALTANTES"] = CAMPOS_SALIDA["SCBPAG"]
 
 # ---------------------------------------------------------------- Reportes a Operación (antes dat486.prg)
 # DAT, teléfonos y correos en CSV (coma, comillas, encabezado), mismas columnas que los .xls de hoy.
-# d = dat.DAT_486 (Banbaj), r = stg.CYBER_RPT_DAT (RPT_DAT_486_1 al momento), a = stg.CYBER_ACTFIL_REP, p = stg.CYBER_PHONE_ALTA
+# Regla: lo que tiene Banbaj sale de su DAT; de CYBER solo lo que no tenemos (gestión, fechas, estatus).
+# d = dat.DAT_486 (Banbaj), r = stg.CYBER_RPT_DAT (gestión de RPT_DAT_486_1), e = stg.CYBER_ESTATUS_REP (estatus de DELQMST),
+# a = stg.CYBER_ACTFIL_REP (último SMS y correo), p = stg.CYBER_PHONE_ALTA (fecha de alta del teléfono)
 def _t(expr):
     """Texto sin saltos de línea (el CSV debe tener un renglón por registro)."""
     return f"REPLACE(REPLACE({expr}, CHAR(13), ' '), CHAR(10), ' ')"
 
 _CP = "CASE WHEN LEN(d.DIRECC3) = 4 THEN '0' + d.DIRECC3 ELSE d.DIRECC3 END"
 _ENTERO_O_DEC = "CASE WHEN {x} = FLOOR({x}) THEN CONVERT(VARCHAR(30), CAST({x} AS DECIMAL(18,0))) ELSE CONVERT(VARCHAR(30), CAST({x} AS DECIMAL(18,2))) END"
-REPORTE_ORIGEN_DAT = "dat.DAT_486 d LEFT JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente"
+REPORTE_ORIGEN_DAT = ("dat.DAT_486 d LEFT JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = d.CUENTA2 "
+                      "LEFT JOIN stg.CYBER_ESTATUS_REP e ON e.CUENTA = d.CUENTA2 WHERE d.CLIENTE = @cliente")
 REPORTE_ORIGEN_TEL = ("ops.TELEFONO t JOIN dat.DAT_486 d ON d.CUENTA2 = t.CUENTA2 AND d.CLIENTE = @cliente "
-                      "LEFT JOIN stg.CYBER_RPT_DAT r ON r.CUENTA = t.CUENTA2 LEFT JOIN stg.CYBER_ACTFIL_REP a ON a.CUENTA = t.CUENTA2 "
+                      "LEFT JOIN stg.CYBER_ESTATUS_REP e ON e.CUENTA = t.CUENTA2 LEFT JOIN stg.CYBER_ACTFIL_REP a ON a.CUENTA = t.CUENTA2 "
                       "LEFT JOIN stg.CYBER_PHONE_ALTA p ON p.CUENTA = t.CUENTA2 AND p.AREA = t.AREA AND p.TELEFONO = t.TELEFONO "
                       "WHERE t.ID_CORRIDA = ops.fn_reporte_corrida_asig(@id_corrida)")
 REPORTE_ORIGEN_COR = ("ops.CORREO c JOIN dat.DAT_486 d ON d.CUENTA2 = c.CUENTA2 AND d.CLIENTE = @cliente "
@@ -925,7 +929,7 @@ CAMPOS_REPORTE = {
         ("CORREOS", 0, "TEXTO", "CONCAT(NULLIF(LTRIM(RTRIM(d.CORREO1)), '') + ';', NULLIF(LTRIM(RTRIM(d.CORREO2)), '') + ';')"),
         ("CLIENTE", 0, "TEXTO", "d.CLIENTE"),
         ("FE_ASIG", 0, "TEXTO", "CONVERT(CHAR(10), d.FE_ASIG, 101)"),
-        ("ESTATUS", 0, "TEXTO", "r.ESTATUS"),
+        ("ESTATUS", 0, "TEXTO", "e.ESTATUS"),
         ("SDO_ACT", 0, "IMPORTE", "d.SDO_ACT"),
         ("CAPITAL", 0, "IMPORTE", "d.CAPITAL"),
         ("TIPO", 0, "TEXTO", "d.TIPO"),
@@ -935,9 +939,9 @@ CAMPOS_REPORTE = {
         ("ABAN_SR", 0, "TEXTO", "r.ABAN_SR"),
         ("FE_ULT_CR", 0, "TEXTO", "r.FE_ULT_CR"),
         ("ABAN_CR", 0, "TEXTO", "r.ABAN_CR"),
-        ("TEL1", 0, "TEXTO", "r.TEL1"),
-        ("TEL2", 0, "TEXTO", "r.TEL2"),
-        ("TEL3", 0, "TEXTO", "r.TEL3"),
+        ("TEL1", 0, "TEXTO", "d.TEL1"),
+        ("TEL2", 0, "TEXTO", "d.TEL2"),
+        ("TEL3", 0, "TEXTO", "d.TEL3"),
         ("ETIQUETA4", 0, "TEXTO", "ISNULL(d.CTA_BANCO, d.CUENTA)"),
         ("FE_PP", 0, "TEXTO", "r.FE_PP"),
         ("NVA", 0, "TEXTO", "d.SUB_CTE"),
@@ -965,7 +969,7 @@ CAMPOS_REPORTE = {
         ("CONT_MAIL", 0, "TEXTO", "r.CONT_MAIL"),
         ("ETIQUETA3", 0, "TEXTO", "d.TRAMO"),
         ("CUENTA2", 0, "TEXTO", "d.RIESGO"),
-        ("ETIQUETA5", 0, "TEXTO", "r.ETIQUETA_5"),
+        ("ETIQUETA5", 0, "TEXTO", "d.ETIQUETA5"),
         ("ETIQUETA6", 0, "TEXTO", "d.ETIQUETA6"),
         ("CNT_LS", 0, "TEXTO", "r.CTN_LS"),
         ("CNT_LE", 0, "TEXTO", "r.CTN_LE"),
@@ -983,7 +987,7 @@ CAMPOS_REPORTE = {
         ("NOMBRE", 0, "TEXTO", _t("d.NOMBRE1")),
         ("FE_ALTA", 0, "TEXTO", "p.FE_ALTA"),
         ("FOLIO", 0, "TEXTO", "LTRIM(d.FOLIO)"),
-        ("ESTATUS", 0, "TEXTO", "r.ESTATUS"),
+        ("ESTATUS", 0, "TEXTO", "e.ESTATUS"),
         ("SDO_ACT", 0, "IMPORTE", "d.SDO_ACT"),
         ("FE_SMS", 0, "TEXTO", "a.FE_SMS"),
         ("FE_EMAIL", 0, "TEXTO", "a.FE_EMAIL"),
