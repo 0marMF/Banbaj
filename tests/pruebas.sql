@@ -2898,6 +2898,21 @@ UPDATE cfg.PARAMETRO SET VALOR = @cc_redir WHERE CLIENTE = '486' AND CLAVE = 'CO
 DROP TABLE #cc_x;
 EXEC pru.sp_igual N'CORREOS: el equipo de Asignaciones va en copia oculta en los correos a otras listas (no se duplica en los suyos)', N'aem-con-cco|equipo-igual', @cc_v;
 GO
+/* Bajadas de CYBER configurables (cfg.CYBER_BAJADA): una opcional que falla (ACTFIL sin permiso) solo avisa; una obligatoria detiene */
+DECLARE @bj INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'OK'), @bje INT, @bjv NVARCHAR(400),
+        @bjid BIGINT = (SELECT MAX(ID) FROM ops.BITACORA);
+CREATE TABLE #cyber_bajada_prueba (BAJADA VARCHAR(30), ERROR NVARCHAR(400));
+INSERT INTO #cyber_bajada_prueba VALUES ('SMS_CORREO', N'ORA-01031: privilegios insuficientes');
+EXEC ops.sp_reporte_bajar_cyber @bj;
+SET @bjv = CONCAT((SELECT COUNT(*) FROM cfg.CYBER_BAJADA WHERE CLIENTE = '486' AND USO = 'REPORTES' AND ACTIVO = 1), '|',
+    (SELECT COUNT(*) FROM ops.BITACORA WHERE ID > @bjid AND ID_CORRIDA = @bj AND PASO = 'REPORTES CYBER' AND ESTATUS = 'AVISO' AND MENSAJE LIKE N'CYBER (SMS_CORREO, opcional): ORA-01031%'), '|',
+    (SELECT COUNT(*) FROM ops.BITACORA WHERE ID > @bjid AND ID_CORRIDA = @bj AND PASO = 'REPORTES CYBER' AND MENSAJE LIKE N'De CYBER: GESTION 0 · ESTATUS 0 · ALTA_TELEFONO 0 ·%sin: SMS_CORREO'));
+INSERT INTO #cyber_bajada_prueba VALUES ('GESTION', N'ORA-00942: la tabla o vista no existe');
+BEGIN TRY EXEC ops.sp_reporte_bajar_cyber @bj; END TRY BEGIN CATCH SET @bje = ERROR_NUMBER(); SET @bjv = CONCAT(@bjv, '|', @bje, '|', IIF(ERROR_MESSAGE() LIKE N'CYBER (GESTION): ORA-00942%', 1, 0)); END CATCH;
+DROP TABLE #cyber_bajada_prueba;
+EXEC pru.sp_igual N'BAJADAS CYBER: configurables; la opcional (ACTFIL sin permiso) avisa y sigue, la obligatoria detiene', N'4|1|1|50568|1', @bjv;
+GO
+
 
 
 
