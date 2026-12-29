@@ -60,6 +60,8 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 50 | Reportes a Operación: error con `c03` en la bajada de ACTFIL (consultas en desorden) | `56_sp_reportes_operacion.sql` |
 | 51 | Bajadas de CYBER de los reportes configurables (`cfg.CYBER_BAJADA`): de qué tabla y con qué consulta; ACTFIL opcional mientras no haya permiso | `01_esquemas_tablas.sql`, `56_sp_reportes_operacion.sql` |
 | 52 | SEG_CICLO (`TRAMO`) ya no se actualiza en las asignaciones: se queda el del alta (solo `SEG` cambia); script para regresar las cuentas ya cambiadas | `30_sp_asignacion.sql`, `90_semilla_486.sql`, `instalacion/14_restaurar_tramo_inicial.sql` |
+| 53 | Reporte DAT a Operación con el mapeo oficial `ETIQUETADO_ALIAS` (SEG_CICLO, ETIQUETA3, ETIQUETA2, ETIQUETA4, LEYENDA, CLASIFICA, ETIQUETA10) | `90_semilla_486.sql` |
+| 54 | Base de fuera para cruces: tabla `dat.CRUCE_486` y `ops.sp_cargar_cruce_486` (carga `c:\486.csv`) | `58_sp_cruce.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -945,6 +947,56 @@ Para revisar una cuenta después:
 ```sql
 SELECT RIESGO, CUENTA2, FE_ASIG, TRAMO AS SEG_CICLO, SEG AS ETIQUETA3 FROM dat.DAT_486 WHERE RIESGO = '1000314026';
 ```
+
+### 53. Reporte DAT a Operación con el mapeo oficial
+
+El reporte DAT a Operación ahora sigue el parámetro `ETIQUETADO_ALIAS`, el mismo con que Operación etiqueta. Todo sale de nuestro DAT:
+
+| Columna del reporte | Antes | Ahora |
+|---|---|---|
+| SEG_CICLO | CYBER (`RPT_DAT_486_1`) | `TRAMO`, el de la base con que entró la cuenta |
+| ETIQUETA3 | `TRAMO` | `SEG`, el tramo diario de los saldos |
+| ETIQUETA2 | `RIESGO` | `DES_PROD` |
+| ETIQUETA4 | `CTA_BANCO` | `RIESGO` (el crédito, como en el correo de Operación) |
+| LEYENDA | `RFC` | `NOMBRE2` |
+| CLASIFICA | CYBER | `ESTRA3` |
+| ETIQUETA10 | CYBER | `ETIQUETA` |
+
+**Instalar:** la semilla `90_semilla_486.sql`. El siguiente reporte ya sale así. Si conviene reenviarlo antes, usa `EXEC ops.sp_reportes_operacion <corrida>;` como en el punto 47.
+
+### 54. Base de fuera para cruces (`c:\486.csv`)
+
+Sirve para subir a SQL Server una base que se comparte por fuera (Excel o CSV) y cruzarla con el DAT.
+
+1. Guarda el archivo como CSV en `c:\486.csv` **del servidor de SQL Server**: lo lee el servicio de SQL, no tu máquina.
+   - La primera fila son los encabezados.
+   - Va separado por comas; si un valor trae coma, entre comillas (Excel ya lo guarda así).
+2. Corre la carga:
+
+```sql
+EXEC ops.sp_cargar_cruce_486;                                   -- c:\486.csv
+-- otro archivo o separador:  @archivo = N'c:\otra.csv', @separador = N'|'
+-- si el CSV es UTF-8:        @codepage = '65001'
+```
+
+3. Consulta y cruza:
+
+```sql
+SELECT * FROM dat.vw_CRUCE_486;            -- con los encabezados del archivo como columnas
+SELECT x.*, d.FOLIO, d.SDO_ACT, d.TRAMO
+FROM dat.vw_CRUCE_486 x JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO];
+```
+
+Cómo funciona:
+
+- **Cada carga reemplaza a la anterior.** Si la carga falla, se queda la base anterior.
+- **La tabla:** `dat.CRUCE_486` tiene 200 columnas de texto, `C001` a `C200`. Cabe cualquier base de hasta 200 columnas.
+- **La vista:** `dat.vw_CRUCE_486` se rehace en cada carga con los nombres del archivo. Un encabezado repetido queda como `NOMBRE_2`, y uno vacío queda con el nombre de su columna (`C005`).
+- **Encabezados de la última carga:** `dat.CRUCE_486_COLUMNA`.
+- **Historial de cargas** (archivo, filas, quién): `dat.CRUCE_486_CARGA`.
+- **Todo es texto.** Para comparar importes o fechas, conviértelos en la consulta, p. ej. `TRY_CONVERT(DECIMAL(18,2), x.[SALDO])`.
+
+**Instalar:** `58_sp_cruce.sql`.
 
 ### Verificación de estos cambios
 

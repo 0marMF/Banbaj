@@ -2919,6 +2919,33 @@ GO
 
 
 
+/* Base externa para cruces (c:\486.csv): carga, encabezados como columnas de la vista, cruce con el DAT, reemplazo */
+DECLARE @cz NVARCHAR(4000), @cze INT;
+EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486.csv', @codepage = '';
+SET @cz = CONCAT((SELECT COUNT(*) FROM dat.CRUCE_486), '|',
+    (SELECT STRING_AGG(CAST(ENCABEZADO AS NVARCHAR(MAX)), N',') WITHIN GROUP (ORDER BY NUM) FROM dat.CRUCE_486_COLUMNA), '|',
+    (SELECT C002 FROM dat.CRUCE_486 WHERE C001 = '20000001'), '|');
+SET @cz = CONCAT(@cz, (SELECT [NOMBRE] FROM dat.vw_CRUCE_486 WHERE [CREDITO] = '1000000001'), '|',
+    (SELECT COUNT(*) FROM dat.vw_CRUCE_486 x JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO]), '|',
+    (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('dat.vw_CRUCE_486')));
+EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486_b.csv', @codepage = '';
+SET @cz = CONCAT(@cz, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', (SELECT CONCAT([CUENTA], ':', [TRAMO], ':', LEN([TRAMO])) FROM dat.vw_CRUCE_486), '|',
+    (SELECT COUNT(*) FROM dat.CRUCE_486 WHERE C003 IS NOT NULL));
+BEGIN TRY EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/no_existe.csv', @codepage = ''; END TRY BEGIN CATCH SET @cze = ERROR_NUMBER(); END CATCH;
+SET @cz = CONCAT(@cz, '|', @cze, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', (SELECT COUNT(*) FROM dat.CRUCE_486_CARGA));
+EXEC pru.sp_igual N'CRUCE: carga c:\486.csv con sus encabezados, se cruza con el DAT y cada carga reemplaza la anterior',
+     N'3|CREDITO,NOMBRE,SALDO,NOMBRE_2,C005,FILA_ARCHIVO|LOPEZ|PEREZ, JUAN|2|7|1|1000000001:60-89:5|0|50581|1|2', @cz;
+GO
+/* Reporte DAT a Operación con el mapeo oficial (ETIQUETADO_ALIAS) */
+DECLARE @rmap NVARCHAR(4000) = (SELECT STRING_AGG(CAST(CONCAT(CAMPO, N'=', EXPRESION) AS NVARCHAR(MAX)), N',')
+             WITHIN GROUP (ORDER BY CASE CAMPO WHEN 'SEG_CICLO' THEN 1 WHEN 'CLASIFICA' THEN 2 WHEN 'ETIQUETA2' THEN 3 WHEN 'ETIQUETA3' THEN 4
+                                               WHEN 'ETIQUETA4' THEN 5 WHEN 'LEYENDA' THEN 6 ELSE 7 END)
+      FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_OPERACION'
+        AND CAMPO IN ('SEG_CICLO', 'CLASIFICA', 'ETIQUETA2', 'ETIQUETA3', 'ETIQUETA4', 'LEYENDA', 'ETIQUETA10'));
+EXEC pru.sp_igual N'REPORTE DAT: SEG_CICLO, ETIQUETA3 y demás según ETIQUETADO_ALIAS',
+     N'SEG_CICLO=d.TRAMO,CLASIFICA=d.ESTRA3,ETIQUETA2=d.DES_PROD,ETIQUETA3=d.SEG,ETIQUETA4=d.RIESGO,LEYENDA=d.NOMBRE2,ETIQUETA10=d.ETIQUETA', @rmap;
+GO
+
 /* ---------------------------------------------------------------------
    Resultado
    --------------------------------------------------------------------- */
