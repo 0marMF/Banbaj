@@ -2925,12 +2925,14 @@ EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486.csv', @codepage = '';
 SET @cz = CONCAT((SELECT COUNT(*) FROM dat.CRUCE_486), '|',
     (SELECT STRING_AGG(CAST(ENCABEZADO AS NVARCHAR(MAX)), N',') WITHIN GROUP (ORDER BY NUM) FROM dat.CRUCE_486_COLUMNA), '|',
     (SELECT C002 FROM dat.CRUCE_486 WHERE C001 = '20000001'), '|');
-SET @cz = CONCAT(@cz, (SELECT [NOMBRE] FROM dat.vw_CRUCE_486 WHERE [CREDITO] = '1000000001'), '|',
-    (SELECT COUNT(*) FROM dat.vw_CRUCE_486 x JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO]), '|',
-    (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('dat.vw_CRUCE_486')));
+/* La vista cambia de columnas en cada carga: se consulta con SQL dinámico (si no, el lote no compila) */
+DECLARE @czv NVARCHAR(4000);
+EXEC sp_executesql N'SET @r = CONCAT((SELECT [NOMBRE] FROM dat.vw_CRUCE_486 WHERE [CREDITO] = ''1000000001''), ''|'',
+    (SELECT COUNT(*) FROM dat.vw_CRUCE_486 x JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO]))', N'@r NVARCHAR(4000) OUTPUT', @r = @czv OUTPUT;
+SET @cz = CONCAT(@cz, @czv, '|', (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('dat.vw_CRUCE_486')));
 EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486_b.csv', @codepage = '';
-SET @cz = CONCAT(@cz, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', (SELECT CONCAT([CUENTA], ':', [TRAMO], ':', LEN([TRAMO])) FROM dat.vw_CRUCE_486), '|',
-    (SELECT COUNT(*) FROM dat.CRUCE_486 WHERE C003 IS NOT NULL));
+EXEC sp_executesql N'SET @r = (SELECT CONCAT([CUENTA], '':'', [TRAMO], '':'', LEN([TRAMO])) FROM dat.vw_CRUCE_486)', N'@r NVARCHAR(4000) OUTPUT', @r = @czv OUTPUT;
+SET @cz = CONCAT(@cz, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', @czv, '|', (SELECT COUNT(*) FROM dat.CRUCE_486 WHERE C003 IS NOT NULL));
 BEGIN TRY EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/no_existe.csv', @codepage = ''; END TRY BEGIN CATCH SET @cze = ERROR_NUMBER(); END CATCH;
 SET @cz = CONCAT(@cz, '|', @cze, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', (SELECT COUNT(*) FROM dat.CRUCE_486_CARGA));
 EXEC pru.sp_igual N'CRUCE: carga c:\486.csv con sus encabezados, se cruza con el DAT y cada carga reemplaza la anterior',
