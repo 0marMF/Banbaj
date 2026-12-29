@@ -105,7 +105,7 @@ BEGIN
         SET @msg = CONCAT(N'No existe el servidor vinculado ', @srv, N'.');
         THROW 50565, @msg, 1;
     END;
-    TRUNCATE TABLE stg.CYBER_RPT_DAT; TRUNCATE TABLE stg.CYBER_ACTFIL_REP; TRUNCATE TABLE stg.CYBER_PHONE_ALTA;
+    TRUNCATE TABLE stg.CYBER_RPT_DAT; TRUNCATE TABLE stg.CYBER_ACTFIL_REP; TRUNCATE TABLE stg.CYBER_PHONE_ALTA; TRUNCATE TABLE stg.CYBER_ESTATUS_REP;
     BEGIN TRY
 
     SET @q = N'select to_char(CUENTA) c01, to_char(GRUPO) c02, to_char(ESTATUS) c03, to_char(FE_ULT_SR, ''MM/DD/YYYY'') c04, to_char(ULT_CA_SR) c05, '
@@ -121,6 +121,12 @@ BEGIN
     SET @q = N'select to_char(ACACCT) c01, to_char(max(case when acrccode = ''SM'' then acactdte end), ''DD/MM/RR'') c02, to_char(max(case when acrccode = ''EM'' then acactdte end), ''DD/MM/RR'') c03 '
            + N'from RCVRY.actfil where acacctg = ''1'' and ACACCODE = ''HR'' and acrccode in (''SM'', ''EM'') '
            + N'and ACACCT in (select DMACCT from RCVRY.DELQMST where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null) group by ACACCT';
+    /* Estatus de DELQMST (ahí se reflejan las actualizaciones; RPT_DAT_486_1 puede ir atrasada) */
+    SET @q = N'select to_char(DMACCT) c01, to_char(DMACRC2) c02 from RCVRY.delqmst where DMACCTG = ''1'' and DMCOMPANY = ''' + @cliente + N''' and DMSTATUS is null';
+    SET @paso = N'estatus de DELQMST';
+    SET @sql = N'INSERT INTO stg.CYBER_ESTATUS_REP (CUENTA, ESTATUS) SELECT LEFT(c01, 400), LEFT(c02, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
+    EXEC (@sql);
+
     SET @paso = N'último SMS y correo de ACTFIL';
     SET @sql = N'INSERT INTO stg.CYBER_ACTFIL_REP (CUENTA, FE_SMS, FE_EMAIL) SELECT LEFT(c01, 400), LEFT(c02, 400), LEFT(c03, 400) FROM OPENQUERY(' + QUOTENAME(@srv) + N', ''' + REPLACE(@q, N'''', N'''''') + N''');';
     EXEC (@sql);
