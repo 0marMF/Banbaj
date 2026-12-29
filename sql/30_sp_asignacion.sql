@@ -343,7 +343,7 @@ BEGIN
             FROM dat.DAT_486 d
             JOIN stg.LAYOUT_486 l ON l.RIESGO = d.RIESGO AND l.ID_CORRIDA = @id_corrida AND l.ES_EXISTENTE = 1
             JOIN @primeros p ON p.SEGMENTO2 = l.SEGMENTO2
-            WHERE d.FE_ASIG IS NULL OR d.FE_ASIG <> @fecha OR d.FE_REC IS NULL OR d.FE_REC <> @fecha;
+            WHERE d.FE_ASIG IS NULL OR d.FE_ASIG <> @fecha OR d.FE_REC IS NULL OR d.FE_REC <> @fecha;   -- TRAMO (SEG_CICLO) no se toca: es el del alta
             SET @n = @@ROWCOUNT;
             SELECT @segs = STRING_AGG(CAST(SEGMENTO2 AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY SEGMENTO2) FROM @primeros;
             SET @sql = CONCAT(N'Primera asignación del mes (', @segs, N'): ', @n, N' cuentas existentes de la base quedan con fecha de recepción y de asignación ',

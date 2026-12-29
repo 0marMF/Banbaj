@@ -288,16 +288,18 @@ EXEC pru.sp_igual N'ASIG: primera asignación del mes pone FE_REC y FE_ASIG del 
      N'1000000001:20261102:20261102:20261202,20000001:20261102:20261102:20261202|1', @rs_fm;
 /* Otra asignación de TDC el mismo mes no las toca; la primera del mes siguiente sí */
 DECLARE @fm INT;
-DECLARE @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT);
-INSERT INTO @fm_ant SELECT FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT FROM dat.DAT_486 WHERE RIESGO = '1000000001';
+DECLARE @fm_ant TABLE (FE_ASIG DATE, FE_REC DATE, FE_REG DATE, ULT INT, TRAMO VARCHAR(20));
+INSERT INTO @fm_ant SELECT FE_ASIG, FE_REC, FE_REG, ID_CORRIDA_ULT, TRAMO FROM dat.DAT_486 WHERE RIESGO = '1000000001';
+UPDATE dat.DAT_486 SET TRAMO = '60-89' WHERE RIESGO = '1000000001';
 UPDATE dat.DAT_486 SET FE_REC = '2026-10-01', FE_ASIG = '2026-10-01' WHERE RIESGO = '1000000001';
 EXEC ops.sp_corrida_iniciar '486', 'ASIG', '2026-11-20', NULL, @fm OUTPUT;
-INSERT INTO stg.LAYOUT_486 SELECT d.*, @fm, 'MAESTRA_TDC', 0 FROM dat.DAT_486 d WHERE d.RIESGO = '1000000001';   -- igual al DAT: solo cambian las fechas
+INSERT INTO stg.LAYOUT_486 SELECT d.*, @fm, 'MAESTRA_TDC', 0 FROM dat.DAT_486 d WHERE d.RIESGO = '1000000001';   -- igual al DAT, salvo el tramo
+UPDATE stg.LAYOUT_486 SET TRAMO = '90+' WHERE ID_CORRIDA = @fm;   -- la base nueva trae otro tramo: no debe cambiar (SEG_CICLO, correo del 29/12)
 EXEC ops.sp_asig_existentes @fm;
-SET @rs_fm = (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE RIESGO = '1000000001');
+SET @rs_fm = (SELECT CONCAT(CONVERT(CHAR(8), FE_REC, 112), ':', TRAMO) FROM dat.DAT_486 WHERE RIESGO = '1000000001');
 UPDATE ops.CORRIDA SET FECHA_PROCESO = '2026-12-01' WHERE ID_CORRIDA = @fm;
 EXEC ops.sp_asig_existentes @fm;
-SET @rs_fm = CONCAT(@rs_fm, '|', (SELECT CONVERT(CHAR(8), FE_REC, 112) FROM dat.DAT_486 WHERE RIESGO = '1000000001'));
+SET @rs_fm = CONCAT(@rs_fm, '|', (SELECT CONCAT(CONVERT(CHAR(8), FE_REC, 112), ':', TRAMO) FROM dat.DAT_486 WHERE RIESGO = '1000000001'));
 DELETE FROM stg.LAYOUT_486 WHERE ID_CORRIDA = @fm;
 /* La corrida de prueba no debe quedar como corrida posterior (retroceso, correos): se borra */
 DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @fm;
@@ -306,8 +308,8 @@ DELETE FROM ops.CORRIDA WHERE ID_CORRIDA = @fm;
 /* Las pruebas siguientes usan IDs de corrida fijos: se devuelve el identity al valor previo */
 DECLARE @fm_reseed INT = @fm - 1;
 DBCC CHECKIDENT ('ops.CORRIDA', RESEED, @fm_reseed) WITH NO_INFOMSGS;
-UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.RIESGO = '1000000001';
-EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca', N'20261001|20261201', @rs_fm;
+UPDATE d SET FE_ASIG = a.FE_ASIG, FE_REC = a.FE_REC, FE_REG = a.FE_REG, ID_CORRIDA_ULT = a.ULT, TRAMO = a.TRAMO FROM dat.DAT_486 d CROSS JOIN @fm_ant a WHERE d.RIESGO = '1000000001';
+EXEC pru.sp_igual N'ASIG: segunda asignación del mes conserva las fechas; la primera del mes siguiente las refresca; TRAMO (SEG_CICLO) no cambia nunca', N'20261001:60-89|20261201:60-89', @rs_fm;
 /* Cada base maestra lleva su propio "primero de mes": TDC ya tuvo su primera asignación de diciembre
    y Consumo no; una asignación con ambas solo refresca las fechas de Consumo */
 DECLARE @sg1 INT, @sg2 INT, @rs_sg NVARCHAR(200);
@@ -2916,6 +2918,35 @@ GO
 
 
 
+
+/* Base externa para cruces (c:\486.csv): carga, encabezados como columnas de la vista, cruce con el DAT, reemplazo */
+DECLARE @cz NVARCHAR(4000), @cze INT;
+EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486.csv', @codepage = '';
+SET @cz = CONCAT((SELECT COUNT(*) FROM dat.CRUCE_486), '|',
+    (SELECT STRING_AGG(CAST(ENCABEZADO AS NVARCHAR(MAX)), N',') WITHIN GROUP (ORDER BY NUM) FROM dat.CRUCE_486_COLUMNA), '|',
+    (SELECT C002 FROM dat.CRUCE_486 WHERE C001 = '20000001'), '|');
+/* La vista cambia de columnas en cada carga: se consulta con SQL dinámico (si no, el lote no compila) */
+DECLARE @czv NVARCHAR(4000);
+EXEC sp_executesql N'SET @r = CONCAT((SELECT [NOMBRE] FROM dat.vw_CRUCE_486 WHERE [CREDITO] = ''1000000001''), ''|'',
+    (SELECT COUNT(*) FROM dat.vw_CRUCE_486 x JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO]))', N'@r NVARCHAR(4000) OUTPUT', @r = @czv OUTPUT;
+SET @cz = CONCAT(@cz, @czv, '|', (SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID('dat.vw_CRUCE_486')));
+EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486_b.csv', @codepage = '';
+EXEC sp_executesql N'SET @r = (SELECT CONCAT([CUENTA], '':'', [TRAMO], '':'', LEN([TRAMO])) FROM dat.vw_CRUCE_486)', N'@r NVARCHAR(4000) OUTPUT', @r = @czv OUTPUT;
+SET @cz = CONCAT(@cz, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', @czv, '|', (SELECT COUNT(*) FROM dat.CRUCE_486 WHERE C003 IS NOT NULL));
+BEGIN TRY EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/no_existe.csv', @codepage = ''; END TRY BEGIN CATCH SET @cze = ERROR_NUMBER(); END CATCH;
+SET @cz = CONCAT(@cz, '|', @cze, '|', (SELECT COUNT(*) FROM dat.CRUCE_486), '|', (SELECT COUNT(*) FROM dat.CRUCE_486_CARGA));
+EXEC pru.sp_igual N'CRUCE: carga c:\486.csv con sus encabezados, se cruza con el DAT y cada carga reemplaza la anterior',
+     N'3|CREDITO,NOMBRE,SALDO,NOMBRE_2,C005,FILA_ARCHIVO|LOPEZ|PEREZ, JUAN|2|7|1|1000000001:60-89:5|0|50581|1|2', @cz;
+GO
+/* Reporte DAT a Operación con el mapeo oficial (ETIQUETADO_ALIAS) */
+DECLARE @rmap NVARCHAR(4000) = (SELECT STRING_AGG(CAST(CONCAT(CAMPO, N'=', EXPRESION) AS NVARCHAR(MAX)), N',')
+             WITHIN GROUP (ORDER BY CASE CAMPO WHEN 'SEG_CICLO' THEN 1 WHEN 'CLASIFICA' THEN 2 WHEN 'ETIQUETA2' THEN 3 WHEN 'ETIQUETA3' THEN 4
+                                               WHEN 'ETIQUETA4' THEN 5 WHEN 'LEYENDA' THEN 6 ELSE 7 END)
+      FROM cfg.SALIDA WHERE CLIENTE = '486' AND ARCHIVO = 'DAT_OPERACION'
+        AND CAMPO IN ('SEG_CICLO', 'CLASIFICA', 'ETIQUETA2', 'ETIQUETA3', 'ETIQUETA4', 'LEYENDA', 'ETIQUETA10'));
+EXEC pru.sp_igual N'REPORTE DAT: SEG_CICLO, ETIQUETA3 y demás según ETIQUETADO_ALIAS',
+     N'SEG_CICLO=d.TRAMO,CLASIFICA=d.ESTRA3,ETIQUETA2=d.DES_PROD,ETIQUETA3=d.SEG,ETIQUETA4=d.RIESGO,LEYENDA=d.NOMBRE2,ETIQUETA10=d.ETIQUETA', @rmap;
+GO
 
 /* ---------------------------------------------------------------------
    Resultado

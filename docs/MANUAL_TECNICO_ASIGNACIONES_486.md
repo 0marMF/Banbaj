@@ -443,6 +443,7 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
 | Cambiar una etiqueta a varias cuentas | `EXEC ops.sp_etiquetar_campo @campo = 'ETIQUETA1', @archivo = N'…\etiquetas.csv';` (CSV con FOLIO,ETIQUETA) y luego con `@confirmar = 1` |
 | SCBSDOS fuera de proceso | `EXEC ops.sp_regenerar_scbsdos @motivo = N'…';` |
 | Lista negra o exclusiones | `EXEC cfg.sp_exclusion_cargar @tipo = 'TELEFONO', @archivo = N'…', @req = '…', @solicita = N'…';` |
+| Subir una base de fuera para cruzarla | Guardar el CSV (con encabezados) en `c:\486.csv` del servidor y `EXEC ops.sp_cargar_cruce_486;`. Reemplaza la carga anterior. Se consulta en `dat.vw_CRUCE_486` con los encabezados del archivo como columnas (texto), p. ej. `… JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO]` |
 
 # Glosario
 

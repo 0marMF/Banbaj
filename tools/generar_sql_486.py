@@ -749,8 +749,8 @@ PARAMETROS = [
     ("TEL_DEPURA_MAX_INACTIVAR_PCT", "30", "Con TEL_DEPURACION = DIFERENCIA, si se inactivaría más de este % de los teléfonos activos de la foto de CYBER, no se toca CYBER y llega un hallazgo"),
     ("CAMPOS_ACTUALIZA_EXISTENTES",
      "TEL1,TEL2,TEL3,TEL4,TEL5,TEL6,TEL7,TEL8,TEL9,TEL10,TEL11,TEL12,TEL13,CORREO1,CORREO2,"
-     "DIRECC1,DIRECC2,DIRECC3,DIRECC4,DIRECC5,ESTADO,PVS,TRAMO,ETIQUETA1,SALDO1,SALDO2,SALDO3,ETIQUETA6",
-     "Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6: la elegibilidad a REE cambia con cada base"),
+     "DIRECC1,DIRECC2,DIRECC3,DIRECC4,DIRECC5,ESTADO,PVS,ETIQUETA1,SALDO1,SALDO2,SALDO3,ETIQUETA6",
+     "Campos que se actualizan en el DAT cuando la cuenta ya existe (paso.prg + asig_bases). ETIQUETA6: la elegibilidad a REE cambia con cada base. TRAMO no va nunca: se queda el de la base con que entró la cuenta (SEG_CICLO de Operación; correo ACTUALIZACION DE ETIQUETA del 29/12/2026). El que cambia es SEG, con los saldos"),
 ]
 
 CP_ESTADO = [("01000", "19999", "CDMX"), ("20000", "20999", "AGS"), ("21000", "22999", "BC"), ("23000", "23999", "BCS"),
@@ -942,7 +942,7 @@ CAMPOS_REPORTE = {
         ("TEL1", 0, "TEXTO", "d.TEL1"),
         ("TEL2", 0, "TEXTO", "d.TEL2"),
         ("TEL3", 0, "TEXTO", "d.TEL3"),
-        ("ETIQUETA4", 0, "TEXTO", "ISNULL(d.CTA_BANCO, d.CUENTA)"),
+        ("ETIQUETA4", 0, "TEXTO", "d.RIESGO"),                      # ETIQUETADO_ALIAS: ETIQUETA4=RIESGO
         ("FE_PP", 0, "TEXTO", "r.FE_PP"),
         ("NVA", 0, "TEXTO", "d.SUB_CTE"),
         ("ULT_VISITA", 0, "TEXTO", "r.ULT_VISITA"),
@@ -950,13 +950,13 @@ CAMPOS_REPORTE = {
         ("ULT_SMS", 0, "TEXTO", "r.ULT_SMS"),
         ("ULT_DISCA", 0, "TEXTO", "r.ULT_DISCA"),
         ("ULT_MAIL", 0, "TEXTO", "r.ULT_MAIL"),
-        ("SEG_CICLO", 0, "TEXTO", "r.SEG_CICLO"),
-        ("CLASIFICA", 0, "TEXTO", "r.CLASIFICA"),
+        ("SEG_CICLO", 0, "TEXTO", "d.TRAMO"),                      # TRAMO de la base con que entró (no cambia)
+        ("CLASIFICA", 0, "TEXTO", "d.ESTRA3"),
         ("PAG_MIN", 0, "TEXTO", _ENTERO_O_DEC.format(x="ISNULL(d.PAG_MIN, 0)")),
         ("SUB_PRO", 0, "TEXTO", "r.SUB_PRO"),
-        ("LEYENDA", 0, "TEXTO", "d.RFC"),
+        ("LEYENDA", 0, "TEXTO", "d.NOMBRE2"),
         ("SEGMENTO", 0, "TEXTO", "d.SEGMENTO"),
-        ("ETIQUETA2", 0, "TEXTO", "d.RIESGO"),
+        ("ETIQUETA2", 0, "TEXTO", "d.DES_PROD"),
         ("SALDO_VEN", 0, "TEXTO", _ENTERO_O_DEC.format(x="ISNULL(d.SDO_VDO, 0)")),
         ("SALDO1", 0, "IMPORTE", "d.SALDO1"),
         ("SALDO2", 0, "IMPORTE", "d.SALDO2"),
@@ -967,7 +967,7 @@ CAMPOS_REPORTE = {
         ("CONT_SMS", 0, "TEXTO", "r.CONT_SMS"),
         ("CONT_DIS", 0, "TEXTO", "r.CONT_DIS"),
         ("CONT_MAIL", 0, "TEXTO", "r.CONT_MAIL"),
-        ("ETIQUETA3", 0, "TEXTO", "d.TRAMO"),
+        ("ETIQUETA3", 0, "TEXTO", "d.SEG"),                         # tramo diario de los saldos
         ("CUENTA2", 0, "TEXTO", "d.RIESGO"),
         ("ETIQUETA5", 0, "TEXTO", "d.ETIQUETA5"),
         ("ETIQUETA6", 0, "TEXTO", "d.ETIQUETA6"),
@@ -975,7 +975,7 @@ CAMPOS_REPORTE = {
         ("CNT_LE", 0, "TEXTO", "r.CTN_LE"),
         ("ETIQUETA9", 0, "TEXTO", "d.GARAN"),
         ("PVS", 0, "TEXTO", "d.PVS"),
-        ("ETIQUETA10", 0, "TEXTO", "r.ETIQUETA10"),
+        ("ETIQUETA10", 0, "TEXTO", "d.ETIQUETA"),
         ("ETIQUETA12", 0, "TEXTO", "d.REE"),
         ("ETIQUETA1", 0, "TEXTO", "d.ETIQUETA1"),
     ],

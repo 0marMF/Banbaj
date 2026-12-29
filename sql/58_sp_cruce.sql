@@ -1,0 +1,343 @@
+USE [BNABAJ_486];   -- base del 486 (si la instalas con otro nombre, cámbialo aquí)
+GO
+/* =====================================================================
+   Banbaj · 58 Base externa para cruces (c:\486.csv)
+   ---------------------------------------------------------------------
+   Para subir a SQL Server una base que se comparte por fuera (Excel / CSV)
+   y cruzarla con el DAT o con lo que haga falta.
+
+   dat.CRUCE_486            la base tal cual: FILA + columnas C001..C200 (texto)
+   dat.CRUCE_486_COLUMNA    qué encabezado del archivo quedó en cada Cnnn
+   dat.vw_CRUCE_486         la misma base con los encabezados del archivo
+                            como nombres de columna (se rehace en cada carga)
+   dat.CRUCE_486_CARGA      historial de cargas (archivo, filas, quién)
+   ops.sp_cargar_cruce_486  carga el archivo; cada carga reemplaza la anterior
+
+   Uso:
+     EXEC ops.sp_cargar_cruce_486;                         -- c:\486.csv
+     EXEC ops.sp_cargar_cruce_486 @archivo = N'c:\otra.csv', @separador = N'|';
+     SELECT * FROM dat.vw_CRUCE_486;
+     SELECT x.*, d.FOLIO, d.SDO_ACT FROM dat.vw_CRUCE_486 x JOIN dat.DAT_486 d ON d.RIESGO = x.[CREDITO];
+
+   El archivo: primera fila con encabezados, separado por comas (o el
+   separador que se indique), con comillas si un valor trae el separador.
+   Si falla la carga, se queda la base anterior.
+   ===================================================================== */
+SET NOCOUNT ON;
+GO
+IF OBJECT_ID('dat.CRUCE_486') IS NULL
+CREATE TABLE dat.CRUCE_486 (
+    FILA  INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CRUCE_486 PRIMARY KEY,
+    C001  NVARCHAR(4000) NULL,
+    C002  NVARCHAR(4000) NULL,
+    C003  NVARCHAR(4000) NULL,
+    C004  NVARCHAR(4000) NULL,
+    C005  NVARCHAR(4000) NULL,
+    C006  NVARCHAR(4000) NULL,
+    C007  NVARCHAR(4000) NULL,
+    C008  NVARCHAR(4000) NULL,
+    C009  NVARCHAR(4000) NULL,
+    C010  NVARCHAR(4000) NULL,
+    C011  NVARCHAR(4000) NULL,
+    C012  NVARCHAR(4000) NULL,
+    C013  NVARCHAR(4000) NULL,
+    C014  NVARCHAR(4000) NULL,
+    C015  NVARCHAR(4000) NULL,
+    C016  NVARCHAR(4000) NULL,
+    C017  NVARCHAR(4000) NULL,
+    C018  NVARCHAR(4000) NULL,
+    C019  NVARCHAR(4000) NULL,
+    C020  NVARCHAR(4000) NULL,
+    C021  NVARCHAR(4000) NULL,
+    C022  NVARCHAR(4000) NULL,
+    C023  NVARCHAR(4000) NULL,
+    C024  NVARCHAR(4000) NULL,
+    C025  NVARCHAR(4000) NULL,
+    C026  NVARCHAR(4000) NULL,
+    C027  NVARCHAR(4000) NULL,
+    C028  NVARCHAR(4000) NULL,
+    C029  NVARCHAR(4000) NULL,
+    C030  NVARCHAR(4000) NULL,
+    C031  NVARCHAR(4000) NULL,
+    C032  NVARCHAR(4000) NULL,
+    C033  NVARCHAR(4000) NULL,
+    C034  NVARCHAR(4000) NULL,
+    C035  NVARCHAR(4000) NULL,
+    C036  NVARCHAR(4000) NULL,
+    C037  NVARCHAR(4000) NULL,
+    C038  NVARCHAR(4000) NULL,
+    C039  NVARCHAR(4000) NULL,
+    C040  NVARCHAR(4000) NULL,
+    C041  NVARCHAR(4000) NULL,
+    C042  NVARCHAR(4000) NULL,
+    C043  NVARCHAR(4000) NULL,
+    C044  NVARCHAR(4000) NULL,
+    C045  NVARCHAR(4000) NULL,
+    C046  NVARCHAR(4000) NULL,
+    C047  NVARCHAR(4000) NULL,
+    C048  NVARCHAR(4000) NULL,
+    C049  NVARCHAR(4000) NULL,
+    C050  NVARCHAR(4000) NULL,
+    C051  NVARCHAR(4000) NULL,
+    C052  NVARCHAR(4000) NULL,
+    C053  NVARCHAR(4000) NULL,
+    C054  NVARCHAR(4000) NULL,
+    C055  NVARCHAR(4000) NULL,
+    C056  NVARCHAR(4000) NULL,
+    C057  NVARCHAR(4000) NULL,
+    C058  NVARCHAR(4000) NULL,
+    C059  NVARCHAR(4000) NULL,
+    C060  NVARCHAR(4000) NULL,
+    C061  NVARCHAR(4000) NULL,
+    C062  NVARCHAR(4000) NULL,
+    C063  NVARCHAR(4000) NULL,
+    C064  NVARCHAR(4000) NULL,
+    C065  NVARCHAR(4000) NULL,
+    C066  NVARCHAR(4000) NULL,
+    C067  NVARCHAR(4000) NULL,
+    C068  NVARCHAR(4000) NULL,
+    C069  NVARCHAR(4000) NULL,
+    C070  NVARCHAR(4000) NULL,
+    C071  NVARCHAR(4000) NULL,
+    C072  NVARCHAR(4000) NULL,
+    C073  NVARCHAR(4000) NULL,
+    C074  NVARCHAR(4000) NULL,
+    C075  NVARCHAR(4000) NULL,
+    C076  NVARCHAR(4000) NULL,
+    C077  NVARCHAR(4000) NULL,
+    C078  NVARCHAR(4000) NULL,
+    C079  NVARCHAR(4000) NULL,
+    C080  NVARCHAR(4000) NULL,
+    C081  NVARCHAR(4000) NULL,
+    C082  NVARCHAR(4000) NULL,
+    C083  NVARCHAR(4000) NULL,
+    C084  NVARCHAR(4000) NULL,
+    C085  NVARCHAR(4000) NULL,
+    C086  NVARCHAR(4000) NULL,
+    C087  NVARCHAR(4000) NULL,
+    C088  NVARCHAR(4000) NULL,
+    C089  NVARCHAR(4000) NULL,
+    C090  NVARCHAR(4000) NULL,
+    C091  NVARCHAR(4000) NULL,
+    C092  NVARCHAR(4000) NULL,
+    C093  NVARCHAR(4000) NULL,
+    C094  NVARCHAR(4000) NULL,
+    C095  NVARCHAR(4000) NULL,
+    C096  NVARCHAR(4000) NULL,
+    C097  NVARCHAR(4000) NULL,
+    C098  NVARCHAR(4000) NULL,
+    C099  NVARCHAR(4000) NULL,
+    C100  NVARCHAR(4000) NULL,
+    C101  NVARCHAR(4000) NULL,
+    C102  NVARCHAR(4000) NULL,
+    C103  NVARCHAR(4000) NULL,
+    C104  NVARCHAR(4000) NULL,
+    C105  NVARCHAR(4000) NULL,
+    C106  NVARCHAR(4000) NULL,
+    C107  NVARCHAR(4000) NULL,
+    C108  NVARCHAR(4000) NULL,
+    C109  NVARCHAR(4000) NULL,
+    C110  NVARCHAR(4000) NULL,
+    C111  NVARCHAR(4000) NULL,
+    C112  NVARCHAR(4000) NULL,
+    C113  NVARCHAR(4000) NULL,
+    C114  NVARCHAR(4000) NULL,
+    C115  NVARCHAR(4000) NULL,
+    C116  NVARCHAR(4000) NULL,
+    C117  NVARCHAR(4000) NULL,
+    C118  NVARCHAR(4000) NULL,
+    C119  NVARCHAR(4000) NULL,
+    C120  NVARCHAR(4000) NULL,
+    C121  NVARCHAR(4000) NULL,
+    C122  NVARCHAR(4000) NULL,
+    C123  NVARCHAR(4000) NULL,
+    C124  NVARCHAR(4000) NULL,
+    C125  NVARCHAR(4000) NULL,
+    C126  NVARCHAR(4000) NULL,
+    C127  NVARCHAR(4000) NULL,
+    C128  NVARCHAR(4000) NULL,
+    C129  NVARCHAR(4000) NULL,
+    C130  NVARCHAR(4000) NULL,
+    C131  NVARCHAR(4000) NULL,
+    C132  NVARCHAR(4000) NULL,
+    C133  NVARCHAR(4000) NULL,
+    C134  NVARCHAR(4000) NULL,
+    C135  NVARCHAR(4000) NULL,
+    C136  NVARCHAR(4000) NULL,
+    C137  NVARCHAR(4000) NULL,
+    C138  NVARCHAR(4000) NULL,
+    C139  NVARCHAR(4000) NULL,
+    C140  NVARCHAR(4000) NULL,
+    C141  NVARCHAR(4000) NULL,
+    C142  NVARCHAR(4000) NULL,
+    C143  NVARCHAR(4000) NULL,
+    C144  NVARCHAR(4000) NULL,
+    C145  NVARCHAR(4000) NULL,
+    C146  NVARCHAR(4000) NULL,
+    C147  NVARCHAR(4000) NULL,
+    C148  NVARCHAR(4000) NULL,
+    C149  NVARCHAR(4000) NULL,
+    C150  NVARCHAR(4000) NULL,
+    C151  NVARCHAR(4000) NULL,
+    C152  NVARCHAR(4000) NULL,
+    C153  NVARCHAR(4000) NULL,
+    C154  NVARCHAR(4000) NULL,
+    C155  NVARCHAR(4000) NULL,
+    C156  NVARCHAR(4000) NULL,
+    C157  NVARCHAR(4000) NULL,
+    C158  NVARCHAR(4000) NULL,
+    C159  NVARCHAR(4000) NULL,
+    C160  NVARCHAR(4000) NULL,
+    C161  NVARCHAR(4000) NULL,
+    C162  NVARCHAR(4000) NULL,
+    C163  NVARCHAR(4000) NULL,
+    C164  NVARCHAR(4000) NULL,
+    C165  NVARCHAR(4000) NULL,
+    C166  NVARCHAR(4000) NULL,
+    C167  NVARCHAR(4000) NULL,
+    C168  NVARCHAR(4000) NULL,
+    C169  NVARCHAR(4000) NULL,
+    C170  NVARCHAR(4000) NULL,
+    C171  NVARCHAR(4000) NULL,
+    C172  NVARCHAR(4000) NULL,
+    C173  NVARCHAR(4000) NULL,
+    C174  NVARCHAR(4000) NULL,
+    C175  NVARCHAR(4000) NULL,
+    C176  NVARCHAR(4000) NULL,
+    C177  NVARCHAR(4000) NULL,
+    C178  NVARCHAR(4000) NULL,
+    C179  NVARCHAR(4000) NULL,
+    C180  NVARCHAR(4000) NULL,
+    C181  NVARCHAR(4000) NULL,
+    C182  NVARCHAR(4000) NULL,
+    C183  NVARCHAR(4000) NULL,
+    C184  NVARCHAR(4000) NULL,
+    C185  NVARCHAR(4000) NULL,
+    C186  NVARCHAR(4000) NULL,
+    C187  NVARCHAR(4000) NULL,
+    C188  NVARCHAR(4000) NULL,
+    C189  NVARCHAR(4000) NULL,
+    C190  NVARCHAR(4000) NULL,
+    C191  NVARCHAR(4000) NULL,
+    C192  NVARCHAR(4000) NULL,
+    C193  NVARCHAR(4000) NULL,
+    C194  NVARCHAR(4000) NULL,
+    C195  NVARCHAR(4000) NULL,
+    C196  NVARCHAR(4000) NULL,
+    C197  NVARCHAR(4000) NULL,
+    C198  NVARCHAR(4000) NULL,
+    C199  NVARCHAR(4000) NULL,
+    C200  NVARCHAR(4000) NULL
+);
+GO
+IF OBJECT_ID('dat.CRUCE_486_COLUMNA') IS NULL
+CREATE TABLE dat.CRUCE_486_COLUMNA (
+    NUM         INT           NOT NULL CONSTRAINT PK_CRUCE_486_COLUMNA PRIMARY KEY,
+    COLUMNA     SYSNAME       NOT NULL,          -- C001..C200 en dat.CRUCE_486
+    ENCABEZADO  NVARCHAR(128) NOT NULL           -- nombre en el archivo (y en dat.vw_CRUCE_486)
+);
+GO
+IF OBJECT_ID('dat.CRUCE_486_CARGA') IS NULL
+CREATE TABLE dat.CRUCE_486_CARGA (
+    ID        INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CRUCE_486_CARGA PRIMARY KEY,
+    ARCHIVO   NVARCHAR(500) NOT NULL,
+    FILAS     INT           NOT NULL,
+    COLUMNAS  INT           NOT NULL,
+    FE_CARGA  DATETIME2(0)  NOT NULL CONSTRAINT DF_CRUCE_486_CARGA_FE DEFAULT SYSDATETIME(),
+    USUARIO   NVARCHAR(128) NOT NULL CONSTRAINT DF_CRUCE_486_CARGA_US DEFAULT ORIGINAL_LOGIN()
+);
+GO
+/* Vistas vacías hasta la primera carga, para que existan desde la instalación */
+IF OBJECT_ID('dat.vw_CRUCE_486') IS NULL EXEC (N'CREATE VIEW dat.vw_CRUCE_486 AS SELECT * FROM dat.CRUCE_486;');
+IF OBJECT_ID('dat.vw_CRUCE_486_CARGA') IS NULL EXEC (N'CREATE VIEW dat.vw_CRUCE_486_CARGA AS SELECT C001 FROM dat.CRUCE_486;');
+GO
+CREATE OR ALTER PROCEDURE ops.sp_cargar_cruce_486
+    @archivo    NVARCHAR(500) = N'c:\486.csv',
+    @separador  NVARCHAR(5)   = N',',
+    @codepage   VARCHAR(10)   = 'ACP',       -- '65001' si el archivo es UTF-8; '' en SQL Server Linux
+    @rehacer_vista BIT        = 1
+AS
+BEGIN
+    SET NOCOUNT ON;
+    DECLARE @sql NVARCHAR(MAX), @enc NVARCHAR(MAX), @n INT, @filas INT, @msg NVARCHAR(4000), @maximo INT = 200;
+    DECLARE @opc NVARCHAR(200) = CASE WHEN NULLIF(@codepage, '') IS NOT NULL THEN N', CODEPAGE = ' + QUOTENAME(@codepage, '''') ELSE N'' END;
+    SET @separador = NULLIF(@separador, N'');
+    IF @separador IS NULL THROW 50580, 'Falta el separador.', 1;
+
+    /* 1. Encabezados: la primera línea del archivo */
+    CREATE TABLE #t (TODO NVARCHAR(MAX));
+    SET @sql = N'INSERT INTO #t SELECT BulkColumn FROM OPENROWSET(BULK ' + QUOTENAME(@archivo, '''') + N', SINGLE_CLOB) x;';
+    BEGIN TRY
+        EXEC (@sql);
+    END TRY
+    BEGIN CATCH
+        SET @msg = CONCAT(N'No se pudo leer ', @archivo, N': ', ERROR_MESSAGE());
+        THROW 50581, @msg, 1;
+    END CATCH;
+    SELECT @enc = LEFT(TODO, ISNULL(NULLIF(CHARINDEX(NCHAR(10), TODO), 0) - 1, LEN(TODO))) FROM #t;
+    SET @enc = REPLACE(REPLACE(REPLACE(REPLACE(@enc, NCHAR(13), N''), NCHAR(65279), N''), N'ï»¿', N''), N'"', N'');
+    DROP TABLE #t;
+    IF NULLIF(LTRIM(RTRIM(@enc)), N'') IS NULL THROW 50582, 'El archivo está vacío o no tiene encabezados.', 1;
+
+    /* Partir en orden (OPENJSON da la posición) */
+    DECLARE @col TABLE (NUM INT PRIMARY KEY, NOMBRE NVARCHAR(400));
+    INSERT INTO @col (NUM, NOMBRE)
+    SELECT CAST([key] AS INT) + 1, LTRIM(RTRIM([value]))
+    FROM OPENJSON(N'["' + REPLACE(STRING_ESCAPE(@enc, 'json'), STRING_ESCAPE(@separador, 'json'), N'","') + N'"]');
+    SET @n = (SELECT COUNT(*) FROM @col);
+    IF @n > @maximo
+    BEGIN
+        SET @msg = CONCAT(N'El archivo trae ', @n, N' columnas; la tabla admite ', @maximo, N'.');
+        THROW 50583, @msg, 1;
+    END;
+
+    /* Nombres para la vista: el encabezado; vacío -> C001; repetido -> NOMBRE_2 */
+    DECLARE @nom TABLE (NUM INT PRIMARY KEY, COLUMNA SYSNAME, ENCABEZADO NVARCHAR(128));
+    INSERT INTO @nom (NUM, COLUMNA, ENCABEZADO)
+    SELECT NUM, CONCAT(N'C', RIGHT(CONCAT(N'00', NUM), 3)),
+           IIF(ROW_NUMBER() OVER (PARTITION BY base ORDER BY NUM) = 1, base,
+               LEFT(base, 120) + N'_' + CAST(ROW_NUMBER() OVER (PARTITION BY base ORDER BY NUM) AS NVARCHAR(5)))
+    FROM (SELECT NUM, LEFT(CASE WHEN NULLIF(NOMBRE, N'') IS NULL THEN CONCAT(N'C', RIGHT(CONCAT(N'00', NUM), 3))
+                                WHEN NOMBRE = N'FILA' THEN N'FILA_ARCHIVO' ELSE NOMBRE END, 128) AS base FROM @col) c;   -- FILA ya es de la tabla
+
+    /* 2. Vista de carga con solo las columnas que trae el archivo, para el BULK INSERT */
+    DECLARE @lista NVARCHAR(MAX) = (SELECT STRING_AGG(CAST(COLUMNA AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY NUM) FROM @nom);
+    SET @sql = N'CREATE OR ALTER VIEW dat.vw_CRUCE_486_CARGA AS SELECT ' + @lista + N' FROM dat.CRUCE_486;';
+    EXEC (@sql);
+
+    /* 3. Reemplazar la base (si algo falla, se queda la anterior) */
+    DECLARE @ult SYSNAME = (SELECT COLUMNA FROM @nom WHERE NUM = @n);
+    BEGIN TRY
+        BEGIN TRAN;
+        TRUNCATE TABLE dat.CRUCE_486;
+        SET @sql = N'BULK INSERT dat.vw_CRUCE_486_CARGA FROM ' + QUOTENAME(@archivo, '''')
+                 + N' WITH (FORMAT = ''CSV'', FIELDQUOTE = ''"'', FIRSTROW = 2, FIELDTERMINATOR = ' + QUOTENAME(@separador, '''')
+                 + N', ROWTERMINATOR = ''0x0a'', TABLOCK' + @opc + N');';
+        EXEC (@sql);
+        SET @sql = N'UPDATE dat.CRUCE_486 SET ' + QUOTENAME(@ult) + N' = NULLIF(REPLACE(' + QUOTENAME(@ult) + N', NCHAR(13), N''''), N'''') WHERE '
+                 + QUOTENAME(@ult) + N' LIKE N''%'' + NCHAR(13) + N''%'';';
+        EXEC (@sql);
+        SET @filas = (SELECT COUNT(*) FROM dat.CRUCE_486);
+        DELETE FROM dat.CRUCE_486_COLUMNA;
+        INSERT INTO dat.CRUCE_486_COLUMNA (NUM, COLUMNA, ENCABEZADO) SELECT NUM, COLUMNA, ENCABEZADO FROM @nom;
+        INSERT INTO dat.CRUCE_486_CARGA (ARCHIVO, FILAS, COLUMNAS) VALUES (@archivo, @filas, @n);
+        COMMIT;
+    END TRY
+    BEGIN CATCH
+        IF XACT_STATE() <> 0 ROLLBACK;
+        SET @msg = CONCAT(N'No se cargó ', @archivo, N' (se queda la base anterior): ', ERROR_MESSAGE());
+        THROW 50584, @msg, 1;
+    END CATCH;
+
+    /* 4. Vista con los encabezados del archivo como nombres */
+    IF @rehacer_vista = 1
+    BEGIN
+        SET @lista = (SELECT STRING_AGG(CAST(COLUMNA + N' AS ' + QUOTENAME(ENCABEZADO) AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY NUM) FROM @nom);
+        SET @sql = N'CREATE OR ALTER VIEW dat.vw_CRUCE_486 AS SELECT FILA, ' + @lista + N' FROM dat.CRUCE_486;';
+        EXEC (@sql);
+    END;
+
+    SELECT @archivo AS ARCHIVO, @filas AS FILAS, @n AS COLUMNAS,
+           (SELECT STRING_AGG(CAST(CONCAT(COLUMNA, N'=', ENCABEZADO) AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY NUM) FROM @nom) AS ENCABEZADOS;
+END;
+GO

@@ -176,6 +176,14 @@ def main(destino):
         {"FOLIO": "100004", "ETIQUETA": "MORA 1"},
         {"FOLIO": "486-100004", "ETIQUETA": "MORA 3"},        # repetido
     ])
+    # Base externa para cruces (ops.sp_cargar_cruce_486): encabezado repetido, vacío, FILA y un valor con coma
+    escribir(destino / "cruce" / "486.csv", ["CREDITO", "NOMBRE", "SALDO", "NOMBRE", "", "FILA"], [
+        {"CREDITO": "1000000001", "NOMBRE": "PEREZ, JUAN", "SALDO": "1500.50", "FILA": "x"},
+        {"CREDITO": "20000001", "NOMBRE": "LOPEZ", "SALDO": "20"},
+        {"CREDITO": "99999999", "NOMBRE": "NO ESTA", "SALDO": "1"},
+    ])
+    # Segunda base (reemplaza a la primera), con fin de línea de Windows
+    (destino / "cruce" / "486_b.csv").write_bytes(b"CUENTA,TRAMO\r\n1000000001,60-89\r\n")
     # Lista negra (blacklist_486.prg)
     escribir(destino / "exclusiones" / "BLACKLIST.csv", ["TEL"], [{"TEL": "55 1234 5678"}, {"TEL": "5512345678"}, {"TEL": ""},
         {"TEL": "52 55 1234 5678"}, {"TEL": "12345"}])   # solo 10 dígitos; los otros dos se rechazan
