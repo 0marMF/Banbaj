@@ -2881,6 +2881,24 @@ DROP TABLE #reporte_clave;
 EXEC pru.sp_igual N'REPORTES OPERACION: DAT, teléfonos y correos en CSV (61, 11 y 4 columnas) y contraseña del ZIP (8 caracteres)',
      N'dat=ok|tel=ok|cor=ok|60|10|0|1|Bj2026xy', @rv;
 GO
+/* El equipo de Asignaciones va en copia oculta en todo correo a otras listas (CORREO_CCO_EQUIPO) */
+DECLARE @cc_redir NVARCHAR(400) = cfg.fn_param('486', 'CORREO_PRUEBA_PARA'), @cc_eq NVARCHAR(MAX), @cc_v NVARCHAR(400), @cc_aem NVARCHAR(MAX), @cc_hal NVARCHAR(MAX);
+UPDATE cfg.PARAMETRO SET VALOR = '' WHERE CLIENTE = '486' AND CLAVE = 'CORREO_PRUEBA_PARA';
+CREATE TABLE #cc_x (PARA NVARCHAR(MAX), CC NVARCHAR(MAX), CCO NVARCHAR(MAX), ASUNTO NVARCHAR(400), CUERPO_HTML NVARCHAR(MAX), ADJUNTOS NVARCHAR(MAX));
+INSERT INTO #cc_x EXEC mail.sp_enviar @plantilla = 'DEVOLUCION_486_AEM', @solo_prueba = 1;
+SET @cc_aem = (SELECT TOP (1) CCO FROM mail.ENVIO WHERE PLANTILLA = 'DEVOLUCION_486_AEM' AND ESTATUS = 'PRUEBA' ORDER BY ID DESC);
+INSERT INTO #cc_x EXEC mail.sp_enviar @plantilla = 'HALLAZGO_486', @valores = N'{"TIPO":"x","DETALLE":"x","ACCION":"x","PROCESO":"","HTML_TABLA":""}', @solo_prueba = 1;
+SET @cc_hal = (SELECT TOP (1) CCO FROM mail.ENVIO WHERE PLANTILLA = 'HALLAZGO_486' AND ESTATUS = 'PRUEBA' ORDER BY ID DESC);
+SET @cc_eq = (SELECT PARA FROM mail.v_LISTA_RESUELTA WHERE LISTA = 'ASIGNACIONES_486');
+SET @cc_v = CONCAT(
+    IIF(@cc_eq IS NULL, 'sin-equipo',
+        IIF(NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@cc_eq, ';') s WHERE CHARINDEX(';' + LTRIM(RTRIM(s.value)) + ';', ';' + ISNULL(@cc_aem, '') + ';') = 0), 'aem-con-cco', 'aem-SIN-cco')), '|',
+    IIF(ISNULL(@cc_hal, '') = ISNULL((SELECT CCO FROM mail.v_LISTA_RESUELTA WHERE LISTA = 'ASIGNACIONES_486'), ''), 'equipo-igual', 'equipo-DISTINTO'));
+UPDATE cfg.PARAMETRO SET VALOR = @cc_redir WHERE CLIENTE = '486' AND CLAVE = 'CORREO_PRUEBA_PARA';
+DROP TABLE #cc_x;
+EXEC pru.sp_igual N'CORREOS: el equipo de Asignaciones va en copia oculta en los correos a otras listas (no se duplica en los suyos)', N'aem-con-cco|equipo-igual', @cc_v;
+GO
+
 
 
 

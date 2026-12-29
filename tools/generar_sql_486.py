@@ -729,6 +729,7 @@ PARAMETROS = [
     ("REPORTE_CLAVE_SERVIDOR", "", "Servidor vinculado de donde sale la contraseña del ZIP de los reportes a Operación; vacío = TELBAJ_LINKED_SERVER (192.168.50.53)"),
     ("REPORTE_CLAVE_TABLA", "agenda.dbo.contra", "Tabla (base.esquema.tabla) con la contraseña del ZIP de los reportes a Operación (columnas cartera y contra; se toman los primeros 8 caracteres)"),
     ("REPORTE_CLAVE_CARTERA", "BAJIO", "Cartera de la contraseña del ZIP de los reportes a Operación en REPORTE_CLAVE_TABLA"),
+    ("CORREO_CCO_EQUIPO", "ASIGNACIONES_486", "Lista que va en copia oculta en todo correo que sale a otras listas (Operación, AEM, devoluciones…); - = nadie"),
     ("CORREO_LISTAS_SILENCIO", "OPERACION_ASIG_486,DEVOLUCION_OPERACION_486,DEVOLUCION_AEM_486,AEM_486", "Listas que no reciben correo en una corrida en silencio (sp_asignacion_486 / sp_actualizacion_486 con @sin_correos = 1); las demás (Asignaciones) sí"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
     ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
