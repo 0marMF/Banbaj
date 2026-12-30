@@ -243,6 +243,24 @@ CREATE TABLE ops.TELEFONO (
     CONSTRAINT PK_TELEFONO PRIMARY KEY (ID_CORRIDA, CUENTA2, AREA, TELEFONO)
 );
 GO
+/* Teléfonos erróneos del DAT que no suben a CYBER (formato, plan de numeración o lada que no admite CYBER).
+   Uno por cuenta y teléfono, la primera vez que se ve. GESCAR = 1: salió en el gescar de teléfono erróneo de esa
+   corrida (SCBACTH_TELERR.TXT); 0 = ya estaba cuando se encendió el gescar (primera corrida), no se avisa. */
+IF OBJECT_ID('ops.TELEFONO_ERRONEO') IS NULL
+CREATE TABLE ops.TELEFONO_ERRONEO (
+    ID          INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TELEFONO_ERRONEO PRIMARY KEY,
+    CLIENTE     VARCHAR(10)   NOT NULL,
+    CUENTA2     VARCHAR(28)   NOT NULL,
+    TELEFONO    VARCHAR(40)   NOT NULL,             -- como quedó limpio (sin espacios, guiones…; últimos 10)
+    CAMPO_DAT   VARCHAR(10)   NOT NULL,             -- TEL1..TEL16
+    MOTIVO      VARCHAR(30)   NOT NULL,             -- FORMATO / SIN PLAN DE NUMERACION / LADA NO VALIDA
+    ID_CORRIDA  INT           NOT NULL,             -- asignación en que se vio por primera vez
+    GESCAR      BIT           NOT NULL,
+    SECU        INT           NOT NULL CONSTRAINT DF_TELEFONO_ERRONEO_SECU DEFAULT 0,
+    FE_ALTA     DATETIME2(0)  NOT NULL CONSTRAINT DF_TELEFONO_ERRONEO_FE DEFAULT SYSDATETIME(),
+    CONSTRAINT UQ_TELEFONO_ERRONEO UNIQUE (CLIENTE, CUENTA2, TELEFONO)
+);
+GO
 /* NUEVO lo marca la depuración de teléfonos (TEL_DEPURACION = DIFERENCIA): 1 = no existe en PHONE, va en el SCBTEL.
    NULL = aún no se depura (el SCBTEL lleva todos) */
 IF COL_LENGTH('ops.TELEFONO', 'NUEVO') IS NULL

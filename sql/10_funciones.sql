@@ -307,10 +307,12 @@ BEGIN
     IF ops.fn_corrida_sin_cyber(@id_corrida) = 1 RETURN NULL;   -- sin CYBER no hay arribo que esperar: los archivos salen completos
     IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'ARRIBO SALDOS' AND ESTATUS = 'OK')
     BEGIN
-        SET @r += N',' + ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL');
+        SET @r += N',' + ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO');
         /* el gescar sin teléfono siempre espera a los saldos, aunque el parámetro del servidor sea anterior */
         IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@r, N',') WHERE UPPER(LTRIM(RTRIM(value))) = N'GESCAR_SINTEL')
             SET @r += N',GESCAR_SINTEL';
+        IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@r, N',') WHERE UPPER(LTRIM(RTRIM(value))) = N'GESCAR_TEL_ERRONEO')
+            SET @r += N',GESCAR_TEL_ERRONEO';
     END;
     IF NOT EXISTS (SELECT 1 FROM ops.BITACORA WHERE ID_CORRIDA = @id_corrida AND PASO = 'ARRIBO TELEFONOS' AND ESTATUS = 'OK')
         SET @r += N',' + ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_DEPURACION_TEL'), N'SCBTEL');

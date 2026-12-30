@@ -120,6 +120,7 @@ BEGIN
 
     DELETE FROM dat.PAGO_ARRIBADO WHERE ID_CORRIDA = @id_corrida AND ORIGEN = 'CORRIDA';
     DELETE FROM ops.TELEFONO WHERE ID_CORRIDA = @id_corrida;
+    DELETE FROM ops.TELEFONO_ERRONEO WHERE ID_CORRIDA = @id_corrida;   -- vuelven a ser nuevos en la siguiente asignación
     /* Bases maestras: se borra la de esta corrida y la anterior de ese segmento vuelve a ser la vigente */
     SELECT CODIGO INTO #bases_rev FROM dat.BASE_RECIBIDA_ARCHIVO WHERE ID_CORRIDA = @id_corrida AND VIGENTE = 1;
     DELETE FROM dat.BASE_RECIBIDA WHERE ID_CORRIDA = @id_corrida;

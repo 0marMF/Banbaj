@@ -1445,7 +1445,7 @@ DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @g AND PASO = 'ARRIBO SALDOS';
 SET @dif = CONCAT(@dif, '|', ISNULL(ops.fn_archivos_diferidos(@g), N'(nada)'));
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'ARRIBO_AUTOMATICO';
 EXEC pru.sp_igual N'ARRIBO: archivos diferidos (al terminar SCBTEL y gescar, también sin teléfono; con teléfonos OK solo gescar; con saldos nada; sin arribo automático nada)',
-     N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,SCBTEL|GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL|(nada)|(nada)', @dif;
+     N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO,SCBTEL|GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO|(nada)|(nada)', @dif;
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'CONFIRMACION_AUTOMATICA';
 
 /* Blanqueo: fuera de los días 1 a 10 no hace nada; dentro, sin CYBER queda en ERROR con hallazgo */
@@ -1760,6 +1760,35 @@ EXEC pru.sp_igual N'LADAS: con menos de LADAS_MIN_FILAS no se toca cfg.PHNVAL (5
 DELETE FROM cfg.PHNVAL;
 INSERT INTO cfg.PHNVAL (VTARECOD, VTLENGTH, VTCOMUNA, FE_CARGA) SELECT VTARECOD, VTLENGTH, VTCOMUNA, FE_CARGA FROM #ph;
 EXEC ops.sp_telefonos @idl;
+GO
+
+/* Gescar de teléfono erróneo (29/12): la primera vez solo registra los que ya había; después, solo los nuevos de cada cuenta */
+DECLARE @ie INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'OK'),
+        @te NVARCHAR(4000), @cta VARCHAR(28) = (SELECT MIN(CUENTA2) FROM dat.DAT_486 WHERE CLIENTE = '486'), @t14 VARCHAR(40), @t15 VARCHAR(40);
+SELECT @t14 = TEL14, @t15 = TEL15 FROM dat.DAT_486 WHERE CUENTA2 = @cta;
+DELETE FROM ops.TELEFONO_ERRONEO;
+UPDATE dat.DAT_486 SET TEL14 = '55-12AB-1234' WHERE CUENTA2 = @cta;          -- ya estaba al encender el gescar
+EXEC ops.sp_telefonos @ie;
+SET @te = CONCAT((SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE GESCAR = 1), '|',
+                 (SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE CUENTA2 = @cta AND TELEFONO = '5512AB1234' AND MOTIVO = 'FORMATO' AND GESCAR = 0), '|',
+                 (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @ie AND PASO = 'TELEFONOS ERRONEOS' AND ESTATUS = 'AVISO'));
+UPDATE ops.TELEFONO_ERRONEO SET ID_CORRIDA = 0;                              -- como si fuera de una asignación anterior
+UPDATE dat.DAT_486 SET TEL15 = '12 34' WHERE CUENTA2 = @cta;                -- llega un erróneo nuevo
+EXEC ops.sp_telefonos @ie;
+EXEC ops.sp_generar_salida @ie, 'GESCAR_TEL_ERRONEO';
+SET @te = CONCAT(@te, '|', (SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE GESCAR = 1 AND ID_CORRIDA = @ie), '|',
+                 (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ie AND ARCHIVO = 'GESCAR_TEL_ERRONEO'), '|',
+                 (SELECT TOP (1) CONCAT(DATALENGTH(LINEA) / 2, ':', LEFT(LINEA, 4), ':', RTRIM(SUBSTRING(LINEA, 4 + 1, 25)), ':', SUBSTRING(LINEA, 47, 3), ':',
+                                        SUBSTRING(LINEA, 50, 4), ':', SUBSTRING(LINEA, 56, 8), ':', RTRIM(SUBSTRING(LINEA, 64, 56)))
+                  FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ie AND ARCHIVO = 'GESCAR_TEL_ERRONEO'));
+DELETE FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ie AND ARCHIVO = 'GESCAR_TEL_ERRONEO';
+UPDATE dat.DAT_486 SET TEL14 = @t14, TEL15 = @t15 WHERE CUENTA2 = @cta;
+DELETE FROM ops.TELEFONO_ERRONEO;
+EXEC ops.sp_telefonos @ie;
+DELETE FROM ops.TELEFONO_ERRONEO;
+DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @ie AND PASO = 'TELEFONOS ERRONEOS';
+DECLARE @te_esp NVARCHAR(400) = CONCAT(N'0|1|1|1|1|119:2001:', @cta, N':000:RSR1:zzasg   :TELEFONO ERRONEO NO SUBE AL SISTEMA (1234)');
+EXEC pru.sp_igual N'GESCAR TEL ERRÓNEO: la primera vez solo registra; después sale solo el nuevo, con los últimos 4 dígitos', @te_esp, @te;
 GO
 
 /* ---------------------------------------------------------------------
