@@ -30,14 +30,14 @@ Todo se instala en un solo servidor Windows con SQL Server. Los archivos de sali
 | Cliente de Oracle de 64 bits con el proveedor OLE DB `OraOLEDB.Oracle`, con "Allow inprocess" activado en SSMS (Server Objects → Linked Servers → Providers) | Consultar CYBER (status, correos, teléfonos, pagos) | Administrador |
 | 7-Zip en `C:\Program Files\7-Zip\7z.exe` | ZIP con contraseña de retiros | Administrador |
 | Servidor SMTP alcanzable (hoy los .prg usan `192.168.50.7`, puerto 25) | Database Mail | Infraestructura |
-| Carpeta de entrada `C:\Banbaj\entradas\` (antes la unidad `Q:`) | Leer `C:\Banbaj\entradas\aaaa\mes\dd\` (en `Q:` ya no se escribe nada) | Infraestructura |
+| Carpeta de entrada `C:\Confidencial\BANBAJ\486\ENTRADAS\` (antes la unidad `Q:`) | Leer `C:\Confidencial\BANBAJ\486\ENTRADAS\aaaa\mes\dd\` (en `Q:` ya no se escribe nada) | Infraestructura |
 | Usuario y contraseña de Oracle (CYBER) | Servidor vinculado | Dueño de CYBER |
 | Visual FoxPro en una máquina con acceso a `O:\` | Solo para exportar los DBF una vez (migración) | Asignaciones |
 
 **Permisos de la cuenta del servicio de SQL Server:**
 
-- Lectura en `C:\Banbaj\entradas\` (archivos del banco).
-- Escritura en `C:\BANBAJ\486\SALIDA\` (archivos planos, scripts y ZIP de retiros, todo en la carpeta de cada corrida).
+- Lectura en `C:\Confidencial\BANBAJ\486\ENTRADAS\` (archivos del banco).
+- Escritura en `C:\Confidencial\BANBAJ\486\SALIDAS\` (archivos planos, scripts y ZIP de retiros, todo en la carpeta de cada corrida).
 - Lectura en la carpeta de la migración (`C:\MIGRA486\`), solo el día de la migración.
 
 La cuenta del servicio no ve unidades mapeadas como `Q:`: por eso las rutas ya vienen configuradas con la ruta UNC `\\192.168.50.13\q`.
@@ -112,8 +112,8 @@ Todo lo que lee o escribe archivos (`BULK INSERT`, OLE, 7-Zip) lo hace la **cuen
 
 | Carpeta | Permiso | Para qué |
 | --- | --- | --- |
-| `C:\Banbaj\entradas\` | Lectura | Archivos del banco |
-| `RUTA_SALIDA` (de fábrica `C:\BANBAJ\486\SALIDA\`) | Modificar | Archivos planos, scripts y ZIP |
+| `C:\Confidencial\BANBAJ\486\ENTRADAS\` | Lectura | Archivos del banco |
+| `RUTA_SALIDA` (de fábrica `C:\Confidencial\BANBAJ\486\SALIDAS\`) | Modificar | Archivos planos, scripts y ZIP |
 
 1. Ver qué cuenta usa el servicio:
 
@@ -165,7 +165,7 @@ SELECT SISTEMA, USUARIO, CLAVE, FE_ACT FROM cfg.CAPTURA_CREDENCIAL;   -- la clav
 
 | Parámetro (`cfg.PARAMETRO`, cliente 486) | Valor de fábrica | Para qué |
 | --- | --- | --- |
-| RUTA\_SALIDA | C:\\BANBAJ\\486\\SALIDA\\ | Dónde se escriben los planos y scripts |
+| RUTA\_SALIDA | C:\\Confidencial\\BANBAJ\\486\\SALIDAS\\ | Dónde se escriben los planos y scripts |
 | RUTA\_7ZIP | C:\\Program Files\\7-Zip\\7z.exe | Ejecutable de 7-Zip |
 | CYBER\_LINKED\_SERVER | CYBER | Nombre del servidor vinculado |
 | CYBER\_ORACLE\_ORIGEN | (vacío) | Lo llena el script 03 |
@@ -487,7 +487,7 @@ EXEC ops.sp_exportar_salidas @id;                                       -- plano
 EXEC ops.sp_exportar_salidas @id, @zip = 'RETIROS', @enviar_zip = 1;    -- con devolución
 ```
 
-- Los archivos planos TXT (SCBSDOS, SCBTEL, SCBACTH y SCBPAG) quedan en `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` y los scripts de Oracle en su subcarpeta `cyber\` (ver *Dónde quedan los archivos*, abajo).
+- Los archivos planos TXT (SCBSDOS, SCBTEL, SCBACTH y SCBPAG) quedan en `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\` y los scripts de Oracle en su subcarpeta `cyber\` (ver *Dónde quedan los archivos*, abajo).
 - Ya no se escribe nada en `Q:` (la copia del DAT para MIS se dejó de generar).
 - Con `@zip`, los archivos de retiro van en `RETIROS_PAG_486_<mmddaaaahhmmss>.zip`, protegido con contraseña, en la misma carpeta de la corrida.
 - Con `@enviar_zip = 1` sale el **correo único de devolución**: Operación con el ZIP y AEM en copia oculta sin el ZIP. Aplica igual para asignación, actualización y retiro por solicitud.
@@ -498,17 +498,17 @@ Todo lo escribe `ops.sp_exportar_salidas`, con la cuenta del servicio de SQL Ser
 
 | Qué | Ruta | Parámetro o dónde se cambia |
 |---|---|---|
-| **Entrada.** Bases maestras y archivos de actualización del banco | `C:\Banbaj\entradas\<año>\<mes>\<día>\` (= `C:\Banbaj\entradas\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
+| **Entrada.** Bases maestras y archivos de actualización del banco | `C:\Confidencial\BANBAJ\486\ENTRADAS\<año>\<mes>\<día>\` (= `C:\Confidencial\BANBAJ\486\ENTRADAS\2026\noviembre\26\`). Mes en español y minúsculas, día con dos dígitos. Asignación: `BASE MAESTRA_TARJETA*.csv`, `BASE MAESTRA_CONSUMO*.csv`, `BASE MAESTRA_HIPOTECARIO*.csv`. Actualización: `SERTEC_Saldos_tdc*.txt`, `SERTEC_Saldos_Cons*.txt`, `SERTEC_Saldos_Hip*.txt` (apagado), `SERTEC_Pagos*.txt` | `cfg.ARCHIVO.RUTA` y `PATRON_NOMBRE` |
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** Quejas de teléfonos (telbaj, telbaj1, TENOVA1) | Servidor vinculado `[192.168.50.53]` (SQL Server de CYBER) | `TELBAJ_LINKED_SERVER`, `TELBAJ_TABLAS`, `cfg.sp_telbaj_conectar` |
 | **Entrada.** Plan de numeración | Servidor vinculado `[192.168.50.51]` | `PNM_LINKED_SERVER`, `PNM_TABLA`, `cfg.sp_telbaj_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Salida.** Archivos planos de cada corrida | `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\` (ej. `C:\Confidencial\BANBAJ\486\SALIDAS\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Carpeta de las pruebas de entorno | `C:\Confidencial\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
 | Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
@@ -530,17 +530,17 @@ SELECT CLAVE, VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486'
   AND CLAVE IN ('RUTA_SALIDA', 'RUTA_7ZIP', 'CYBER_LINKED_SERVER');
 ```
 
-Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\`:
+Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida, `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\`:
 
 | Archivo TXT | Qué es | Lo genera | Ruta de ejemplo |
 |---|---|---|---|
-| `SCBSDOS.TXT` | Cuentas del DAT para CYBER | Asignación y etiquetado | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBSDOS.TXT` |
-| `SCBTEL.TXT` | Teléfonos | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBTEL.TXT` |
-| `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486NU.TXT` |
-| `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486REA.TXT` |
-| `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_SINTEL.TXT` |
-| `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `C:\BANBAJ\486\SALIDA\20261103_corrida125\SCBACTH_486.TXT` |
-| `SCBPAG.TXT` | Arribo de pagos | Actualización | `C:\BANBAJ\486\SALIDA\20261103_corrida124\SCBPAG.TXT` |
+| `SCBSDOS.TXT` | Cuentas del DAT para CYBER | Asignación y etiquetado | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBSDOS.TXT` |
+| `SCBTEL.TXT` | Teléfonos | Asignación | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBTEL.TXT` |
+| `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_486NU.TXT` |
+| `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_486REA.TXT` |
+| `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_SINTEL.TXT` |
+| `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_486.TXT` |
+| `SCBPAG.TXT` | Arribo de pagos | Actualización | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida124\SCBPAG.TXT` |
 | `sub_mst.TXT`, `sub_mail.TXT` | Remesas de teléfonos y correos (separadas por `\|`) | Asignación | misma carpeta |
 
 Cada corrida tiene su propia carpeta, así que un SCBSDOS de la asignación y otro de un etiquetado del mismo día no se pisan. Los archivos se escriben cuando se corre `EXEC ops.sp_exportar_salidas <id corrida>;`, no antes: hasta entonces solo están en la base (`ops.SALIDA_LINEA`).
@@ -548,7 +548,7 @@ Cada corrida tiene su propia carpeta, así que un SCBSDOS de la asignación y ot
 Ejemplo de una asignación del 3 de noviembre, corrida 125:
 
 ```
-C:\BANBAJ\486\SALIDA\
+C:\Confidencial\BANBAJ\486\SALIDAS\
 └── 20261103_corrida125\
     ├── SCBSDOS.TXT
     ├── SCBTEL.TXT
@@ -566,7 +566,7 @@ C:\BANBAJ\486\SALIDA\
         └── MAIL_INACTIVA_BANDERA.sql
 ```
 
-Si el equipo que arriba no entra al disco `C:` del servidor, hay dos opciones: compartir `C:\BANBAJ\486\SALIDA\` en la red, o cambiar `RUTA_SALIDA` a una carpeta de red (por ejemplo, una carpeta en `\\192.168.50.13\q\`). La cuenta del servicio de SQL Server necesita permiso de escritura ahí.
+Si el equipo que arriba no entra al disco `C:` del servidor, hay dos opciones: compartir `C:\Confidencial\BANBAJ\486\SALIDAS\` en la red, o cambiar `RUTA_SALIDA` a una carpeta de red (por ejemplo, una carpeta en `\\192.168.50.13\q\`). La cuenta del servicio de SQL Server necesita permiso de escritura ahí.
 
 ```sql
 USE [BNABAJ_486];
@@ -765,7 +765,7 @@ Antes del paralelo, corre en SSMS, en orden, los scripts de `pruebas_entorno/` (
 7. `07_revertir_prueba.sql`: deja el DAT como estaba.
 8. `08_modo_prueba_apagar.sql`: repone parámetros y jobs. **No lo olvides:** con el modo de prueba encendido no sale ningún correo real ni se escribe nada en CYBER.
 
-Ya en producción, `sql/instalacion/06_limpiar_pruebas.sql` borra los stores y tablas de las pruebas y las corridas de lectura de prueba (primero con `@confirmar = 0`). Después borra `C:\BANBAJ\486\PRUEBA\`.
+Ya en producción, `sql/instalacion/06_limpiar_pruebas.sql` borra los stores y tablas de las pruebas y las corridas de lectura de prueba (primero con `@confirmar = 0`). Después borra `C:\Confidencial\BANBAJ\486\PRUEBA\`.
 
 ### Corrida en paralelo con FoxPro
 
@@ -795,7 +795,7 @@ Antes de apagar FoxPro, correr **al menos una semana** los dos sistemas sobre lo
 - [ ] 7-Zip instalado en el servidor y `RUTA_7ZIP` correcta
 - [ ] Cliente de Oracle y proveedor OraOLEDB instalados, con *Allow inprocess*
 - [ ] `03_parametros_y_credenciales.sql`: origen de Oracle, credenciales y prueba de STATUS OK
-- [ ] La cuenta del servicio de SQL Server puede leer `C:\Banbaj\entradas\`
+- [ ] La cuenta del servicio de SQL Server puede leer `C:\Confidencial\BANBAJ\486\ENTRADAS\`
 - [ ] La cuenta del servicio de SQL Server puede leer las carpetas de entrada y escribir en la salida, en MIS y en C:\\
 - [ ] Stores nuevos de Banbaj instalados en CYBER (los de producción, `JSP_CORREOS_486` y `JSP_TELEFONOS_REMESA_486`, y las tablas no se tocan): `RCVRY.JSP_CORREOS_486_BANBAJ` (`cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql`: solo queda activo el domicilio de la última base maestra) y `RCVRY.JSP_TEL_REMESA_486_BANBAJ` (`cyber/486/oracle/JSP_TEL_REMESA_486_BANBAJ.sql`: optimizado, misma lógica)
 - [ ] Usuario de Oracle con los permisos del arribo automático (ver *Permisos en CYBER para el arribo automático*) y columnas de las remesas confirmadas contra los `.CTL`

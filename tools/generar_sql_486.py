@@ -15,8 +15,8 @@ import openpyxl
 
 RAIZ = Path(__file__).resolve().parent.parent
 CLIENTE = "486"
-RUTA_ENTRADAS = "C:\\Banbaj\\entradas"   # dic-2026: antes \\192.168.50.13\q\CYBER\C_486 (unidad Q:)
-RUTA_ENTRADA = RUTA_ENTRADAS + "\\{AAAA}\\{MES}\\{DD}\\"   # carpeta del día (cfg.fn_ruta): C:\Banbaj\entradas\2026\diciembre\17\
+RUTA_ENTRADAS = "C:\\Confidencial\\BANBAJ\\486\\ENTRADAS"   # dic-2026: antes \\192.168.50.13\q\CYBER\C_486 (unidad Q:)
+RUTA_ENTRADA = RUTA_ENTRADAS + "\\{AAAA}\\{MES}\\{DD}\\"   # carpeta del día (cfg.fn_ruta): C:\Confidencial\BANBAJ\486\ENTRADAS\2026\diciembre\17\
 PERFIL_DBMAIL = "asig.486.cdmx"             # perfil de Database Mail
 
 
@@ -732,7 +732,7 @@ PARAMETROS = [
     ("CORREO_CCO_EQUIPO", "ASIGNACIONES_486", "Lista que va en copia oculta en todo correo que sale a otras listas (Operación, AEM, devoluciones…); - = nadie"),
     ("CORREO_LISTAS_SILENCIO", "OPERACION_ASIG_486,DEVOLUCION_OPERACION_486,DEVOLUCION_AEM_486,AEM_486", "Listas que no reciben correo en una corrida en silencio (sp_asignacion_486 / sp_actualizacion_486 con @sin_correos = 1); las demás (Asignaciones) sí"),
     ("CYBER_SOLO_LECTURA", "0", "Pruebas de entorno: 1 = ningún script se ejecuta en CYBER (solo queda en la bitácora); las consultas sí. Lo pone y lo quita ops.sp_prueba_modo; 0 en producción"),
-    ("RUTA_SALIDA", "C:\\BANBAJ\\486\\SALIDA\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
+    ("RUTA_SALIDA", "C:\\Confidencial\\BANBAJ\\486\\SALIDAS\\", "ops.sp_exportar_salidas: carpeta de todo lo que genera Banbaj. En cada corrida se crea <AAAAMMDD>_corrida<ID> con los archivos planos, los scripts de CYBER (cyber\\) y el ZIP de retiros (RETIROS_PAG_486_<fecha><hora>.zip)"),
     ("RETROCESO_AUTOMATICO", "1", "1 = si una corrida falla, el DAT, histórico, folios y base maestra regresan solos a como estaban (ops.sp_retroceso_automatico); 0 = se dejan para revisar a mano"),
     ("RUTA_7ZIP", "C:\\Program Files\\7-Zip\\7z.exe", "7-Zip instalado en el servidor de SQL Server (ZIP con contraseña de retiros)"),
     ("CYBER_LINKED_SERVER", "CYBER", "Servidor vinculado a Oracle (cfg.sp_cyber_conectar / ops.sp_bajar_cyber)"),
@@ -1252,6 +1252,9 @@ def sql_semilla(scb, dat):
           "       EDITADO_POR = e.EDITADO_POR, FE_EDICION = e.FE_EDICION",
           f"FROM cfg.ARCHIVO a JOIN #arch_equipo e ON e.CODIGO = a.CODIGO WHERE a.CLIENTE = {cli};",
           "PRINT CONCAT('Archivos con ajustes del equipo conservados: ', @@ROWCOUNT);",
+          "/* Rutas viejas que el equipo hubiera dejado: a la carpeta de entrada actual */",
+          f"UPDATE cfg.ARCHIVO SET RUTA = REPLACE(RUTA, N'C:\\Banbaj\\entradas\\', {q(RUTA_ENTRADAS + chr(92))})",
+          f"WHERE CLIENTE = {cli} AND RUTA LIKE N'C:\\Banbaj\\entradas\\%';",
           "UPDATE c SET PATRON_ENCABEZADO = e.PATRON_ENCABEZADO, POSICION = e.POSICION, ACTIVO = e.ACTIVO, OBLIGATORIO = e.OBLIGATORIO,",
           "       PERMITE_VACIO = e.PERMITE_VACIO, EDITADO_POR = e.EDITADO_POR, FE_EDICION = e.FE_EDICION",
           "FROM cfg.ARCHIVO_COLUMNA c JOIN cfg.ARCHIVO a ON a.ID_ARCHIVO = c.ID_ARCHIVO",
