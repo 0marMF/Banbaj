@@ -96,11 +96,11 @@ Las rutas `C:\` son del servidor de SQL Server. En las pruebas, la de salida (`R
 | **Entrada.** Tablas de CYBER (DELQMST, PHONE, PHONE_G1, ADDRESS, UDA1, RPT_DAT_486_1, PHNVAL, remesas, bitácora de banderas) | Servidor vinculado `[CYBER]` (Oracle), no es carpeta | `CYBER_LINKED_SERVER`, `cfg.sp_cyber_conectar` |
 | **Entrada.** CSV de la migración desde FoxPro (una sola vez) | `C:\MIGRA486\<FUENTE>.csv` en el servidor de SQL Server | `@carpeta` de `ops.sp_migrar_486` |
 | **Entrada.** CSV de exclusiones y etiquetas (cargas a mano) | La que indiques, visible para el servicio de SQL Server (ej. `C:\BANBAJ\486\CARGAS\`) | `@archivo` de `cfg.sp_exclusion_cargar` y `cfg.sp_etiqueta_cargar` |
-| **Salida.** Archivos planos de cada corrida | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\` (ej. `C:\BANBAJ\486\SALIDA\20261126_corrida125\`) | `RUTA_SALIDA` |
-| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
-| **Salida.** ZIP de retiros con contraseña | `C:\BANBAJ\486\SALIDA\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
+| **Salida.** Archivos planos de cada corrida | `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\` (ej. `C:\Confidencial\BANBAJ\486\SALIDAS\20261126_corrida125\`) | `RUTA_SALIDA` |
+| **Salida.** Scripts de Oracle de esa corrida (ACT_SALDOS, ACT_PVS_REE, retiro, depuraciones) | `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\cyber\` | `RUTA_SALIDA` |
+| **Salida.** ZIP de retiros con contraseña | `C:\Confidencial\BANBAJ\486\SALIDAS\<aaaammdd>_corrida<id>\RETIROS_PAG_486_<mmddaaaahhmmss>.zip` (en la carpeta de la corrida) | `RUTA_SALIDA` (contraseña: credencial `ZIP_RETIROS`) |
 | Programa para el ZIP | `C:\Program Files\7-Zip\7z.exe` | `RUTA_7ZIP` |
-| Carpeta de las pruebas de entorno | `C:\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
+| Carpeta de las pruebas de entorno | `C:\Confidencial\BANBAJ\486\PRUEBA\` (se borra al terminar) | `@carpeta` de `ops.sp_prueba_modo` |
 | Respaldo de la base antes de actualizar | `C:\BANBAJ\respaldo_BNABAJ_486_<aaaammdd>.bak` | Comando `BACKUP` del paso 0 |
 
 Archivos que deja cada proceso en la carpeta de su corrida:
@@ -143,12 +143,12 @@ Para las pruebas 4 a 6 usa una fecha cuya carpeta ya tenga los archivos del banc
 
 Antes de correrlo:
 
-- Crea la carpeta de prueba, por ejemplo `C:\BANBAJ\486\PRUEBA\` (en el servidor de SQL Server). No uses SALIDA ni la carpeta de MIS.
+- Crea la carpeta de prueba, por ejemplo `C:\Confidencial\BANBAJ\486\PRUEBA\` (en el servidor de SQL Server). No uses SALIDA ni la carpeta de MIS.
 - En el script cambia `@correo` por tu dirección y, si quieres, `@carpeta`.
 
 ```sql
 DECLARE @correo  NVARCHAR(400) = N'tu.correo@sertec.com.mx',
-        @carpeta NVARCHAR(400) = N'C:\BANBAJ\486\PRUEBA\';
+        @carpeta NVARCHAR(400) = N'C:\Confidencial\BANBAJ\486\PRUEBA\';
 EXEC ops.sp_prueba_modo @activar = 1, @correo = @correo, @carpeta = @carpeta;
 ```
 
@@ -235,7 +235,7 @@ Qué revisar: en la comprobación del script, `CORREO_PRUEBA_PARA` vacío, `CYBE
 - **Siempre corre el paso 8.** Si el modo de prueba se queda encendido, en producción no saldría ningún correo a asignaciones ni se escribiría nada en CYBER.
 - La reversión del paso 7 solo funciona si después de la prueba no corrió otra asignación o actualización. No prendas el job entre el paso 6 y el 7.
 - Ninguna prueba imprime cuentas, nombres, teléfonos ni correos: solo conteos, nombres de archivo y mensajes de la bitácora enmascarados.
-- Al terminar **borra la carpeta de prueba** (`C:\BANBAJ\486\PRUEBA\`): trae datos de clientes. Si copiaste archivos del banco a una carpeta de fecha pasada solo para la prueba, bórralos también.
+- Al terminar **borra la carpeta de prueba** (`C:\Confidencial\BANBAJ\486\PRUEBA\`): trae datos de clientes. Si copiaste archivos del banco a una carpeta de fecha pasada solo para la prueba, bórralos también.
 
 # Al pasar a producción: limpiar
 

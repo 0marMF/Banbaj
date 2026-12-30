@@ -7,7 +7,7 @@ USE [BNABAJ_486];
 EXEC ops.sp_exportar_salidas <ID>;
 ```
 
-Eso crea `RUTA_SALIDA\<AAAAMMDD>_corrida<ID>\` (de fábrica `C:\BANBAJ\486\SALIDA\`) con los archivos y la carpeta `cyber\` con los `.sql`.
+Eso crea `RUTA_SALIDA\<AAAAMMDD>_corrida<ID>\` (de fábrica `C:\Confidencial\BANBAJ\486\SALIDAS\`) con los archivos y la carpeta `cyber\` con los `.sql`.
 
 ## Qué es automático y qué sigue a mano
 
