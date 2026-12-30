@@ -43,7 +43,7 @@ BEGIN
     DECLARE @lada044 TABLE (LADA VARCHAR(3) PRIMARY KEY);
     INSERT INTO @lada2 SELECT DISTINCT LTRIM(RTRIM(value)) FROM STRING_SPLIT(ISNULL(cfg.fn_param(@cliente, 'LADAS_2_DIGITOS'), '33,55,56,81'), ',') WHERE LTRIM(RTRIM(value)) <> '';
     INSERT INTO @lada044 SELECT DISTINCT LTRIM(RTRIM(value)) FROM STRING_SPLIT(ISNULL(cfg.fn_param(@cliente, 'LADAS_044'), '55,56'), ',') WHERE LTRIM(RTRIM(value)) <> '';
-    DECLARE @leidos INT, @invalidos INT, @repetidos INT, @quejas INT, @lista_negra INT, @n INT, @msg NVARCHAR(400);
+    DECLARE @leidos INT, @invalidos INT, @repetidos INT, @quejas INT, @lista_negra INT, @n INT, @msg NVARCHAR(1000);
 
     /* 1. Un renglón por teléfono capturado */
     SELECT d.CUENTA2, v.N,
@@ -57,8 +57,10 @@ BEGIN
     WHERE d.CLIENTE = @cliente AND d.CUENTA2 IS NOT NULL AND NULLIF(LTRIM(RTRIM(v.TEL)), '') IS NOT NULL;
     SET @leidos = @@ROWCOUNT;
 
-    /* 2. Validación */
+    /* 2. Validación (los erróneos se guardan para el gescar de teléfono erróneo) */
+    CREATE TABLE #err (CUENTA2 VARCHAR(28), N INT, T VARCHAR(40), MOTIVO VARCHAR(30));
     DELETE FROM #t
+    OUTPUT deleted.CUENTA2, deleted.N, deleted.T, 'FORMATO' INTO #err
     WHERE LEN(T) < 10 OR T LIKE '%[^0-9]%' OR T LIKE '0%'
        OR T IN (SELECT LTRIM(RTRIM(value)) FROM STRING_SPLIT(ISNULL(cfg.fn_param(@cliente, 'TEL_INVALIDOS'), '1000000000,9999999999,0999999999'), ','));
     SET @invalidos = @@ROWCOUNT;
@@ -96,7 +98,8 @@ BEGIN
 
     IF @exigir = 1 AND @hay_pnm = 1
     BEGIN
-        DELETE FROM #c WHERE TIPORED IS NULL;          -- 'NO CUMPLE CON PNM'
+        DELETE FROM #c OUTPUT deleted.CUENTA2, deleted.N, deleted.T, 'SIN PLAN DE NUMERACION' INTO #err
+        WHERE TIPORED IS NULL;          -- 'NO CUMPLE CON PNM'
         SET @sin_pnm = @@ROWCOUNT;
     END;
 
@@ -118,7 +121,10 @@ BEGIN
     BEGIN
         IF EXISTS (SELECT 1 FROM cfg.PHNVAL)
         BEGIN
-            DELETE t FROM ops.TELEFONO t
+            DELETE t
+            OUTPUT deleted.CUENTA2, CAST(SUBSTRING(deleted.CAMPO_DAT, 4, 2) AS INT),
+                   CONCAT(IIF(deleted.AREA LIKE '01%', SUBSTRING(deleted.AREA, 3, 3), ''), deleted.TELEFONO), 'LADA NO VALIDA' INTO #err
+            FROM ops.TELEFONO t
             WHERE t.ID_CORRIDA = @id_corrida
               AND NOT EXISTS (SELECT 1 FROM cfg.PHNVAL p WHERE p.VTARECOD = t.AREA AND p.VTLENGTH = LEN(t.TELEFONO));
             SET @sin_lada = @@ROWCOUNT;
@@ -131,9 +137,32 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM cfg.PLAN_NUMERACION)
         EXEC ops.sp_log @id_corrida, 'TELEFONOS', 'AVISO', NULL, N'cfg.PLAN_NUMERACION está vacío: no se puede exigir el plan y todos los teléfonos salen como fijos.';
 
+    /* 7. Teléfonos erróneos nuevos (cuenta + teléfono que no se había visto): van en el gescar SCBACTH_TELERR.TXT.
+       La primera vez que corre (no hay ninguno guardado) solo se registran los que ya había, sin gescar. */
+    DECLARE @err_nuevos INT = 0, @err_inicial BIT = IIF(EXISTS (SELECT 1 FROM ops.TELEFONO_ERRONEO WHERE CLIENTE = @cliente AND ID_CORRIDA <> @id_corrida), 0, 1);
+    DELETE FROM ops.TELEFONO_ERRONEO WHERE CLIENTE = @cliente AND ID_CORRIDA = @id_corrida;   -- si se repite la corrida
+    IF ISNULL(cfg.fn_param(@cliente, 'GESCAR_TEL_ERRONEO'), '1') = '1'
+    BEGIN
+        ;WITH e AS (SELECT CUENTA2, N, T, MOTIVO, ROW_NUMBER() OVER (PARTITION BY CUENTA2, T ORDER BY N) AS RN FROM #err WHERE NULLIF(T, '') IS NOT NULL)
+        INSERT INTO ops.TELEFONO_ERRONEO (CLIENTE, CUENTA2, TELEFONO, CAMPO_DAT, MOTIVO, ID_CORRIDA, GESCAR, SECU)
+        SELECT @cliente, e.CUENTA2, e.T, CONCAT('TEL', e.N), e.MOTIVO, @id_corrida, IIF(@err_inicial = 1, 0, 1),
+               ROW_NUMBER() OVER (PARTITION BY e.CUENTA2 ORDER BY e.N) - 1
+        FROM e
+        WHERE e.RN = 1
+          AND NOT EXISTS (SELECT 1 FROM ops.TELEFONO_ERRONEO x WHERE x.CLIENTE = @cliente AND x.CUENTA2 = e.CUENTA2 AND x.TELEFONO = e.T);
+        SET @err_nuevos = @@ROWCOUNT;
+        IF @err_inicial = 1 AND @err_nuevos > 0
+        BEGIN
+            SET @msg = CONCAT(N'Primera vez del gescar de teléfono erróneo: ', @err_nuevos,
+                              N' teléfonos erróneos que ya estaban en el DAT quedan registrados sin gescar; desde la siguiente asignación solo salen los nuevos.');
+            EXEC ops.sp_log @id_corrida, 'TELEFONOS ERRONEOS', 'AVISO', @err_nuevos, @msg;
+            SET @err_nuevos = 0;
+        END;
+    END;
+
     SET @msg = CONCAT(N'Capturados: ', @leidos, N' · inválidos: ', @invalidos, N' · lista negra/banco: ', @lista_negra,
                       N' · repetidos: ', @repetidos, N' · quejas (TELBAJ): ', @quejas, N' · sin plan de numeración: ', @sin_pnm, N' · lada no válida (PHNVAL): ', @sin_lada,
-                      N' · a CYBER: ', @n, N' (celulares ', (SELECT COUNT(*) FROM ops.TELEFONO WHERE ID_CORRIDA = @id_corrida AND TIPOTEL = '5'), N')');
+                      N' · erróneos nuevos (gescar): ', @err_nuevos, N' · a CYBER: ', @n, N' (celulares ', (SELECT COUNT(*) FROM ops.TELEFONO WHERE ID_CORRIDA = @id_corrida AND TIPOTEL = '5'), N')');
     EXEC ops.sp_log @id_corrida, 'TELEFONOS', 'OK', @n, @msg;
 
     /* Script para CYBER, después de cargar sub_mst.TXT en RCVRY.JSP_TAB_TEL_REMESA_486 (ACTUALIZA_PHONE.SQL).

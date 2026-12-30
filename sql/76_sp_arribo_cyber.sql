@@ -929,9 +929,11 @@ BEGIN
         EXEC ops.sp_log @id, 'ARRIBO SALDOS', 'OK', @n_hoy, @acc;
         SET @hecho_s = 1;
         /* Gescar sin teléfono: sale de nuestros teléfonos y va junto con los de nuevas y reasignadas */
-        SET @acc = ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL');
+        SET @acc = ISNULL(cfg.fn_param(@cliente, 'ARCHIVOS_DESPUES_SALDOS'), N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO');
         IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@acc, N',') WHERE UPPER(LTRIM(RTRIM(value))) = N'GESCAR_SINTEL')
             SET @acc += N',GESCAR_SINTEL';
+        IF NOT EXISTS (SELECT 1 FROM STRING_SPLIT(@acc, N',') WHERE UPPER(LTRIM(RTRIM(value))) = N'GESCAR_TEL_ERRONEO')
+            SET @acc += N',GESCAR_TEL_ERRONEO';
         IF @hecho_g = 0
         BEGIN
             BEGIN TRY
