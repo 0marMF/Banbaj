@@ -1041,10 +1041,11 @@ Por cada teléfono erróneo **nuevo** sale un renglón en el gescar `SCBACTH_TEL
 - **Qué cuenta como nuevo:** una combinación de cuenta y teléfono que no se había visto antes, guardada en `ops.TELEFONO_ERRONEO`. Si el mismo teléfono sigue mal en la siguiente asignación, ya no se repite.
 - **Primera vez:** la primera asignación después de instalar solo registra los erróneos que ya había, sin gescar. Queda un AVISO `TELEFONOS ERRONEOS` en la bitácora. Desde la siguiente asignación salen solo los nuevos.
 - **Cuándo se escribe:** igual que los gescar de nuevas, reasignadas y sin teléfono, cuando suben los saldos, porque la cuenta tiene que existir en CYBER. Sin arribo automático, sale con los demás archivos de la asignación.
+- **Si no aparece el plano:** con `ARRIBO_AUTOMATICO = 1`, la asignación lo deja pendiente. En la bitácora, el paso `EXPORTAR AUTOMATICO` dice "esperan su paso del arribo: …GESCAR_TEL_ERRONEO". Lo escribe el job de arribo al subir los saldos (paso `ARRIBO SALDOS`). A mano, ya con los saldos arriba: `EXEC ops.sp_arribo_gescar_sintel <corrida>;`. Ese comando escribe el de sin teléfono y el de teléfonos erróneos, y deja el paso `GESCAR TEL ERRONEO` en la bitácora.
 - **Si se deshace una corrida:** sus erróneos vuelven a contar como nuevos.
 - **Para apagarlo:** parámetro `GESCAR_TEL_ERRONEO = 0`.
 
-**Instalar:** `01_esquemas_tablas.sql`, `10_funciones.sql`, `35_sp_respaldo.sql`, `45_sp_telefonos.sql`, `76_sp_arribo_cyber.sql` y la semilla `90_semilla_486.sql`.
+**Instalar:** `01_esquemas_tablas.sql`, `10_funciones.sql`, `35_sp_respaldo.sql`, `45_sp_telefonos.sql`, `76_sp_arribo_cyber.sql`, `78_sp_automatico.sql` y la semilla `90_semilla_486.sql`.
 
 Para revisar:
 

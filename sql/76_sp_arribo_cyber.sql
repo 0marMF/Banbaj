@@ -323,7 +323,8 @@ GO
 /* Gescar de cuentas nuevas y reasignadas sin teléfono (ges486.prg). Sale de nuestros teléfonos: después de la
    depuración, lo activo en CYBER es lo de ops.TELEFONO (lo de gestores de queja no cuenta), así que no hay que esperar al
    SCBTEL. Se genera con la asignación y el job lo escribe junto con los gescar de nuevas y reasignadas al subir los saldos.
-   A mano (vuelve a generar, escribe y avisa): EXEC ops.sp_arribo_gescar_sintel <corrida>; */
+   A mano (vuelve a generar, escribe y avisa): EXEC ops.sp_arribo_gescar_sintel <corrida>;
+   También escribe el de teléfonos erróneos nuevos (SCBACTH_TELERR.TXT), que espera a los saldos igual. */
 CREATE OR ALTER PROCEDURE ops.sp_arribo_gescar_sintel
     @id_corrida INT
 AS
@@ -346,6 +347,23 @@ BEGIN
             SET @msg += CONCAT(N' · no se pudo escribir SCBACTH_SINTEL.TXT: ', ERROR_MESSAGE());
         END CATCH;
         EXEC ops.sp_log @id_corrida, 'GESCAR SIN TELEFONO', 'OK', @n, @msg;
+
+        /* Teléfonos erróneos nuevos */
+        EXEC ops.sp_generar_salida @id_corrida, 'GESCAR_TEL_ERRONEO';
+        SET @n = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id_corrida AND ARCHIVO = 'GESCAR_TEL_ERRONEO');
+        SET @msg = CONCAT(N'Teléfonos erróneos nuevos (no suben a CYBER): ', @n);
+        BEGIN TRY
+            IF @n > 0
+            BEGIN
+                EXEC ops.sp_exportar_salidas @id_corrida, @solo = 'GESCAR_TEL_ERRONEO';
+                SET @msg += N' · SCBACTH_TELERR.TXT escrito en la carpeta de la corrida';
+                EXEC ops.sp_aviso_archivos @id_corrida, @solo = 'GESCAR_TEL_ERRONEO';
+            END;
+        END TRY
+        BEGIN CATCH
+            SET @msg += CONCAT(N' · no se pudo escribir SCBACTH_TELERR.TXT: ', ERROR_MESSAGE());
+        END CATCH;
+        EXEC ops.sp_log @id_corrida, 'GESCAR TEL ERRONEO', 'OK', @n, @msg;
     END TRY
     BEGIN CATCH
         SET @msg = ERROR_MESSAGE();
@@ -953,6 +971,12 @@ BEGIN
                               CASE WHEN @sintel > 0 THEN N' · SCBACTH_SINTEL.TXT va con los gescar de nuevas y reasignadas' ELSE N'' END);
             EXEC ops.sp_log @id, 'GESCAR SIN TELEFONO', 'OK', @sintel, @err;
             SET @hecho_g = 1;
+            DECLARE @telerr INT = (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'GESCAR_TEL_ERRONEO');
+            IF @telerr > 0
+            BEGIN
+                SET @err = CONCAT(N'Teléfonos erróneos nuevos: ', @telerr, N' · SCBACTH_TELERR.TXT va con los gescar de nuevas y reasignadas');
+                EXEC ops.sp_log @id, 'GESCAR TEL ERRONEO', 'OK', @telerr, @err;
+            END;
         END;
         SET @res += N'SALDOS OK · ';
         /* Con los saldos arriba las cuentas nuevas ya existen en CYBER: se vuelven a bajar ESTATUS, ABAN_SR… para las vistas de usuarios */
