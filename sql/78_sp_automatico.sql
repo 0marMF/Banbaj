@@ -391,11 +391,11 @@ BEGIN
         WHEN EXISTS (SELECT 1 FROM #a WHERE ARCHIVO = 'SCBSDOS')
             THEN N'Subir el SCBSDOS con el cargador de CYBER. '
                + CASE WHEN @auto_arribo = 1
-                      THEN N'En cuanto suben los saldos, el job manda los gescar de nuevas, reasignadas y sin teléfono (llega otro aviso) y corre la depuración de teléfonos; '
+                      THEN N'En cuanto suben los saldos, el job manda los gescar de nuevas, reasignadas, sin teléfono y de teléfonos erróneos (llega otro aviso) y corre la depuración de teléfonos; '
                          + N'si lo que sube a CYBER cuadra con lo que mandamos, llega el aviso para subir el SCBTEL. '
                          + N'No subir el SCBTEL antes de ese aviso: se arma con lo que encuentra la depuración.'
-                      ELSE CONCAT(N'Con los saldos arriba: subir los gescar de nuevas, reasignadas y sin teléfono (EXEC ops.sp_arribo_gescar_sintel ', @id_corrida,
-                                  N'; lo escribe) y correr la depuración de teléfonos (EXEC ops.sp_arribar_cyber ', @id_corrida,
+                      ELSE CONCAT(N'Con los saldos arriba: subir los gescar de nuevas, reasignadas, sin teléfono y de teléfonos erróneos (EXEC ops.sp_arribo_gescar_sintel ', @id_corrida,
+                                  N'; escribe los dos últimos) y correr la depuración de teléfonos (EXEC ops.sp_arribar_cyber ', @id_corrida,
                                   N', ''TELEFONOS'';). Si cuadra, subir el SCBTEL y correr la de correos (EXEC ops.sp_arribar_cyber ', @id_corrida,
                                   N', ''CORREOS'';). Al final EXEC ops.sp_avisar ', @id_corrida, N', ''CONFIRMACION_ASIG_486'';') END
         WHEN EXISTS (SELECT 1 FROM #a WHERE ARCHIVO = 'SCBTEL')
