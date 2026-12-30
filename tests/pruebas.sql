@@ -1445,7 +1445,7 @@ DELETE FROM ops.BITACORA WHERE ID_CORRIDA = @g AND PASO = 'ARRIBO SALDOS';
 SET @dif = CONCAT(@dif, '|', ISNULL(ops.fn_archivos_diferidos(@g), N'(nada)'));
 UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'ARRIBO_AUTOMATICO';
 EXEC pru.sp_igual N'ARRIBO: archivos diferidos (al terminar SCBTEL y gescar, también sin teléfono; con teléfonos OK solo gescar; con saldos nada; sin arribo automático nada)',
-     N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,SCBTEL|GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL|(nada)|(nada)', @dif;
+     N'GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO,SCBTEL|GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO|(nada)|(nada)', @dif;
 UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'CONFIRMACION_AUTOMATICA';
 
 /* Blanqueo: fuera de los días 1 a 10 no hace nada; dentro, sin CYBER queda en ERROR con hallazgo */
