@@ -63,6 +63,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 53 | Reporte DAT a Operación con el mapeo oficial `ETIQUETADO_ALIAS` (SEG_CICLO, ETIQUETA3, ETIQUETA2, ETIQUETA4, LEYENDA, CLASIFICA, ETIQUETA10) | `90_semilla_486.sql` |
 | 54 | Base de fuera para cruces: tabla `dat.CRUCE_486` y `ops.sp_cargar_cruce_486` (carga `c:\486.csv`) | `58_sp_cruce.sql` |
 | 55 | Nuevas rutas: entradas en `C:\Confidencial\BANBAJ\486\ENTRADAS\` y salidas en `C:\Confidencial\BANBAJ\486\SALIDAS\` | `90_semilla_486.sql` (y los scripts con la ruta por omisión) |
+| 56 | Gescar de teléfono erróneo (`SCBACTH_TELERR.TXT`), solo con los erróneos nuevos | `01_esquemas_tablas.sql`, `10_funciones.sql`, `35_sp_respaldo.sql`, `45_sp_telefonos.sql`, `76_sp_arribo_cyber.sql`, `90_semilla_486.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -1025,6 +1026,31 @@ SELECT DISTINCT RUTA FROM cfg.ARCHIVO WHERE CLIENTE = '486';          -- solo C:
 EXEC master.dbo.xp_fileexist N'C:\Confidencial\BANBAJ\486\SALIDAS\';  -- File is a Directory = 1
 EXEC master.dbo.xp_fileexist N'C:\Confidencial\BANBAJ\486\ENTRADAS\';
 EXEC ops.sp_diagnostico;   -- carpetas y archivos del día
+```
+
+### 56. Gescar de teléfono erróneo (solo los nuevos)
+
+En la asignación, los teléfonos del DAT que no suben a CYBER ahora quedan registrados. Hay tres causas:
+
+- **FORMATO:** menos de 10 dígitos, con letras, empieza con 0, o es un número basura de `TEL_INVALIDOS`.
+- **SIN PLAN DE NUMERACION:** no está en el plan de numeración.
+- **LADA NO VALIDA:** CYBER no admite esa lada (`cfg.PHNVAL`).
+
+Por cada teléfono erróneo **nuevo** sale un renglón en el gescar `SCBACTH_TELERR.TXT`, con el comentario `TELEFONO ERRONEO NO SUBE AL SISTEMA (1234)` (los últimos 4 dígitos del teléfono).
+
+- **Qué cuenta como nuevo:** una combinación de cuenta y teléfono que no se había visto antes, guardada en `ops.TELEFONO_ERRONEO`. Si el mismo teléfono sigue mal en la siguiente asignación, ya no se repite.
+- **Primera vez:** la primera asignación después de instalar solo registra los erróneos que ya había, sin gescar. Queda un AVISO `TELEFONOS ERRONEOS` en la bitácora. Desde la siguiente asignación salen solo los nuevos.
+- **Cuándo se escribe:** igual que los gescar de nuevas, reasignadas y sin teléfono, cuando suben los saldos, porque la cuenta tiene que existir en CYBER. Sin arribo automático, sale con los demás archivos de la asignación.
+- **Si se deshace una corrida:** sus erróneos vuelven a contar como nuevos.
+- **Para apagarlo:** parámetro `GESCAR_TEL_ERRONEO = 0`.
+
+**Instalar:** `01_esquemas_tablas.sql`, `10_funciones.sql`, `35_sp_respaldo.sql`, `45_sp_telefonos.sql`, `76_sp_arribo_cyber.sql` y la semilla `90_semilla_486.sql`.
+
+Para revisar:
+
+```sql
+SELECT CUENTA2, TELEFONO, CAMPO_DAT, MOTIVO, ID_CORRIDA, GESCAR, FE_ALTA FROM ops.TELEFONO_ERRONEO ORDER BY ID DESC;
+SELECT LINEA FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'GESCAR_TEL_ERRONEO' AND ID_CORRIDA = <corrida>;
 ```
 
 ### Verificación de estos cambios

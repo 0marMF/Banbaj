@@ -338,7 +338,7 @@ Archivos que deja cada proceso en la carpeta de su corrida:
 
 | Proceso | Archivos |
 |---|---|
-| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` (al subir los saldos) y `DAT486_<aaaammdd>.txt` (el DAT actualizado) |
+| Asignación | `SCBSDOS.TXT`, `SCBTEL.TXT`, `sub_mst.TXT`, `sub_mail.TXT`, `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` y `SCBACTH_TELERR.TXT` (al subir los saldos) y `DAT486_<aaaammdd>.txt` (el DAT actualizado) |
 | Actualización | `SCBPAG.TXT`, `DAT486_<aaaammdd>.txt` (el DAT actualizado) y en `cyber\` los scripts `ACT_SALDOS`, `ACT_VENCIDO`, `ACT_PAGMIN` y `ACT_PVS_REE` (este último lleva también el blanqueo de ETIQUETA6) |
 | Retiro | `SCBACTH_486.TXT`, `RETIROS_486_<aaaammdd>.csv` y el ZIP `RETIROS_PAG_486_<mmddaaaahhmmss>.zip` |
 | Etiquetado | `SCBSDOS.TXT` |
@@ -361,6 +361,7 @@ Los archivos planos de ancho fijo (TXT) quedan todos en la carpeta de su corrida
 | `SCBTEL.TXT` | Teléfonos | Asignación | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBTEL.TXT` |
 | `SCBACTH_486NU.TXT` | Gescar de cuentas nuevas | Asignación | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_486NU.TXT` |
 | `SCBACTH_486REA.TXT` | Gescar de cuentas reasignadas | Asignación | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_486REA.TXT` |
+| `SCBACTH_TELERR.TXT` | Gescar de teléfonos erróneos que no suben a CYBER, solo los nuevos de cada cuenta: `TELEFONO ERRONEO NO SUBE AL SISTEMA (últimos 4)` (`ops.TELEFONO_ERRONEO`) | La asignación; se escribe al subir los saldos | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_TELERR.TXT` |
 | `SCBACTH_SINTEL.TXT` | Gescar de cuentas nuevas y reasignadas sin teléfono en nuestro archivo | La asignación; se escribe solo al subir los saldos (o `ops.sp_arribo_gescar_sintel` a mano) | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_SINTEL.TXT` |
 | `SCBACTH_486.TXT` | Gescar de retiro | Retiro (`ops.sp_retiro`) | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida125\SCBACTH_486.TXT` |
 | `SCBPAG.TXT` | Arribo de pagos | Actualización | `C:\Confidencial\BANBAJ\486\SALIDAS\20261103_corrida124\SCBPAG.TXT` |

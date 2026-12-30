@@ -83,7 +83,7 @@ Cada plano llega en su propio correo `ARCHIVOS_LISTOS_486`, con la carpeta, el a
 | # | Llega el aviso de… | Qué subir | Qué hace el job después |
 |---|---|---|---|
 | 1 | **SCBSDOS** (y SCBPAG) | `SCBSDOS.TXT` con el cargador | Espera a ver los saldos en CYBER: las cuentas de ese SCBSDOS con `DMHOSTUP` del día (por cuenta) |
-| 2 | **Gescar de nuevas, reasignadas y sin teléfono** | `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT` y `SCBACTH_SINTEL.TXT` | Ya con los saldos arriba, corre la depuración de teléfonos |
+| 2 | **Gescar de nuevas, reasignadas y sin teléfono** | `SCBACTH_486NU.TXT`, `SCBACTH_486REA.TXT`, `SCBACTH_SINTEL.TXT` y `SCBACTH_TELERR.TXT` (teléfonos erróneos nuevos) | Ya con los saldos arriba, corre la depuración de teléfonos |
 | 3 | **SCBTEL** | `SCBTEL.TXT` | Antes de este aviso el job ya depuró los teléfonos: comparó lo que tiene CYBER con nuestro archivo, inactivó lo que ya no viene y activó lo que sí. Después depura los correos |
 | 4 | **Confirmación** (`CONFIRMACION_ASIG_486`) | Nada | Llega cuando el job ve que el SCBTEL ya subió (y hace el blanqueo). Fin del día de asignación |
 
