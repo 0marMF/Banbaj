@@ -1098,6 +1098,8 @@ Para que los folios de cada día sean iguales en los dos sistemas, hacen falta t
 
 **Instalar:** `30_sp_asignacion.sql`.
 
+Si al instalar sale `Invalid column name 'ORDEN_ORIGEN'` (en `sp_asig_alta`), es la versión anterior del script: el layout de la última corrida no tenía esa columna. Baja `30_sp_asignacion.sql` otra vez de main; ya la agrega antes de compilar.
+
 **Alinear las cuentas que ya quedaron con otro folio:** `sql/instalacion/15_alinear_folios_fox.sql`.
 
 1. En Fox, saca el DAT con riesgo y folio a `c:\486.csv` del servidor de SQL:

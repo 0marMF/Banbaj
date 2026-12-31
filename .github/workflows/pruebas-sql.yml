@@ -109,6 +109,12 @@ jobs:
           sed "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" sql/instalacion/14_restaurar_tramo_inicial.sql > /tmp/tramo14.sql
           docker cp /tmp/tramo14.sql sql:/tmp/tramo14.sql
           docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -W -s " | " -i /tmp/tramo14.sql 2>&1 | tee -a resultado.txt
+          echo "== 30_sp_asignacion.sql sobre un layout viejo (sin ORDEN_ORIGEN)" | tee -a resultado.txt
+          docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -d Banbaj -Q "IF COL_LENGTH('stg.LAYOUT_486','ORDEN_ORIGEN') IS NOT NULL ALTER TABLE stg.LAYOUT_486 DROP COLUMN ORDEN_ORIGEN;" 2>&1 | tee -a resultado.txt
+          sed "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" sql/30_sp_asignacion.sql > /tmp/asig30.sql
+          docker cp /tmp/asig30.sql sql:/tmp/asig30.sql
+          docker exec sql /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P "$SA" -I -b -f 65001 -i /tmp/asig30.sql 2>&1 | tee -a resultado.txt
+          test "${PIPESTATUS[0]}" = "0" || { echo "FALLA reinstalar 30 sobre layout viejo" | tee -a resultado.txt; exit 1; }
           echo "== sql/instalacion/15_alinear_folios_fox.sql (vista previa)" | tee -a resultado.txt
           sed -e "s/^USE \[BNABAJ_486\];/USE [Banbaj];/" -e "s#@archivo   NVARCHAR(500) = N'c:\\\\486.csv'#@archivo NVARCHAR(500) = N'/datos/cruce/fox_folios.csv'#" -e "s/@codepage  VARCHAR(10) = 'ACP'/@codepage VARCHAR(10) = ''/" sql/instalacion/15_alinear_folios_fox.sql > /tmp/folios15.sql
           grep -n "@archivo NVARCHAR" /tmp/folios15.sql | tee -a resultado.txt

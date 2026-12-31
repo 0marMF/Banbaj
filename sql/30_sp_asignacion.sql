@@ -13,6 +13,11 @@ GO
    ===================================================================== */
 SET NOCOUNT ON;
 GO
+/* El layout de la última corrida se queda en la base: si es de antes de ORDEN_ORIGEN (31/12/2026), se le agrega
+   para que ops.sp_asig_alta compile (la siguiente asignación lo vuelve a crear completo) */
+IF OBJECT_ID('stg.LAYOUT_486') IS NOT NULL AND COL_LENGTH('stg.LAYOUT_486', 'ORDEN_ORIGEN') IS NULL
+    ALTER TABLE stg.LAYOUT_486 ADD ORDEN_ORIGEN BIGINT NULL;
+GO
 
 CREATE OR ALTER PROCEDURE ops.sp_asig_unir_layout
     @id_corrida INT
