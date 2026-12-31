@@ -27,8 +27,9 @@ GO
       quejas vigentes de CYBER (cfg.TEL_QUEJA_CYBER, ver sp_telefonos_refrescar_cyber).
    5. Lada: 2 dígitos si empieza con LADAS_2_DIGITOS (33, 55, 56, 81), si no 3.
       Celular si cae en un rango MOVIL de cfg.PLAN_NUMERACION (lada, serie, número).
-      Con TEL_EXIGIR_PNM = 1 (como G4_025_TELEFONOS) el teléfono
-      que no está en ningún rango del plan se descarta; antes salía como fijo.
+      El que no está en ningún rango del plan sale como fijo con lada 01 (TEL_EXIGIR_PNM = 0, de fábrica,
+      como telbnx.prg: así lo manda Fox y sube a CYBER). Con TEL_EXIGIR_PNM = 1 (como G4_025_TELEFONOS)
+      se descarta y va al gescar de teléfono erróneo.
    ===================================================================== */
 SET NOCOUNT ON;
 GO
@@ -85,7 +86,7 @@ BEGIN
 
     /* 5. Lada, serie y número para clasificar fijo / celular con el plan de numeración */
     DECLARE @hay_pnm BIT = CASE WHEN EXISTS (SELECT 1 FROM cfg.PLAN_NUMERACION) THEN 1 ELSE 0 END,
-            @exigir BIT = CASE WHEN ISNULL(cfg.fn_param(@cliente, 'TEL_EXIGIR_PNM'), '1') = '1' THEN 1 ELSE 0 END, @sin_pnm INT = 0;
+            @exigir BIT = CASE WHEN ISNULL(cfg.fn_param(@cliente, 'TEL_EXIGIR_PNM'), '0') = '1' THEN 1 ELSE 0 END, @sin_pnm INT = 0;
     SELECT t.CUENTA2, t.N, t.T, l.LA2, p.TIPORED
     INTO #c
     FROM #t t
@@ -143,7 +144,9 @@ BEGIN
     DELETE FROM ops.TELEFONO_ERRONEO WHERE CLIENTE = @cliente AND ID_CORRIDA = @id_corrida;   -- si se repite la corrida
     IF ISNULL(cfg.fn_param(@cliente, 'GESCAR_TEL_ERRONEO'), '1') = '1'
     BEGIN
-        ;WITH e AS (SELECT CUENTA2, N, T, MOTIVO, ROW_NUMBER() OVER (PARTITION BY CUENTA2, T ORDER BY N) AS RN FROM #err WHERE NULLIF(T, '') IS NOT NULL)
+        /* Vacíos o solo ceros ("0", "0000000000"): la base no trae teléfono ahí, no es un teléfono erróneo */
+        ;WITH e AS (SELECT CUENTA2, N, T, MOTIVO, ROW_NUMBER() OVER (PARTITION BY CUENTA2, T ORDER BY N) AS RN FROM #err
+                    WHERE NULLIF(T, '') IS NOT NULL AND REPLACE(T, '0', '') <> '')
         INSERT INTO ops.TELEFONO_ERRONEO (CLIENTE, CUENTA2, TELEFONO, CAMPO_DAT, MOTIVO, ID_CORRIDA, GESCAR, SECU)
         SELECT @cliente, e.CUENTA2, e.T, CONCAT('TEL', e.N), e.MOTIVO, @id_corrida, IIF(@err_inicial = 1, 0, 1),
                ROW_NUMBER() OVER (PARTITION BY e.CUENTA2 ORDER BY e.N) - 1

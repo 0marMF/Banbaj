@@ -653,7 +653,7 @@ PARAMETROS = [
     ("LADAS_044", "55,56", "Celulares de estas ladas van con área 044; el resto con 045"),
     ("TEL_INVALIDOS", "1000000000,9999999999,0999999999,1111111111,4444444444,5555555555,5000000000",
      "Teléfonos que nunca se mandan (telbnx.prg + G4_025_TELEFONOS); además se descartan los que empiezan con 0"),
-    ("TEL_EXIGIR_PNM", "1", "1 = el teléfono que no está en el plan de numeración se descarta (G4_025_TELEFONOS); 0 = sale como fijo (telbnx.prg)"),
+    ("TEL_EXIGIR_PNM", "0", "0 = el teléfono que no está en el plan de numeración sale como fijo con lada 01 (como telbnx.prg; así sube a CYBER, 30/12/2026); 1 = se descarta (G4_025_TELEFONOS) y va al gescar de teléfono erróneo"),
     ("ARRIBO_AUTOMATICO", "1", "1 (proceso autónomo) = con los saldos arriba el job manda los gescar de nuevas, reasignadas y sin teléfono y corre la depuración de teléfonos (con bandera); si cuadra avisa para subir el SCBTEL y corre la de correos; al final confirma. 0 = a mano con ops.sp_arribar_cyber y ops.sp_arribo_gescar_sintel"),
     ("ARCHIVOS_DESPUES_SALDOS", "GESCAR_NVA,GESCAR_REA,GESCAR_SINTEL,GESCAR_TEL_ERRONEO", "Con ARRIBO_AUTOMATICO = 1, archivos de la asignación que se escriben y avisan hasta que suben los saldos (paso ARRIBO SALDOS). GESCAR_SINTEL y GESCAR_TEL_ERRONEO siempre esperan a los saldos"),
     ("GESCAR_TEL_ERRONEO", "1", "1 = en la asignación, los teléfonos del DAT que no suben a CYBER (formato, plan de numeración, lada) y no se habían visto en esa cuenta salen en SCBACTH_TELERR.TXT con 'TELEFONO ERRONEO NO SUBE AL SISTEMA (últimos 4)'; 0 = no se registran"),
