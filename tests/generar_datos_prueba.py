@@ -182,6 +182,8 @@ def main(destino):
         {"CREDITO": "20000001", "NOMBRE": "LOPEZ", "SALDO": "20"},
         {"CREDITO": "99999999", "NOMBRE": "NO ESTA", "SALDO": "1"},
     ])
+    # DAT de Fox con riesgo y folio (sql/instalacion/15_alinear_folios_fox.sql)
+    (destino / "cruce" / "fox_folios.csv").write_bytes(b"RIESGO,FOLIO\n1000000003,100003\n1000000004,100004\n20000004,100001\n")
     # Segunda base (reemplaza a la primera), con fin de línea de Windows
     (destino / "cruce" / "486_b.csv").write_bytes(b"CUENTA,TRAMO\r\n1000000001,60-89\r\n")
     # Lista negra (blacklist_486.prg)

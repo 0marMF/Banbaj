@@ -65,6 +65,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 55 | Nuevas rutas: entradas en `C:\Confidencial\BANBAJ\486\ENTRADAS\` y salidas en `C:\Confidencial\BANBAJ\486\SALIDAS\` | `90_semilla_486.sql` (y los scripts con la ruta por omisión) |
 | 56 | Gescar de teléfono erróneo (`SCBACTH_TELERR.TXT`), solo con los erróneos nuevos | `01_esquemas_tablas.sql`, `10_funciones.sql`, `35_sp_respaldo.sql`, `45_sp_telefonos.sql`, `76_sp_arribo_cyber.sql`, `90_semilla_486.sql` |
 | 57 | Teléfonos como Fox: lo que no está en el plan de numeración sube como fijo (`TEL_EXIGIR_PNM = 0`); vacíos y ceros no cuentan como erróneos | `45_sp_telefonos.sql`, `90_semilla_486.sql` |
+| 58 | Folios nuevos en el mismo orden que Fox (paso.prg) y script para alinear los que ya quedaron distintos | `30_sp_asignacion.sql`, `instalacion/15_alinear_folios_fox.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -1077,6 +1078,43 @@ Para comparar en la siguiente asignación (debe dar 0 en "solo Fox" con las mism
 SELECT COUNT(*) FROM ops.TELEFONO WHERE ID_CORRIDA = <corrida>;
 SELECT PASO, MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = <corrida> AND PASO = 'TELEFONOS';  -- "sin plan de numeración: 0"
 ```
+
+### 58. Folios igual que Fox
+
+**Por qué no coincidían:**
+
+- **Fox (`paso.prg`):** arma LAYOUT1 con la base TDC, luego CONSUMO y luego HIPOTECARIO, cada una en el orden de los renglones del archivo. Después recorre LAYOUT1 en ese orden y da los folios consecutivos desde el último de tab7.
+- **Nosotros:** los dábamos por segmento y riesgo.
+
+Lo comprobé con la asignación del 30/12: los 17 folios nuevos de Fox (181645 a 181661) van exactamente en el orden de la base CONSUMO de ese día.
+
+**Qué cambia:** las cuentas nuevas toman folio en el mismo orden que en Fox: TDC, CONSUMO, HIPOTECARIO (`cfg.ARCHIVO.ORDEN`) y el renglón del archivo. Las reasignadas siguen igual: reutilizan el último folio que tuvo el crédito, como Fox con el DAT y con PURGA. `prog15.prg` ordena PURGA por `FE_REC` descendente para tomar el más reciente.
+
+Para que los folios de cada día sean iguales en los dos sistemas, hacen falta tres cosas:
+
+1. Las mismas bases del día (los mismos archivos, sin reordenar).
+2. El mismo consecutivo de arranque (`dat.FOLIO_CONSECUTIVO` = último folio de tab7).
+3. Las mismas cuentas en el DAT y en la historia: las que ya quedaron distintas se corrigen con el script de abajo.
+
+**Instalar:** `30_sp_asignacion.sql`.
+
+**Alinear las cuentas que ya quedaron con otro folio:** `sql/instalacion/15_alinear_folios_fox.sql`.
+
+1. En Fox, saca el DAT con riesgo y folio a `c:\486.csv` del servidor de SQL:
+   ```
+   USE O:\DAT\GPO1\486\DAT
+   COPY TO C:\486.csv FIELDS RIESGO, FOLIO TYPE CSV
+   ```
+   Anota el último folio de `O:\DAT\GPO1\486\tab7`.
+2. Corre el script tal cual. Carga el archivo en la tabla de cruces y muestra:
+   - cuántas cuentas tienen otro folio y cuáles son (`CUENTA2_SQL` contra `CUENTA2_FOX`);
+   - las cuentas que están solo en un DAT;
+   - los choques: el folio de Fox lo tiene otra cuenta nuestra;
+   - el consecutivo de cada sistema.
+3. Corre con `@confirmar = 1` y `@tab7 = <último folio de tab7>`. Cambia FOLIO y CUENTA2 en el DAT, en la historia de folios (renglón activo) y en los teléfonos erróneos, y deja el consecutivo igual que tab7.
+4. Hazlo **antes de la siguiente asignación** en SQL Server.
+
+Si alguna de esas cuentas ya se mandó a CYBER con el folio de SQL Server, CYBER debe quedarse con el de Fox. Revísalo antes de subir nada de esas cuentas.
 
 ### Verificación de estos cambios
 
