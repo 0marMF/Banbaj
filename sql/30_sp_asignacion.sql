@@ -26,7 +26,9 @@ BEGIN
     DROP TABLE IF EXISTS stg.LAYOUT_486;
     SELECT TOP (0) * INTO stg.LAYOUT_486 FROM dat.DAT_486;
     ALTER TABLE stg.LAYOUT_486 ADD ID_CORRIDA INT NULL, ORIGEN VARCHAR(50) NULL,
-                                   ES_EXISTENTE BIT NOT NULL CONSTRAINT DF_LAYOUT_486_EXI DEFAULT 0;
+                                   ES_EXISTENTE BIT NOT NULL CONSTRAINT DF_LAYOUT_486_EXI DEFAULT 0,
+                                   ORDEN_ORIGEN BIGINT NULL;   -- base (TDC, CONSUMO, HIPOTECARIO) y renglón del archivo: orden de los folios nuevos (paso.prg)
+    DECLARE @k BIGINT = 0;
 
     DECLARE cur CURSOR LOCAL FAST_FORWARD FOR
         SELECT a.TABLA_DESTINO, a.CODIGO
@@ -38,6 +40,7 @@ BEGIN
     FETCH NEXT FROM cur INTO @src, @codigo;
     WHILE @@FETCH_STATUS = 0
     BEGIN
+        SET @k += 1;
         /* Solo las columnas que existen en la base Y en el DAT. Se convierten al
            tipo del DAT con CAST: un texto más largo se recorta en lugar de fallar. */
         SELECT @cols = STRING_AGG(CAST(QUOTENAME(l.name) AS NVARCHAR(MAX)), N', ') WITHIN GROUP (ORDER BY l.column_id),
@@ -56,18 +59,19 @@ BEGIN
         JOIN sys.types ty ON ty.user_type_id = l.user_type_id
         JOIN sys.columns s ON s.name = l.name AND s.object_id = OBJECT_ID(@src)
         WHERE l.object_id = OBJECT_ID('stg.LAYOUT_486')
-          AND l.name NOT IN ('ID_CORRIDA', 'ORIGEN', 'ES_EXISTENTE');
+          AND l.name NOT IN ('ID_CORRIDA', 'ORIGEN', 'ES_EXISTENTE', 'ORDEN_ORIGEN');
 
-        SET @sql = N'INSERT INTO stg.LAYOUT_486 (ID_CORRIDA, ORIGEN, ' + @cols + N') '
-                 + N'SELECT ID_CORRIDA, @codigo, ' + @sel + N' FROM '
+        SET @sql = N'INSERT INTO stg.LAYOUT_486 (ID_CORRIDA, ORIGEN, ORDEN_ORIGEN, ' + @cols + N') '
+                 + N'SELECT ID_CORRIDA, @codigo, @k * 100000000 + '
+                 + CASE WHEN COL_LENGTH(@src, 'FILA') IS NOT NULL THEN N'FILA' ELSE N'0' END + N', ' + @sel + N' FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
                  + N' WHERE ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(RIESGO)), '''') IS NOT NULL; SET @n = @@ROWCOUNT; '
                  /* Riesgo vacío: no pasa al layout; se cuenta y detiene la asignación (más abajo) */
                  + N'SELECT @v = COUNT(*) FROM '
                  + QUOTENAME(PARSENAME(@src, 2)) + N'.' + QUOTENAME(PARSENAME(@src, 1))
                  + N' s WHERE s.ID_CORRIDA = @id_corrida AND NULLIF(LTRIM(RTRIM(s.RIESGO)), '''') IS NULL;';
-        EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @n INT OUTPUT, @v INT OUTPUT',
-             @id_corrida = @id_corrida, @codigo = @codigo, @n = @n OUTPUT, @v = @v OUTPUT;
+        EXEC sp_executesql @sql, N'@id_corrida INT, @codigo VARCHAR(50), @k BIGINT, @n INT OUTPUT, @v INT OUTPUT',
+             @id_corrida = @id_corrida, @codigo = @codigo, @k = @k, @n = @n OUTPUT, @v = @v OUTPUT;
         SET @total += @n; SET @vacios += @v;
         FETCH NEXT FROM cur INTO @src, @codigo;
     END;
@@ -358,7 +362,9 @@ GO
    Alta de cuentas nuevas.
    REA: la cuenta tuvo folio antes (dat.HISTORIA_FOLIO con REUSA_FOLIO = 1) -> se reutiliza.
    NVA: folio consecutivo de dat.FOLIO_CONSECUTIVO, con bloqueo para que dos
-        corridas no repartan el mismo folio.
+        corridas no repartan el mismo folio. En el orden de paso.prg: base maestra TDC,
+        luego CONSUMO, luego HIPOTECARIO (cfg.ARCHIVO.ORDEN) y, dentro de cada una, el orden
+        de los renglones del archivo.
    --------------------------------------------------------------------- */
 CREATE OR ALTER PROCEDURE ops.sp_asig_alta
     @id_corrida INT
@@ -397,7 +403,7 @@ BEGIN
         THROW 50110, 'No existe el consecutivo en dat.FOLIO_CONSECUTIVO para este cliente (cárgalo con el último folio de tab7).', 1;
 
     ;WITH n AS (
-        SELECT FOLIO, SUB_CTE, ROW_NUMBER() OVER (ORDER BY SEGMENTO2, RIESGO) AS RN
+        SELECT FOLIO, SUB_CTE, ROW_NUMBER() OVER (ORDER BY ORDEN_ORIGEN, RIESGO) AS RN
         FROM stg.LAYOUT_486
         WHERE ID_CORRIDA = @id_corrida AND ES_EXISTENTE = 0 AND (FOLIO IS NULL OR LTRIM(FOLIO) = '')
     )

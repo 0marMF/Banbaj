@@ -2950,6 +2950,14 @@ GO
 
 
 
+/* Folios nuevos en el orden de paso.prg: base TDC, CONSUMO, HIPOTECARIO y, dentro de cada una, el renglón del archivo */
+DECLARE @fo NVARCHAR(400) = CONCAT(
+    IIF((SELECT COUNT(*) FROM stg.LAYOUT_486 WHERE SUB_CTE = 'NVA') > 1, 'hay', 'sin'), '|',
+    (SELECT COUNT(*) FROM (SELECT ROW_NUMBER() OVER (ORDER BY ORDEN_ORIGEN) AS R1, ROW_NUMBER() OVER (ORDER BY CAST(FOLIO AS INT)) AS R2
+                           FROM stg.LAYOUT_486 WHERE SUB_CTE = 'NVA') x WHERE R1 <> R2), '|',
+    (SELECT COUNT(*) FROM stg.LAYOUT_486 WHERE ORDEN_ORIGEN IS NULL OR ORDEN_ORIGEN % 100000000 = 0));
+EXEC pru.sp_igual N'FOLIOS: las cuentas nuevas toman folio en el orden del archivo (como paso.prg), no por riesgo', N'hay|0|0', @fo;
+GO
 /* Base externa para cruces (c:\486.csv): carga, encabezados como columnas de la vista, cruce con el DAT, reemplazo */
 DECLARE @cz NVARCHAR(4000), @cze INT;
 EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486.csv', @codepage = '';
