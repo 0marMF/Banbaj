@@ -211,7 +211,7 @@ Se trabaja siempre con la **base maestra completa** de cada segmento que llegó.
 | 9 | `sp_telefonos_refrescar_cyber` | Trae de CYBER las quejas (telbaj del grupo 1) y el plan de numeración vigente |
 | 10 | `sp_asig_normalizar_telefonos` | Teléfonos de cuentas nuevas y reasignadas guardados como área + número (`op9.prg`) |
 | 11 | `sp_validar 'PRE_ALTA'` | Cuentas en la lista de exclusión (`exc486`) no entran |
-| 12 | `sp_asig_alta` | Altas: **REA** si la cuenta tuvo folio antes (se reutiliza), **NVA** con folio consecutivo. Alta en DAT e histórico. Más de 100 nuevas: correo de alerta |
+| 12 | `sp_asig_alta` | Altas: **REA** si la cuenta tuvo folio antes (se reutiliza), **NVA** con folio consecutivo en el orden de paso.prg (base TDC, CONSUMO, HIPOTECARIO y renglón del archivo). Alta en DAT e histórico. Más de 100 nuevas: correo de alerta |
 | 13 | `sp_telefonos` | Teléfonos para CYBER (ver *Teléfonos*) |
 | 14 | `sp_correos` | Correos para CYBER (minúsculas, con @, sin "no tiene", sin correos malos, uno por cuenta). En CYBER, `JSP_CORREOS_486_BANBAJ` solo activa e inactiva; los correos nuevos entran con `sp_bajar_cyber 'CORREOS'`. Domicilios: en CYBER solo queda activo el de la última base maestra (versión nueva del procedimiento, `cyber/486/oracle/JSP_CORREOS_486_BANBAJ.sql`) |
 | 15 | `sp_generar_salidas 'ASIG'` | SCBSDOS, SCBTEL, sub_mst, sub_mail, gescar de nuevas y reasignadas, copia para MIS |

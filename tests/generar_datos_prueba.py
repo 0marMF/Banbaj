@@ -155,26 +155,26 @@ def main(destino):
     ])
     # Etiquetas TOP que comparte Operación: folio + etiqueta
     escribir(destino / "etiquetas" / "TOP.csv", ["FOLIO", "ETIQUETA"], [
-        {"FOLIO": "100001", "ETIQUETA": "REE"},
-        {"FOLIO": "486-100003", "ETIQUETA": "REE"},
+        {"FOLIO": "100003", "ETIQUETA": "REE"},
+        {"FOLIO": "486-100001", "ETIQUETA": "REE"},
         {"FOLIO": "999999", "ETIQUETA": "REE"},
-        {"FOLIO": "100002", "ETIQUETA": ""},
-        {"FOLIO": "100001", "ETIQUETA": "REE"},
+        {"FOLIO": "100004", "ETIQUETA": ""},
+        {"FOLIO": "100003", "ETIQUETA": "REE"},
     ])
     # Etiquetado de un campo del DAT (ops.sp_etiquetar_campo): FOLIO,ETIQUETA
     escribir(destino / "etiquetas" / "ETIQUETA_SALDO1.csv", ["FOLIO", "ETIQUETA"], [
         {"FOLIO": "0102", "ETIQUETA": "$1,500.00"},          # folio con ceros -> 486-102
         {"FOLIO": "999999", "ETIQUETA": "10"},                # no está en el DAT
-        {"FOLIO": "486-100003", "ETIQUETA": "abc"},           # importe inválido
-        {"FOLIO": "486-100004", "ETIQUETA": ""},              # sin etiqueta
+        {"FOLIO": "486-100001", "ETIQUETA": "abc"},           # importe inválido
+        {"FOLIO": "486-100002", "ETIQUETA": ""},              # sin etiqueta
     ])
     # Nombre de Operación (MORA -> ETIQUETA1); '-' deja el campo en blanco
     escribir(destino / "etiquetas" / "ETIQUETA_MORA.csv", ["FOLIO", "ETIQUETA"], [
-        {"FOLIO": "486-100003", "ETIQUETA": "MORA 2"},
+        {"FOLIO": "486-100001", "ETIQUETA": "MORA 2"},
         {"FOLIO": "102", "ETIQUETA": "-"},
         {"FOLIO": "", "ETIQUETA": "MORA 1"},
-        {"FOLIO": "100004", "ETIQUETA": "MORA 1"},
-        {"FOLIO": "486-100004", "ETIQUETA": "MORA 3"},        # repetido
+        {"FOLIO": "100002", "ETIQUETA": "MORA 1"},
+        {"FOLIO": "486-100002", "ETIQUETA": "MORA 3"},        # repetido
     ])
     # Base externa para cruces (ops.sp_cargar_cruce_486): encabezado repetido, vacío, FILA y un valor con coma
     escribir(destino / "cruce" / "486.csv", ["CREDITO", "NOMBRE", "SALDO", "NOMBRE", "", "FILA"], [
@@ -182,6 +182,8 @@ def main(destino):
         {"CREDITO": "20000001", "NOMBRE": "LOPEZ", "SALDO": "20"},
         {"CREDITO": "99999999", "NOMBRE": "NO ESTA", "SALDO": "1"},
     ])
+    # DAT de Fox con riesgo y folio (sql/instalacion/15_alinear_folios_fox.sql)
+    (destino / "cruce" / "fox_folios.csv").write_bytes(b"RIESGO,FOLIO\n1000000003,100003\n1000000004,100004\n20000004,100001\n")
     # Segunda base (reemplaza a la primera), con fin de línea de Windows
     (destino / "cruce" / "486_b.csv").write_bytes(b"CUENTA,TRAMO\r\n1000000001,60-89\r\n")
     # Lista negra (blacklist_486.prg)
