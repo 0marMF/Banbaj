@@ -250,16 +250,16 @@ FROM (SELECT N'ASIG: devoluciones por segmento (C2 y T2)' AS p, CAST(N'100000000
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'ASIG: DAT final (3 existentes + 4 NVA + 1 REA)' AS p, CAST(N'8' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM dat.DAT_486) AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'ASIG: folios NVA consecutivos' AS p, CAST(N'20000004:100001,20000005:100002,1000000003:100003,1000000004:100004' AS NVARCHAR(4000)) AS e, CAST((SELECT STRING_AGG(CONCAT(RIESGO, ':', FOLIO), ',') WITHIN GROUP (ORDER BY FOLIO) FROM dat.DAT_486 WHERE SUB_CTE = 'NVA' AND ID_CORRIDA_ALTA = @id) AS NVARCHAR(4000)) AS o) x;
+FROM (SELECT N'ASIG: folios NVA consecutivos en el orden de paso.prg (base TDC, luego CONSUMO; renglón del archivo)' AS p, CAST(N'1000000003:100001,1000000004:100002,20000004:100003,20000005:100004' AS NVARCHAR(4000)) AS e, CAST((SELECT STRING_AGG(CONCAT(RIESGO, ':', FOLIO), ',') WITHIN GROUP (ORDER BY FOLIO) FROM dat.DAT_486 WHERE SUB_CTE = 'NVA' AND ID_CORRIDA_ALTA = @id) AS NVARCHAR(4000)) AS o) x;
 DECLARE @rs_llave NVARCHAR(4000);
 /* La cuenta TDC nueva queda con llave = riesgo y la armada en CTA_BANCO (que es lo que va a CYBER) */
-SET @rs_llave = CONCAT((SELECT TOP (1) CONCAT(CUENTA, ':', CTA_BANCO, ':', RIESGO) FROM dat.HISTORIA_FOLIO WHERE CUENTA2 = '486-100003' AND ID_CORRIDA_ALTA = @id ORDER BY ID DESC), '|',
+SET @rs_llave = CONCAT((SELECT TOP (1) CONCAT(CUENTA, ':', CTA_BANCO, ':', RIESGO) FROM dat.HISTORIA_FOLIO WHERE CUENTA2 = '486-100001' AND ID_CORRIDA_ALTA = @id ORDER BY ID DESC), '|',
                  CASE WHEN EXISTS (SELECT 1 FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS' AND LINEA LIKE N'%3333XAXX010101000%') THEN 'SI' ELSE 'NO' END, '|',
-                 CASE WHEN EXISTS (SELECT 1 FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS' AND LINEA LIKE N'%486-100003%1000000003%') THEN 'SI' ELSE 'NO' END);
+                 CASE WHEN EXISTS (SELECT 1 FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS' AND LINEA LIKE N'%486-100001%1000000003%') THEN 'SI' ELSE 'NO' END);
 EXEC pru.sp_igual N'LLAVE: TDC nueva con llave = ACC_NUM y la cuenta armada en CTA_BANCO; en el SCBSDOS va la armada (DMSSNUM) y el riesgo',
      N'1000000003:3333XAXX010101000:1000000003|SI|SI', @rs_llave;
 /* En el DAT: CUENTA = la cuenta creada (en TDC la armada), RIESGO = la llave única; en Consumo las tres son el crédito */
-SET @rs_llave = CONCAT((SELECT CONCAT(CUENTA, ':', CTA_BANCO, ':', RIESGO) FROM dat.DAT_486 WHERE CUENTA2 = '486-100003'), '|',
+SET @rs_llave = CONCAT((SELECT CONCAT(CUENTA, ':', CTA_BANCO, ':', RIESGO) FROM dat.DAT_486 WHERE CUENTA2 = '486-100001'), '|',
                        (SELECT CONCAT(CUENTA, ':', CTA_BANCO, ':', RIESGO) FROM dat.DAT_486 WHERE RIESGO = '20000004'), '|',
                        (SELECT COUNT(*) FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
                         JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
@@ -358,7 +358,7 @@ FROM (SELECT N'ASIG: script de retiro para CYBER' AS p, CAST(N'update RCVRY.delq
 /* Teléfonos (telbnx.prg): limpieza, celular por plan de numeración, lada de 2 y 3 dígitos, banco, queja, repetidos */
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'TEL: sub_mst (CUENTA|AREA|TELEFONO|TIPOTEL)' AS p,
-             N'486-100|01477|7001234|4,486-100|0155|99999999|1,486-100|045|4771234567|5,486-100003|045|4771234567|5,486-102|0155|77777777|1,486-104|0155|44445555|4,486-104|044|5511111111|5' AS e,
+             N'486-100|01477|7001234|4,486-100|0155|99999999|1,486-100|045|4771234567|5,486-100001|045|4771234567|5,486-102|0155|77777777|1,486-104|0155|44445555|4,486-104|044|5511111111|5' AS e,
              (SELECT STRING_AGG(LINEA, ',') WITHIN GROUP (ORDER BY NUM) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'TEL_SUBMST') AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'TEL: SCBTEL 7 líneas de 137 con fecha y gestor' AS p, N'7|0|11022026|HOSP' AS e,
@@ -635,7 +635,7 @@ FROM (SELECT N'TEL DAT: nueva normalizada (op9), existente tal como llega' AS p,
 /* Correos (email.PRG): minúsculas, con @, sin "no tiene", uno por cuenta */
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'MAIL: sub_mail (CUENTA2|CORREO) y scripts de CYBER' AS p,
-             N'486-100003|persona.tres@correo.com,486-102|uno@correo.com|TRUNCATE TABLE RCVRY.JSP_TAB_MAIL_REMESA_486;|EXECUTE RCVRY.JSP_CORREOS_486_BANBAJ;' AS e,
+             N'486-100001|persona.tres@correo.com,486-102|uno@correo.com|TRUNCATE TABLE RCVRY.JSP_TAB_MAIL_REMESA_486;|EXECUTE RCVRY.JSP_CORREOS_486_BANBAJ;' AS e,
              CONCAT((SELECT STRING_AGG(LINEA, ',') WITHIN GROUP (ORDER BY NUM) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'MAIL_SUBMAIL'), '|',
                     (SELECT SENTENCIA FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'MAIL_BORRA' AND NUM = 1), '|',
                     (SELECT SENTENCIA FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'MAIL_ACTUALIZA' AND NUM = 1)) AS o) x;
@@ -679,14 +679,14 @@ FROM (SELECT N'GESCAR: nuevas, reasignadas y retiro (líneas y ancho)' AS p, N'4
                     (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO LIKE 'GESCAR%' AND DATALENGTH(LINEA) / 2 <> 119)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'GESCAR: campos de la línea' AS p,
-             N'2001486-100001|11022026|000RSR1|aaxrh|CUENTA NUEVA ASIGNADA.#2001486-500|CUENTA REASIGNADA.#2001486-101|RETIRO DE CUENTA.' AS e,
+             N'2001486-100003|11022026|000RSR1|aaxrh|CUENTA NUEVA ASIGNADA.#2001486-500|CUENTA REASIGNADA.#2001486-101|RETIRO DE CUENTA.' AS e,
              CONCAT((SELECT CONCAT(RTRIM(LEFT(LINEA, 29)), '|', SUBSTRING(LINEA, 30, 8), '|', SUBSTRING(LINEA, 47, 7), '|', RTRIM(SUBSTRING(LINEA, 56, 8)), '|', RTRIM(SUBSTRING(LINEA, 64, 56)))
                      FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'GESCAR_NVA' AND NUM = 1), '#',
                     (SELECT CONCAT(RTRIM(LEFT(LINEA, 29)), '|', RTRIM(SUBSTRING(LINEA, 64, 56))) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'GESCAR_REA' AND NUM = 1), '#',
                     (SELECT CONCAT(RTRIM(LEFT(LINEA, 29)), '|', RTRIM(SUBSTRING(LINEA, 64, 56))) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'GESCAR_RETIRO' AND NUM = 1)) AS o) x;
 
 DECLARE @lin NVARCHAR(4000) = (SELECT l.LINEA FROM ops.SALIDA_LINEA l WHERE l.ID_CORRIDA = @id AND l.ARCHIVO = 'SCBSDOS'
-                               AND l.LINEA LIKE N'____486-100001 %');
+                               AND l.LINEA LIKE N'____486-100003 %');
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'SCBSDOS: líneas generadas' AS p, CAST(N'8' AS NVARCHAR(4000)) AS e, CAST((SELECT CAST(COUNT(*) AS NVARCHAR(10)) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS') AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
@@ -735,10 +735,10 @@ SET @o6 = CONCAT(
 SET @e6 = N'CONSUMO:20000001|0|1|0|TRAMO:1000000001:VEN4';
 EXEC pru.sp_igual N'ETIQUETA6: REE por la base maestra (APLICA PLAN DE PAGOS / APLICA RESTRUCTURA, sin acentos ni mayúsculas) y en U1EXT2; la lista TOP ya no entra; blanqueo por tramo en la asignación', @e6, @o6;
 
-EXEC cfg.sp_etiqueta_baja '486', 'TOP', '100003';
-EXEC cfg.sp_etiqueta_alta '486', 'TOP', '486-100002', 'REE';
+EXEC cfg.sp_etiqueta_baja '486', 'TOP', '100001';
+EXEC cfg.sp_etiqueta_alta '486', 'TOP', '486-100004', 'REE';
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'TOP: baja y alta sueltas' AS p, N'486-100001,486-100002,486-999999' AS e,
+FROM (SELECT N'TOP: baja y alta sueltas' AS p, N'486-100003,486-100004,486-999999' AS e,
              (SELECT STRING_AGG(LLAVE, ',') WITHIN GROUP (ORDER BY LLAVE) FROM cfg.ETIQUETA WHERE TIPO = 'TOP' AND ACTIVO = 1) AS o) x;
 GO
 
@@ -783,7 +783,7 @@ FROM (SELECT N'ACT: PVS y REE por script (ACT_PVS_REE) y sin SCBSDOS' AS p,
                               = (SELECT COUNT(*) FROM dat.DAT_486 WHERE CUENTA2 IS NOT NULL) THEN 1 ELSE 0 END, '|',
                     (SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBSDOS_ACT')) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o OR (x.e IS NULL AND x.o IS NULL) THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'ACT: se arriban todos los pagos (iguales van los dos; crédito sin cruce va tal cual)' AS p, CAST(N'29999999:10.00,486-100001:500.00,486-100001:500.00,486-102:1000.00' AS NVARCHAR(4000)) AS e, CAST((SELECT STRING_AGG(CONCAT(ISNULL(CUENTA2, CUENTA), ':', IMPORTE), ',') WITHIN GROUP (ORDER BY ISNULL(CUENTA2, CUENTA), ID) FROM dat.PAGO_ARRIBADO WHERE ID_CORRIDA = @id) AS NVARCHAR(4000)) AS o) x;
+FROM (SELECT N'ACT: se arriban todos los pagos (iguales van los dos; crédito sin cruce va tal cual)' AS p, CAST(N'29999999:10.00,486-100003:500.00,486-100003:500.00,486-102:1000.00' AS NVARCHAR(4000)) AS e, CAST((SELECT STRING_AGG(CONCAT(ISNULL(CUENTA2, CUENTA), ':', IMPORTE), ',') WITHIN GROUP (ORDER BY ISNULL(CUENTA2, CUENTA), ID) FROM dat.PAGO_ARRIBADO WHERE ID_CORRIDA = @id) AS NVARCHAR(4000)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'SCBPAG: 4 líneas de 104' AS p, N'4|0' AS e,
              CONCAT((SELECT COUNT(*) FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'SCBPAG'), '|',
@@ -847,18 +847,18 @@ GO
 
 /* ---------------------------------------------------------------------
    RETIRO POR SOLICITUD (folio o riesgo)
-   DAT en este punto: 486-102 (riesgo 20000001), 486-100003 (1000000003),
-   486-100004 (1000000004) y 486-500, al que se le pone riesgo 100004 para
+   DAT en este punto: 486-102 (riesgo 20000001), 486-100001 (1000000003),
+   486-100002 (1000000004) y 486-500, al que se le pone riesgo 100002 para
    probar el caso ambiguo (riesgo de una cuenta = folio de otra).
    --------------------------------------------------------------------- */
-UPDATE dat.DAT_486 SET RIESGO = '100004' WHERE CUENTA2 = '486-500';
-DECLARE @v NVARCHAR(MAX) = N'486-100003, 1000000004
-777777;486-100003, 100004';
+UPDATE dat.DAT_486 SET RIESGO = '100002' WHERE CUENTA2 = '486-500';
+DECLARE @v NVARCHAR(MAX) = N'486-100001, 1000000004
+777777;486-100001, 100002';
 DECLARE @t TABLE (ID INT IDENTITY(1,1), VALOR NVARCHAR(200), TIPO VARCHAR(10), RESULTADO VARCHAR(20), CUENTA2 VARCHAR(28), FOLIO VARCHAR(10), SEGMENTO2 VARCHAR(20), SDO_ACT DECIMAL(18,2));
 INSERT INTO @t (VALOR, TIPO, RESULTADO, CUENTA2, FOLIO, SEGMENTO2, SDO_ACT) EXEC ops.sp_retiro_solicitud @valores = @v;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'RET: vista previa (folio, riesgo, no existe, repetido, ambiguo)' AS p,
-             N'486-100003:FOLIO:A RETIRAR:486-100003|1000000004:RIESGO:A RETIRAR:486-100004|777777::NO ESTA EN EL DAT:|486-100003:FOLIO:REPETIDO:486-100003|100004::AMBIGUO:|4' AS e,
+             N'486-100001:FOLIO:A RETIRAR:486-100001|1000000004:RIESGO:A RETIRAR:486-100002|777777::NO ESTA EN EL DAT:|486-100001:FOLIO:REPETIDO:486-100001|100002::AMBIGUO:|4' AS e,
              CONCAT((SELECT STRING_AGG(CONCAT(VALOR, ':', TIPO, ':', RESULTADO, ':', CUENTA2), '|') WITHIN GROUP (ORDER BY ID) FROM @t), '|',
                     (SELECT COUNT(*) FROM dat.DAT_486)) AS o) x;
 
@@ -879,7 +879,7 @@ FROM (SELECT N'RET: retira 2, rechaza 3, archivos de retiro y script de CYBER' A
                     (SELECT COUNT(*) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = @id AND SCRIPT = 'RETIRO'), '|',
                     (SELECT STRING_AGG(ESTATUS, ',') FROM dat.HISTORIA_FOLIO WHERE ID_CORRIDA_BAJA = @id)) AS o) x;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
-FROM (SELECT N'RET: lista de folios para operación (FOLIO,CUENTA2,MOTIVO)' AS p, N'100003,486-100003,SOLICITUD DE PRUEBA' AS e,
+FROM (SELECT N'RET: lista de folios para operación (FOLIO,CUENTA2,MOTIVO)' AS p, N'100001,486-100001,SOLICITUD DE PRUEBA' AS e,
              (SELECT LINEA FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @id AND ARCHIVO = 'RETIROS' AND NUM = 1) AS o) x;
 
 BEGIN TRY
@@ -896,7 +896,7 @@ GO
 
 /* ---------------------------------------------------------------------
    PROCESOS MANUALES: etiquetado del DAT, mora, lista negra, blanqueo de
-   status y avisos. DAT: 486-102 (20000001), 486-100003, 486-100004, 486-500.
+   status y avisos. DAT: 486-102 (20000001), 486-100001, 486-100002, 486-500.
    --------------------------------------------------------------------- */
 DECLARE @t TABLE (ID INT IDENTITY(1,1), CAMPO SYSNAME, RESULTADO VARCHAR(30), REGISTROS INT);
 INSERT INTO @t (CAMPO, RESULTADO, REGISTROS) EXEC ops.sp_etiquetar_campo @campo = 'saldo1', @archivo = N'/datos/etiquetas/ETIQUETA_SALDO1.csv', @codepage = '';
@@ -989,16 +989,16 @@ GO
 
 /* Blanqueo de status (status.prg) sobre la asignación 2 (día 2: sí toca). Lo que baja de CYBER llega a stg.CYBER_STATUS */
 INSERT INTO stg.CYBER_STATUS (CLIENTE, FOLIO, CUENTA, STATUS, ACCION, FECHA, PESO, DMSSNUM)
-VALUES ('486', '100001', '486-100001', 'PP', 'CM', '01/11/2026', '1', '20000004'),
-       ('486', '100003', '486-100003', 'NC', 'CM', '01/11/2026', '1', '3333XAXX010101000'),
+VALUES ('486', '100003', '486-100003', 'PP', 'CM', '01/11/2026', '1', '20000004'),
+       ('486', '100001', '486-100001', 'NC', 'CM', '01/11/2026', '1', '3333XAXX010101000'),
        ('486', '500', '486-500', NULL, NULL, NULL, NULL, '20000009'),
        ('486', '102', '486-102', 'NC', 'CM', '01/11/2026', '1', '20000001'),
        ('307', '1', '307-1', 'NC', 'CM', '01/11/2026', '1', 'X'),
-       ('486', '100004', '486-100004', NULL, 'RP', '01/11/2026', '1', '4444XAXX010101000');
+       ('486', '100002', '486-100002', NULL, 'RP', '01/11/2026', '1', '4444XAXX010101000');
 EXEC ops.sp_blanqueo_status @id_corrida = 2;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'STATUS: blanquea nuevas/reasignadas salvo PP y sin status' AS p,
-             N'486-100003,486-100004|4|100003,486-100003,NC,CM|NO ES NUEVA NI REASIGNADA EN LA CORRIDA,OTRO CLIENTE,SIN STATUS NI ACCION,STATUS QUE NO SE BLANQUEA' AS e,
+             N'486-100001,486-100002|4|100001,486-100001,NC,CM|NO ES NUEVA NI REASIGNADA EN LA CORRIDA,OTRO CLIENTE,SIN STATUS NI ACCION,STATUS QUE NO SE BLANQUEA' AS e,
              CONCAT((SELECT STRING_AGG(CUENTA, ',') WITHIN GROUP (ORDER BY CUENTA) FROM ops.STATUS_CYBER WHERE ID_CORRIDA = 2 AND BLANQUEA = 1), '|',
                     (SELECT COUNT(*) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = 2 AND SCRIPT = 'BLANQUEO_STATUS'), '|',
                     (SELECT LINEA FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = 2 AND ARCHIVO = 'BLANQUEO_LISTA' AND NUM = 1), '|',
@@ -1016,12 +1016,12 @@ END TRY
 BEGIN CATCH
     INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT N'CORREOS NUEVOS: sin datos de CYBER se detiene (50642)', CASE WHEN ERROR_NUMBER() = 50642 THEN 1 ELSE 0 END, ERROR_MESSAGE();
 END CATCH;
-INSERT INTO stg.CYBER_CORREO (CUENTA, CORREO) VALUES ('486-102', 'UNO@correo.com '), ('486-100004', 'otro@correo.com');
+INSERT INTO stg.CYBER_CORREO (CUENTA, CORREO) VALUES ('486-102', 'UNO@correo.com '), ('486-100002', 'otro@correo.com');
 DECLARE @r TABLE (NUEVOS INT, YA_EN_CYBER INT);
 INSERT INTO @r EXEC ops.sp_correos_nuevos @id_corrida = 2;
 INSERT INTO pru.RESULTADO (PRUEBA, OK, DETALLE) SELECT x.p, CASE WHEN x.e = x.o THEN 1 ELSE 0 END, CONCAT(N'esperado=[', x.e, N'] obtenido=[', x.o, N']')
 FROM (SELECT N'CORREOS NUEVOS: INSERT en RCVRY.ADDRESS solo de lo que CYBER no tiene (formato email.sql)' AS p,
-             N'1|1|3|INSERT INTO RCVRY.ADDRESS VALUES(''3333XAXX010101000'',''3'','''',''persona.tres@correo.com'','''','''','''','''','''',''A'','''',''1'',''486-100003'',TO_DATE(''02/11/26 |0' AS e,
+             N'1|1|3|INSERT INTO RCVRY.ADDRESS VALUES(''3333XAXX010101000'',''3'','''',''persona.tres@correo.com'','''','''','''','''','''',''A'','''',''1'',''486-100001'',TO_DATE(''02/11/26 |0' AS e,
              CONCAT((SELECT CONCAT(NUEVOS, '|', YA_EN_CYBER) FROM @r), '|',
                     (SELECT COUNT(*) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = 2 AND SCRIPT = 'MAIL_INSERTA_NUEVOS'), '|',
                     (SELECT LEFT(SENTENCIA, 143) FROM ops.CYBER_SCRIPT WHERE ID_CORRIDA = 2 AND SCRIPT = 'MAIL_INSERTA_NUEVOS' AND NUM = 1), '|',
@@ -1031,7 +1031,7 @@ GO
 /* Gescar de nuevas y reasignadas sin teléfono (ges486.prg). 19/11: de nuestros teléfonos; una cuenta cuyo único teléfono
    era de queja no tiene renglón en ops.TELEFONO y sale aquí. Lo que haya en stg.CYBER_TELEFONO ya no cuenta. */
 INSERT INTO stg.CYBER_TELEFONO (CUENTA, LADA, TEL)
-VALUES ('486-100001', '0155', '12345678'), ('486-100003', '045', '4771234567'), ('486-100003', '0155', '11111111'), ('486-102', '0155', '77777777');
+VALUES ('486-100003', '0155', '12345678'), ('486-100001', '045', '4771234567'), ('486-100001', '0155', '11111111'), ('486-102', '0155', '77777777');
 DECLARE @tel_sin TABLE (CUENTA2 VARCHAR(28), AREA VARCHAR(10), TELEFONO VARCHAR(20), TIPOTEL CHAR(1), CAMPO_DAT VARCHAR(10), NUEVO BIT);
 /* La primera cuenta nueva con teléfono se queda sin él (como si solo tuviera uno de queja) */
 DECLARE @cta_sin VARCHAR(28) = (SELECT MIN(d.CUENTA2) FROM dat.HISTORIA_FOLIO d WHERE d.CLIENTE = '486' AND d.ID_CORRIDA_ALTA = 2
@@ -2950,14 +2950,6 @@ GO
 
 
 
-/* Folios nuevos en el orden de paso.prg: base TDC, CONSUMO, HIPOTECARIO y, dentro de cada una, el renglón del archivo */
-DECLARE @fo NVARCHAR(400) = CONCAT(
-    IIF((SELECT COUNT(*) FROM stg.LAYOUT_486 WHERE SUB_CTE = 'NVA') > 1, 'hay', 'sin'), '|',
-    (SELECT COUNT(*) FROM (SELECT ROW_NUMBER() OVER (ORDER BY ORDEN_ORIGEN) AS R1, ROW_NUMBER() OVER (ORDER BY CAST(FOLIO AS INT)) AS R2
-                           FROM stg.LAYOUT_486 WHERE SUB_CTE = 'NVA') x WHERE R1 <> R2), '|',
-    (SELECT COUNT(*) FROM stg.LAYOUT_486 WHERE ORDEN_ORIGEN IS NULL OR ORDEN_ORIGEN % 100000000 = 0));
-EXEC pru.sp_igual N'FOLIOS: las cuentas nuevas toman folio en el orden del archivo (como paso.prg), no por riesgo', N'hay|0|0', @fo;
-GO
 /* Base externa para cruces (c:\486.csv): carga, encabezados como columnas de la vista, cruce con el DAT, reemplazo */
 DECLARE @cz NVARCHAR(4000), @cze INT;
 EXEC ops.sp_cargar_cruce_486 @archivo = N'/datos/cruce/486.csv', @codepage = '';
