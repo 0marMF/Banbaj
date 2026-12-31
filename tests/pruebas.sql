@@ -1275,6 +1275,7 @@ DECLARE @id INT;
 EXEC ops.sp_corrida_iniciar '486', 'ETI', '2026-11-04', NULL, @id OUTPUT;
 /* G4_025_TELEFONOS (01/11): número basura y teléfono fuera del plan de numeración se descartan */
 DECLARE @o NVARCHAR(4000);
+UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'TEL_EXIGIR_PNM';
 UPDATE dat.DAT_486 SET TEL12 = '5555555555', TEL13 = '4778889999' WHERE CUENTA2 = (SELECT MIN(CUENTA2) FROM dat.DAT_486 WHERE CLIENTE = '486');
 EXEC ops.sp_telefonos @id;
 SET @o = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS' AND MENSAJE LIKE N'%sin plan de numeración: 1 %'), '|',
@@ -1286,8 +1287,9 @@ UPDATE cfg.PARAMETRO SET VALOR = '0' WHERE CLIENTE = '486' AND CLAVE = 'TEL_EXIG
 EXEC ops.sp_telefonos @id;
 SET @o = CONCAT((SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @id AND PASO = 'TELEFONOS' AND MENSAJE LIKE N'%sin plan de numeración: 0 %'), '|',
                 (SELECT COUNT(*) FROM ops.TELEFONO WHERE ID_CORRIDA = @id AND TELEFONO = '8889999' AND AREA = '01477'));
-EXEC pru.sp_igual N'TEL: con TEL_EXIGIR_PNM = 0 sale como fijo (como telbnx.prg)', N'1|1', @o;
-UPDATE cfg.PARAMETRO SET VALOR = '1' WHERE CLIENTE = '486' AND CLAVE = 'TEL_EXIGIR_PNM';
+EXEC pru.sp_igual N'TEL: con TEL_EXIGIR_PNM = 0 (de fábrica) sale como fijo (como telbnx.prg y Fox)', N'1|1', @o;
+SET @o = (SELECT VALOR FROM cfg.PARAMETRO WHERE CLIENTE = '486' AND CLAVE = 'TEL_EXIGIR_PNM');
+EXEC pru.sp_igual N'TEL: la semilla deja TEL_EXIGIR_PNM = 0 (lo que no está en el plan sube como fijo, como Fox)', N'0', @o;
 UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.CAT_PNM' WHERE CLIENTE = '486' AND CLAVE = 'PNM_TABLA';
 UPDATE cfg.PARAMETRO SET VALOR = 'LOOP_PRUEBA' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_LINKED_SERVER';
 UPDATE cfg.PARAMETRO SET VALOR = @base + N'.pru.telbaj,' + @base + N'.pru.telbaj1' WHERE CLIENTE = '486' AND CLAVE = 'TELBAJ_TABLAS';
@@ -1764,8 +1766,8 @@ GO
 
 /* Gescar de teléfono erróneo (29/12): la primera vez solo registra los que ya había; después, solo los nuevos de cada cuenta */
 DECLARE @ie INT = (SELECT MAX(ID_CORRIDA) FROM ops.CORRIDA WHERE CLIENTE = '486' AND PROCESO = 'ASIG' AND ESTATUS = 'OK'),
-        @te NVARCHAR(4000), @cta VARCHAR(28) = (SELECT MIN(CUENTA2) FROM dat.DAT_486 WHERE CLIENTE = '486'), @t14 VARCHAR(40), @t15 VARCHAR(40);
-SELECT @t14 = TEL14, @t15 = TEL15 FROM dat.DAT_486 WHERE CUENTA2 = @cta;
+        @te NVARCHAR(4000), @cta VARCHAR(28) = (SELECT MIN(CUENTA2) FROM dat.DAT_486 WHERE CLIENTE = '486'), @t14 VARCHAR(40), @t15 VARCHAR(40), @t16 VARCHAR(40);
+SELECT @t14 = TEL14, @t15 = TEL15, @t16 = TEL16 FROM dat.DAT_486 WHERE CUENTA2 = @cta;
 DELETE FROM ops.TELEFONO_ERRONEO;
 UPDATE dat.DAT_486 SET TEL14 = '55-12AB-1234' WHERE CUENTA2 = @cta;          -- ya estaba al encender el gescar
 EXEC ops.sp_telefonos @ie;
@@ -1773,7 +1775,7 @@ SET @te = CONCAT((SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE GESCAR = 1), '
                  (SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE CUENTA2 = @cta AND TELEFONO = '5512AB1234' AND MOTIVO = 'FORMATO' AND GESCAR = 0), '|',
                  (SELECT COUNT(*) FROM ops.BITACORA WHERE ID_CORRIDA = @ie AND PASO = 'TELEFONOS ERRONEOS' AND ESTATUS = 'AVISO'));
 UPDATE ops.TELEFONO_ERRONEO SET ID_CORRIDA = 0;                              -- como si fuera de una asignación anterior
-UPDATE dat.DAT_486 SET TEL15 = '12 34' WHERE CUENTA2 = @cta;                -- llega un erróneo nuevo
+UPDATE dat.DAT_486 SET TEL15 = '12 34', TEL16 = '0000000000' WHERE CUENTA2 = @cta;   -- llega un erróneo nuevo (y uno vacío, que no cuenta)
 EXEC ops.sp_telefonos @ie;
 EXEC ops.sp_generar_salida @ie, 'GESCAR_TEL_ERRONEO';
 SET @te = CONCAT(@te, '|', (SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE GESCAR = 1 AND ID_CORRIDA = @ie), '|',
@@ -1782,7 +1784,7 @@ SET @te = CONCAT(@te, '|', (SELECT COUNT(*) FROM ops.TELEFONO_ERRONEO WHERE GESC
                                         SUBSTRING(LINEA, 50, 4), ':', SUBSTRING(LINEA, 56, 8), ':', RTRIM(SUBSTRING(LINEA, 64, 56)))
                   FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ie AND ARCHIVO = 'GESCAR_TEL_ERRONEO'));
 DELETE FROM ops.SALIDA_LINEA WHERE ID_CORRIDA = @ie AND ARCHIVO = 'GESCAR_TEL_ERRONEO';
-UPDATE dat.DAT_486 SET TEL14 = @t14, TEL15 = @t15 WHERE CUENTA2 = @cta;
+UPDATE dat.DAT_486 SET TEL14 = @t14, TEL15 = @t15, TEL16 = @t16 WHERE CUENTA2 = @cta;
 DELETE FROM ops.TELEFONO_ERRONEO;
 EXEC ops.sp_telefonos @ie;
 DELETE FROM ops.TELEFONO_ERRONEO;
