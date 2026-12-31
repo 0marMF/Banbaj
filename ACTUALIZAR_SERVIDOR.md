@@ -64,6 +64,7 @@ Si tu servidor tiene una versión anterior a diciembre de 2026, estos son los ca
 | 54 | Base de fuera para cruces: tabla `dat.CRUCE_486` y `ops.sp_cargar_cruce_486` (carga `c:\486.csv`) | `58_sp_cruce.sql` |
 | 55 | Nuevas rutas: entradas en `C:\Confidencial\BANBAJ\486\ENTRADAS\` y salidas en `C:\Confidencial\BANBAJ\486\SALIDAS\` | `90_semilla_486.sql` (y los scripts con la ruta por omisión) |
 | 56 | Gescar de teléfono erróneo (`SCBACTH_TELERR.TXT`), solo con los erróneos nuevos | `01_esquemas_tablas.sql`, `10_funciones.sql`, `35_sp_respaldo.sql`, `45_sp_telefonos.sql`, `76_sp_arribo_cyber.sql`, `90_semilla_486.sql` |
+| 57 | Teléfonos como Fox: lo que no está en el plan de numeración sube como fijo (`TEL_EXIGIR_PNM = 0`); vacíos y ceros no cuentan como erróneos | `45_sp_telefonos.sql`, `90_semilla_486.sql` |
 | 33 | Log del DAT campo por campo: quién, qué ejecutó, qué cuenta, qué campo, antes y después | `20`, `35`, `62` y la semilla (`DAT_LOG_MAX_FILAS`) |
 | 34 | Administración de la base: respaldo del log cada hora, restaurar a una hora, espacio en D:, job propio "Banbaj 486 administrador BD" (revisión diaria e índices) | **`66_sp_dba.sql` (nuevo)**, `64`, **`sql/instalacion/12_administracion_bd.sql` (nuevo)**, `02` y la semilla |
 | 35 | Aviso si el Agente se detiene o el job deja de correr | `66`, `60` y **`tools/vigilar_job_486.cmd` (nuevo, Programador de tareas)** |
@@ -1052,6 +1053,29 @@ Para revisar:
 ```sql
 SELECT CUENTA2, TELEFONO, CAMPO_DAT, MOTIVO, ID_CORRIDA, GESCAR, FE_ALTA FROM ops.TELEFONO_ERRONEO ORDER BY ID DESC;
 SELECT LINEA FROM ops.SALIDA_LINEA WHERE ARCHIVO = 'GESCAR_TEL_ERRONEO' AND ID_CORRIDA = <corrida>;
+```
+
+### 57. El SCBTEL igual que el de Fox
+
+Comparación del 30/12 entre el SCBTEL de Fox (15,273 renglones) y el nuestro (14,961):
+
+- **La única diferencia real:** 312 teléfonos que no están en el plan de numeración. Esa serie tampoco está en el plan de Fox (PNC.DBF), pero Fox los manda como **fijos con lada 01** (p. ej. 8788340058 → `01878` + `8340058`) y CYBER los acepta. Nosotros los descartábamos (`TEL_EXIGIR_PNM = 1`, regla de G4_025_TELEFONOS).
+- **El resto:** coincide. Nosotros no mandamos nada que Fox no mande.
+- **398 renglones más:** son el mismo teléfono en cuentas nuevas con distinto folio en Fox y en SQL. Es otro tema: el orden en que se asignan los folios a las cuentas nuevas.
+
+**Qué cambia:**
+
+- `TEL_EXIGIR_PNM` queda en **0**. Lo que no está en el plan sale como fijo, con el mismo formato que Fox: tipo 1/2/4 según el campo, `01` + lada, y el resto del número. Sigue pasando por la validación de ladas de CYBER (`cfg.PHNVAL`).
+- **Gescar de teléfono erróneo:** esos teléfonos ya no van ahí. Quedan los de formato malo y los de lada que CYBER no admite.
+- **Vacíos y ceros:** los valores vacíos o que solo traen ceros ("0", "0000000000") ya no cuentan como teléfono erróneo, porque la base no trae teléfono ahí.
+
+**Instalar:** `45_sp_telefonos.sql` y la semilla `90_semilla_486.sql`.
+
+Para comparar en la siguiente asignación (debe dar 0 en "solo Fox" con las mismas cuentas):
+
+```sql
+SELECT COUNT(*) FROM ops.TELEFONO WHERE ID_CORRIDA = <corrida>;
+SELECT PASO, MENSAJE FROM ops.BITACORA WHERE ID_CORRIDA = <corrida> AND PASO = 'TELEFONOS';  -- "sin plan de numeración: 0"
 ```
 
 ### Verificación de estos cambios
